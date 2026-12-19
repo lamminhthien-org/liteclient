@@ -6,8 +6,30 @@
   const engine = window.ScriptsEngine;
   const bodyEngine = window.BodyEngine;
   const localStore = window.LocalStore;
+  const cloudCacheMod = window.CloudCache;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
   const persistedLocal = localStore ? localStore.loadLocalData() : { collections: [], environments: null, preferOffline: false };
+  const cloudCache = cloudCacheMod
+    ? cloudCacheMod.loadCache()
+    : {
+        workspaces: null,
+        collectionsByWorkspace: {},
+        collectionDetails: {},
+        envsByWorkspace: {},
+        envDetails: {},
+      };
+  const inFlight = cloudCacheMod
+    ? cloudCacheMod.createInFlightDeduper()
+    : { run: (_k, fn) => Promise.resolve().then(fn), isInFlight: () => false };
+  const prefetchQueue = cloudCacheMod
+    ? cloudCacheMod.createPrefetchQueue({ concurrency: 2 })
+    : { enqueue: () => false, clear: () => {} };
+
+  function persistCloudCache() {
+    if (cloudCacheMod) {
+      cloudCacheMod.saveCache(cloudCache);
+    }
+  }
 
   const SNIPPETS = {
     "set-env": `pm.environment.set("variable_key", "variable_value");`,
@@ -25,7 +47,21 @@
     collections: [],
     collectionsByWorkspace: new Map(), // workspaceId -> CollectionSummary[]
     collectionDetails: new Map(), // collectionId -> CollectionDetail
+    cloudEnvironments: [], // EnvironmentSummary[] for active workspace
+    cloudEnvsByWorkspace: new Map(), // workspaceId -> EnvironmentSummary[]
+    cloudEnvDetails: new Map(), // envId -> { id, name, vars, isCloud: true }
+    collectionVarOverrides: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("postman_lightweight_col_vars_v1") || "{}");
+      } catch {
+        return {};
+      }
+    })(),
+    activeColVarsId: null,
+    varInspect: { varName: null, scope: null, collectionId: null },
+    varAutocomplete: { open: false, items: [], selectedIndex: 0, startIndex: -1, endIndex: -1 },
     expandedIds: new Set(),
+    revalidatingIds: new Set(),
     selectedRequestId: null,
     activeRequest: null,
     openTabs: [], // { id, name, method, url, path, item, scripts: { beforeRequest, afterResponse } }
@@ -49,6 +85,8 @@
     checkCliHelp: document.getElementById("check-cli-help"),
     installCliBtn: document.getElementById("install-cli-btn"),
     installCliStatus: document.getElementById("install-cli-status"),
+    updateCliBtn: document.getElementById("update-cli-btn"),
+    updateCliStatus: document.getElementById("update-cli-status"),
     checkAuthIcon: document.getElementById("check-auth-icon"),
     checkAuthDetail: document.getElementById("check-auth-detail"),
     checkAuthHelp: document.getElementById("check-auth-help"),
@@ -81,6 +119,13 @@
     envAddKey: document.getElementById("env-add-key"),
     envAddVal: document.getElementById("env-add-val"),
     envAddBtn: document.getElementById("env-add-btn"),
+    colVarsPopover: document.getElementById("col-vars-popover"),
+    colVarsPopoverName: document.getElementById("col-vars-popover-name"),
+    colVarsPopoverClose: document.getElementById("col-vars-popover-close"),
+    colVarsList: document.getElementById("col-vars-list"),
+    colVarsAddKey: document.getElementById("col-vars-add-key"),
+    colVarsAddVal: document.getElementById("col-vars-add-val"),
+    colVarsAddBtn: document.getElementById("col-vars-add-btn"),
     cliStatus: document.getElementById("cli-status"),
     collectionCount: document.getElementById("collection-count"),
     sidebarHeading: document.getElementById("sidebar-heading"),
@@ -92,6 +137,14 @@
     statusPrecheckBtn: document.getElementById("status-precheck-btn"),
     reqMethod: document.getElementById("req-method"),
     reqUrl: document.getElementById("req-url"),
+    urlInputWrap: document.getElementById("url-input-wrap"),
+    reqUrlBackdrop: document.getElementById("req-url-backdrop"),
+    reqUrlHighlight: document.getElementById("req-url-highlight"),
+    varInspectPopover: document.getElementById("var-inspect-popover"),
+    varInspectInput: document.getElementById("var-inspect-input"),
+    varInspectScope: document.getElementById("var-inspect-scope"),
+    varInspectOpenBtn: document.getElementById("var-inspect-open-btn"),
+    varAutocomplete: document.getElementById("var-autocomplete"),
     sendBtn: document.getElementById("send-btn"),
     activeRequestName: document.getElementById("active-request-name"),
     activeRequestPath: document.getElementById("active-request-path"),
@@ -533,6 +586,7 @@
         state.isLoggedIn = false;
         updateSyncButtonVisibility();
         if (els.loginCliBtn) els.loginCliBtn.disabled = true;
+        if (els.updateCliBtn) els.updateCliBtn.classList.add("hidden");
         setCliStatus("err", "Postman CLI not found");
         setCheckState(
           els.checkCliIcon,
@@ -559,6 +613,7 @@
       }
 
       if (els.loginCliBtn) els.loginCliBtn.disabled = false;
+      if (els.updateCliBtn) els.updateCliBtn.classList.remove("hidden");
 
       const ver = status.version ? `v${status.version}` : "installed";
       const pathNote = status.binaryPath ? ` (${status.binaryPath})` : "";
@@ -622,65 +677,128 @@
     }
   }
 
+  function renderWorkspaceOptions(workspaces) {
+    const localOption = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
+    const cloudOptions = (workspaces || [])
+      .map((ws) => {
+        const typeLabel = ws.visibilityStatus ? ` (${ws.visibilityStatus})` : "";
+        return `<option value="${escapeHtml(ws.id)}">${escapeHtml(ws.name)}${escapeHtml(typeLabel)}</option>`;
+      })
+      .join("");
+    els.workspaceSelect.innerHTML = localOption + cloudOptions;
+  }
+
+  function applyWorkspacesList(workspaces, { forceRefresh = false } = {}) {
+    state.workspaces = workspaces;
+    renderWorkspaceOptions(workspaces);
+
+    if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+      els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+      updateLocalWorkspaceUi();
+      return loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
+    }
+
+    if (!workspaces.length) {
+      state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
+      els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+      updateLocalWorkspaceUi();
+      return loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
+    }
+
+    // Prefer previously selected workspace, else "Demo workspace", else first.
+    const preferred =
+      workspaces.find((w) => w.id === state.selectedWorkspaceId) ||
+      workspaces.find((w) => w.name.toLowerCase().includes("demo")) ||
+      workspaces[0];
+
+    state.selectedWorkspaceId = preferred.id;
+    els.workspaceSelect.value = preferred.id;
+    updateLocalWorkspaceUi();
+    return loadCollections(preferred.id, { forceRefresh });
+  }
+
   async function loadWorkspaces({ forceRefresh = false } = {}) {
     if (!state.isLoggedIn) {
       loadLocalWorkspace();
       return;
     }
-    if (forceRefresh) {
-      state.collectionsByWorkspace.clear();
-      state.collectionDetails.clear();
-      state.expandedIds.clear();
-    }
-    els.workspaceSelect.innerHTML = `<option value="">Loading workspaces...</option>`;
-    try {
-      const workspaces = await invoke("list_workspaces");
-      state.workspaces = workspaces;
 
-      const localOption = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
-      const cloudOptions = workspaces
-        .map((ws) => {
-          const typeLabel = ws.visibilityStatus ? ` (${ws.visibilityStatus})` : "";
-          return `<option value="${escapeHtml(ws.id)}">${escapeHtml(ws.name)}${escapeHtml(typeLabel)}</option>`;
+    const cachedWs = cloudCache.workspaces;
+    const hasCached = Boolean(cachedWs && Array.isArray(cachedWs.data) && cachedWs.data.length);
+
+    if (hasCached && !forceRefresh) {
+      // Instant render from persistent cache (Stale-While-Revalidate)
+      await applyWorkspacesList(cachedWs.data, { forceRefresh: false });
+      if (cloudCacheMod && cloudCacheMod.isFresh(cachedWs)) {
+        return;
+      }
+      // Revalidate workspaces silently in background
+      inFlight
+        .run("workspaces", () => invoke("list_workspaces"))
+        .then((fresh) => {
+          if (!Array.isArray(fresh)) return;
+          cloudCache.workspaces = { data: fresh, updatedAt: Date.now() };
+          persistCloudCache();
+          state.workspaces = fresh;
+          renderWorkspaceOptions(fresh);
+          if (state.selectedWorkspaceId) {
+            els.workspaceSelect.value = state.selectedWorkspaceId;
+          }
         })
-        .join("");
+        .catch(() => {});
+      return;
+    }
 
-      els.workspaceSelect.innerHTML = localOption + cloudOptions;
+    if (!hasCached) {
+      els.workspaceSelect.innerHTML = `<option value="">Loading workspaces...</option>`;
+    }
+    if (els.refreshBtn) els.refreshBtn.classList.add("is-syncing");
 
-      if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
-        els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
-        updateLocalWorkspaceUi();
-        await loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
-        return;
-      }
-
-      if (!workspaces.length) {
-        state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
-        els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
-        updateLocalWorkspaceUi();
-        await loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
-        return;
-      }
-
-      // Prefer previously selected workspace, else "Demo workspace", else first.
-      const preferred =
-        workspaces.find((w) => w.id === state.selectedWorkspaceId) ||
-        workspaces.find((w) => w.name.toLowerCase().includes("demo")) ||
-        workspaces[0];
-
-      state.selectedWorkspaceId = preferred.id;
-      els.workspaceSelect.value = preferred.id;
-      updateLocalWorkspaceUi();
-      await loadCollections(preferred.id, { forceRefresh });
+    try {
+      const workspaces = await inFlight.run("workspaces", () => invoke("list_workspaces"));
+      cloudCache.workspaces = { data: workspaces, updatedAt: Date.now() };
+      persistCloudCache();
+      await applyWorkspacesList(workspaces, { forceRefresh });
     } catch (err) {
-      els.workspaceSelect.innerHTML = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
-      state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
-      updateLocalWorkspaceUi();
-      await loadCollections(LOCAL_WORKSPACE_ID);
+      if (!hasCached) {
+        els.workspaceSelect.innerHTML = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
+        state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
+        updateLocalWorkspaceUi();
+        await loadCollections(LOCAL_WORKSPACE_ID);
+      }
+    } finally {
+      if (els.refreshBtn) els.refreshBtn.classList.remove("is-syncing");
+    }
+  }
+
+  function scheduleCollectionPrefetch(collections) {
+    if (!Array.isArray(collections) || !collections.length) return;
+    // Gently prefetch the first 3 uncached cloud collections so expanding them feels instant.
+    const candidates = collections.filter((c) => c && c.id && !c.isLocal).slice(0, 3);
+    for (const col of candidates) {
+      const cached = cloudCache.collectionDetails[col.id];
+      if (cached && cloudCacheMod && cloudCacheMod.isFresh(cached)) continue;
+      prefetchQueue.enqueue(`col:${col.id}`, () =>
+        ensureCollectionLoaded(col.id, { background: true })
+      );
+    }
+  }
+
+  function hydrateCollectionDetailsFromCache(collections) {
+    for (const col of collections || []) {
+      if (!col || !col.id || col.isLocal) continue;
+      if (!state.collectionDetails.has(col.id)) {
+        const cached = cloudCache.collectionDetails[col.id];
+        if (cached && cached.data) {
+          state.collectionDetails.set(col.id, cached.data);
+        }
+      }
     }
   }
 
   async function loadCollections(workspaceId, { forceRefresh = false } = {}) {
+    loadCloudEnvironments(workspaceId, { forceRefresh });
+
     if (workspaceId === LOCAL_WORKSPACE_ID) {
       const localCols = state.localData.collections || [];
       state.collections = localCols;
@@ -696,22 +814,44 @@
       return;
     }
 
-    if (!forceRefresh && state.collectionsByWorkspace.has(workspaceId)) {
-      const cached = state.collectionsByWorkspace.get(workspaceId);
-      state.collections = cached;
-      els.collectionCount.textContent = String(cached.length);
+    const cacheEntry = cloudCache.collectionsByWorkspace[workspaceId];
+    const cachedList =
+      state.collectionsByWorkspace.get(workspaceId) ||
+      (cacheEntry && Array.isArray(cacheEntry.data) ? cacheEntry.data : null);
+
+    if (cachedList) {
+      // Always render cached collections immediately (no blank flash even on Refresh!)
+      state.collectionsByWorkspace.set(workspaceId, cachedList);
+      hydrateCollectionDetailsFromCache(cachedList);
+      state.collections = cachedList;
+      els.collectionCount.textContent = String(cachedList.length);
       renderTree();
-      return;
+
+      if (!forceRefresh && cloudCacheMod && cloudCacheMod.isFresh(cacheEntry)) {
+        scheduleCollectionPrefetch(cachedList);
+        return;
+      }
+    } else {
+      state.collections = [];
+      els.collectionCount.textContent = "…";
+      els.collectionTree.innerHTML = `<div class="empty-state sync-loading-state">${CLOUD_SYNCING_SVG}<span>Syncing collections from Postman Cloud...</span></div>`;
     }
 
-    state.collections = [];
-    els.collectionCount.textContent = "…";
     if (els.refreshBtn) els.refreshBtn.classList.add("is-syncing");
-    els.collectionTree.innerHTML = `<div class="empty-state sync-loading-state">${CLOUD_SYNCING_SVG}<span>Syncing collections from Postman Cloud...</span></div>`;
 
     try {
-      const collections = await invoke("list_collections", { workspaceId });
+      const collections = await inFlight.run(`collections:${workspaceId}`, () =>
+        invoke("list_collections", { workspaceId })
+      );
       state.collectionsByWorkspace.set(workspaceId, collections);
+      if (cloudCacheMod) {
+        cloudCacheMod.setEntry(cloudCache.collectionsByWorkspace, workspaceId, collections, 25);
+        persistCloudCache();
+      }
+      hydrateCollectionDetailsFromCache(collections);
+
+      if (state.selectedWorkspaceId !== workspaceId) return;
+
       state.collections = collections;
       els.collectionCount.textContent = String(collections.length);
 
@@ -721,27 +861,209 @@
       }
 
       renderTree();
+      scheduleCollectionPrefetch(collections);
+
+      // If user clicked Refresh, also revalidate any currently expanded collections in the background
+      if (forceRefresh) {
+        for (const col of collections) {
+          if (state.expandedIds.has(col.id)) {
+            prefetchQueue.enqueue(
+              `col:${col.id}:refresh`,
+              () => ensureCollectionLoaded(col.id, { forceRefresh: true, background: true }),
+              { highPriority: true }
+            );
+          }
+        }
+      }
     } catch (err) {
-      els.collectionCount.textContent = "0";
-      els.collectionTree.innerHTML = `<div class="empty-state">Error loading collections: ${escapeHtml(err)}</div>`;
+      if (!cachedList && state.selectedWorkspaceId === workspaceId) {
+        els.collectionCount.textContent = "0";
+        els.collectionTree.innerHTML = `<div class="empty-state">Error loading collections: ${escapeHtml(err)}</div>`;
+      }
     } finally {
       if (els.refreshBtn) els.refreshBtn.classList.remove("is-syncing");
     }
   }
 
-  async function ensureCollectionLoaded(collectionId) {
-    const existing = state.collectionDetails.get(collectionId);
-    if (existing && !existing.error) return;
-    state.collectionDetails.set(collectionId, { loading: true });
-    renderTree();
-    try {
-      const detail = await invoke("get_collection", { collectionId });
-      state.collectionDetails.set(collectionId, detail);
-      renderTree();
-    } catch (err) {
-      state.collectionDetails.set(collectionId, { error: String(err) });
+  async function ensureCollectionLoaded(collectionId, { forceRefresh = false, background = false } = {}) {
+    if (!collectionId) return;
+
+    // Local collections are already in memory
+    const inMem = state.collectionDetails.get(collectionId);
+    if (inMem && inMem.isLocal) return;
+
+    const cacheEntry = cloudCache.collectionDetails[collectionId];
+    let existing = inMem;
+    if (!existing && cacheEntry && cacheEntry.data) {
+      existing = cacheEntry.data;
+      state.collectionDetails.set(collectionId, existing);
+      if (!background) {
+        renderTree();
+      }
+    }
+
+    const hasValidData = Boolean(existing && !existing.loading && !existing.error);
+
+    if (hasValidData && !forceRefresh && cloudCacheMod && cloudCacheMod.isFresh(cacheEntry)) {
+      return;
+    }
+
+    if (hasValidData) {
+      // Stale-While-Revalidate: keep existing requests visible & clickable while refreshing!
+      state.revalidatingIds.add(collectionId);
+      if (!background) renderTree();
+    } else if (!background) {
+      state.collectionDetails.set(collectionId, { loading: true });
       renderTree();
     }
+
+    try {
+      const detail = await inFlight.run(`collection:${collectionId}`, () =>
+        invoke("get_collection", { collectionId })
+      );
+      state.collectionDetails.set(collectionId, detail);
+      if (cloudCacheMod) {
+        cloudCacheMod.setEntry(cloudCache.collectionDetails, collectionId, detail);
+        persistCloudCache();
+      }
+      state.revalidatingIds.delete(collectionId);
+      renderTree();
+      updateUrlHighlight();
+    } catch (err) {
+      state.revalidatingIds.delete(collectionId);
+      if (!hasValidData && !background) {
+        state.collectionDetails.set(collectionId, { error: String(err) });
+      }
+      renderTree();
+    }
+  }
+
+  function renderEnvSelect() {
+    if (!els.envSelect) return;
+    const prev = state.activeEnvKey;
+    els.envSelect.innerHTML = "";
+
+    if (state.cloudEnvironments.length > 0) {
+      const cloudGroup = document.createElement("optgroup");
+      cloudGroup.label = "Cloud Environments";
+      for (const env of state.cloudEnvironments) {
+        const opt = document.createElement("option");
+        opt.value = `cloud:${env.id}`;
+        opt.textContent = `☁ ${env.name}`;
+        cloudGroup.appendChild(opt);
+      }
+      els.envSelect.appendChild(cloudGroup);
+    }
+
+    const localGroup = document.createElement("optgroup");
+    localGroup.label = "Local Environments";
+    for (const [key, env] of Object.entries(state.environments)) {
+      const opt = document.createElement("option");
+      opt.value = key;
+      opt.textContent = env.name;
+      localGroup.appendChild(opt);
+    }
+    els.envSelect.appendChild(localGroup);
+
+    const hasPrev = Array.from(els.envSelect.options).some((o) => o.value === prev);
+    state.activeEnvKey = hasPrev ? prev : "default";
+    els.envSelect.value = state.activeEnvKey;
+  }
+
+  async function loadCloudEnvironments(workspaceId, { forceRefresh = false } = {}) {
+    if (!invoke || !workspaceId || workspaceId === LOCAL_WORKSPACE_ID) {
+      state.cloudEnvironments = [];
+      renderEnvSelect();
+      renderEnvVars();
+      return;
+    }
+
+    const cacheEntry = cloudCache.envsByWorkspace[workspaceId];
+    const cachedEnvs =
+      state.cloudEnvsByWorkspace.get(workspaceId) ||
+      (cacheEntry && Array.isArray(cacheEntry.data) ? cacheEntry.data : null);
+
+    if (cachedEnvs) {
+      state.cloudEnvsByWorkspace.set(workspaceId, cachedEnvs);
+      if (state.selectedWorkspaceId === workspaceId) {
+        state.cloudEnvironments = cachedEnvs;
+        renderEnvSelect();
+        renderEnvVars();
+      }
+      if (!forceRefresh && cloudCacheMod && cloudCacheMod.isFresh(cacheEntry)) {
+        return;
+      }
+    }
+
+    try {
+      const envs = await inFlight.run(`envs:${workspaceId}`, () =>
+        invoke("list_environments", { workspaceId })
+      );
+      const list = Array.isArray(envs) ? envs : [];
+      state.cloudEnvsByWorkspace.set(workspaceId, list);
+      if (cloudCacheMod) {
+        cloudCacheMod.setEntry(cloudCache.envsByWorkspace, workspaceId, list, 25);
+        persistCloudCache();
+      }
+      if (state.selectedWorkspaceId === workspaceId) {
+        state.cloudEnvironments = list;
+        renderEnvSelect();
+        if (state.activeEnvKey.startsWith("cloud:")) {
+          await ensureCloudEnvLoaded(state.activeEnvKey.slice(6), { forceRefresh });
+        } else {
+          renderEnvVars();
+        }
+      }
+    } catch {
+      if (!cachedEnvs && state.selectedWorkspaceId === workspaceId) {
+        state.cloudEnvironments = [];
+        renderEnvSelect();
+      }
+    }
+  }
+
+  async function ensureCloudEnvLoaded(envId, { forceRefresh = false } = {}) {
+    if (!invoke || !envId) return;
+    const cacheEntry = cloudCache.envDetails[envId];
+    if (!state.cloudEnvDetails.has(envId) && cacheEntry && cacheEntry.data) {
+      state.cloudEnvDetails.set(envId, cacheEntry.data);
+      renderEnvVars();
+    }
+    if (!forceRefresh && state.cloudEnvDetails.has(envId) && cloudCacheMod && cloudCacheMod.isFresh(cacheEntry)) {
+      renderEnvVars();
+      return;
+    }
+    const summary = state.cloudEnvironments.find((e) => e.id === envId);
+    try {
+      const detail = await inFlight.run(`env:${envId}`, () =>
+        invoke("get_environment", { environmentId: envId })
+      );
+      const vars =
+        engine && engine.normalizeVariablesMap
+          ? engine.normalizeVariablesMap(detail?.values ?? detail?.variables)
+          : {};
+      const entry = {
+        id: envId,
+        name: detail?.name || summary?.name || "Cloud Environment",
+        vars,
+        isCloud: true,
+      };
+      state.cloudEnvDetails.set(envId, entry);
+      if (cloudCacheMod) {
+        cloudCacheMod.setEntry(cloudCache.envDetails, envId, entry);
+        persistCloudCache();
+      }
+    } catch {
+      if (!state.cloudEnvDetails.has(envId)) {
+        state.cloudEnvDetails.set(envId, {
+          id: envId,
+          name: summary?.name || "Cloud Environment",
+          vars: {},
+          isCloud: true,
+        });
+      }
+    }
+    renderEnvVars();
   }
 
   const CLOUD_SYNCED_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9"/><path d="m9 15 2 2 4-4"/></svg>`;
@@ -765,7 +1087,7 @@
     return false;
   }
 
-  function renderItems(items, pathParts, query) {
+  function renderItems(items, pathParts, query, collectionId = null) {
     const frag = document.createDocumentFragment();
     for (const item of items || []) {
       if (!itemMatchesFilter(item, query)) continue;
@@ -792,7 +1114,7 @@
         if (expanded) {
           const children = document.createElement("div");
           children.className = "tree-children";
-          children.appendChild(renderItems(item.items, [...pathParts, item.name], query));
+          children.appendChild(renderItems(item.items, [...pathParts, item.name], query, collectionId));
           node.appendChild(children);
         }
       } else {
@@ -806,7 +1128,7 @@
             : "";
         row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>${syncIcon}`;
         row.addEventListener("click", () => {
-          selectRequest(item, pathParts);
+          selectRequest(item, pathParts, collectionId);
         });
         node.appendChild(row);
       }
@@ -841,7 +1163,7 @@
 
       const row = document.createElement("div");
       row.className = "tree-row";
-      const isSyncing = Boolean(detail && detail.loading);
+      const isSyncing = Boolean((detail && detail.loading) || state.revalidatingIds.has(col.id));
       const isSynced = Boolean(col.id) && !col.isLocal && !isSyncing && !(detail && detail.error);
       const syncIcon = col.isLocal
         ? `<span class="local-badge" title="Stored locally">Local</span>`
@@ -850,7 +1172,27 @@
           : isSynced
             ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
             : "";
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${syncIcon}`;
+      const colVarCount = Object.keys(getCollectionVars(col.id)).length;
+      const varsBtnHtml = `<button type="button" class="tree-vars-btn" title="Collection Variables (${colVarCount})">Vars${colVarCount ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${varsBtnHtml}${syncIcon}`;
+      const varsBtn = row.querySelector(".tree-vars-btn");
+      if (varsBtn) {
+        varsBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await openCollectionVarsPopover(col.id);
+        });
+      }
+      if (!col.isLocal && col.id) {
+        row.addEventListener("mouseenter", () => {
+          const cached = cloudCache.collectionDetails[col.id];
+          if (cached && cloudCacheMod && cloudCacheMod.isFresh(cached)) return;
+          prefetchQueue.enqueue(
+            `col:${col.id}`,
+            () => ensureCollectionLoaded(col.id, { background: true }),
+            { highPriority: true }
+          );
+        });
+      }
       row.addEventListener("click", async () => {
         if (state.expandedIds.has(col.id)) {
           state.expandedIds.delete(col.id);
@@ -873,7 +1215,7 @@
         } else if (!detail.items || !detail.items.length) {
           children.innerHTML = `<div class="empty-state">Empty collection</div>`;
         } else {
-          children.appendChild(renderItems(detail.items, [col.name], query));
+          children.appendChild(renderItems(detail.items, [col.name], query, col.id));
         }
         node.appendChild(children);
       }
@@ -927,6 +1269,9 @@
 
     els.reqMethod.value = tab.method;
     els.reqUrl.value = tab.url;
+    hideVarInspectPopover();
+    hideVarAutocomplete();
+    updateUrlHighlight();
     els.activeRequestName.textContent = tab.name;
     els.activeRequestPath.textContent = tab.path ? `${tab.path} / ` : "";
     if (els.activeRequestSync) {
@@ -994,9 +1339,10 @@
     }
   }
 
-  function selectRequest(item, pathParts) {
+  function selectRequest(item, pathParts, collectionId = null) {
     const existing = state.openTabs.find((t) => t.id === item.id);
     if (existing) {
+      if (collectionId && !existing.collectionId) existing.collectionId = collectionId;
       activateTab(existing.id);
       return;
     }
@@ -1008,6 +1354,7 @@
       method: (item.method || "GET").toUpperCase(),
       url: item.url || "",
       path: pathParts.join(" / "),
+      collectionId,
       item,
       body,
       scripts,
@@ -1016,6 +1363,13 @@
   }
 
   function getActiveEnv() {
+    if (state.activeEnvKey && state.activeEnvKey.startsWith("cloud:")) {
+      const id = state.activeEnvKey.slice(6);
+      const loaded = state.cloudEnvDetails.get(id);
+      if (loaded) return loaded;
+      const summary = state.cloudEnvironments.find((e) => e.id === id);
+      return { id, name: summary?.name || "Cloud Environment", vars: {}, isCloud: true };
+    }
     return state.environments[state.activeEnvKey] || state.environments.default;
   }
 
@@ -1039,9 +1393,320 @@
         delete env.vars[k];
         persistLocalState();
         renderEnvVars();
+        updateUrlHighlight();
       });
       els.envVarsList.appendChild(row);
     }
+    updateUrlHighlight();
+  }
+
+  function persistCollectionVarOverrides() {
+    try {
+      localStorage.setItem("postman_lightweight_col_vars_v1", JSON.stringify(state.collectionVarOverrides));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function getCollectionVars(collectionId) {
+    if (!collectionId) return {};
+    const detail = state.collectionDetails.get(collectionId);
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    const rawVars = detail?.variables ?? detail?.variable ?? localCol?.variables ?? localCol?.variable;
+    const base = engine && engine.normalizeVariablesMap ? engine.normalizeVariablesMap(rawVars) : {};
+    const overrides = state.collectionVarOverrides[collectionId];
+    if (!overrides || typeof overrides !== "object") return base;
+    const merged = { ...base };
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v === null) {
+        delete merged[k];
+      } else {
+        merged[k] = String(v);
+      }
+    }
+    return merged;
+  }
+
+  function setCollectionVar(collectionId, key, value) {
+    if (!collectionId || !key) return;
+    const k = String(key).trim();
+    if (!k) return;
+    if (!state.collectionVarOverrides[collectionId]) {
+      state.collectionVarOverrides[collectionId] = {};
+    }
+    state.collectionVarOverrides[collectionId][k] = String(value ?? "");
+    persistCollectionVarOverrides();
+
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    if (localCol) {
+      localCol.variables = getCollectionVars(collectionId);
+      persistLocalState();
+    }
+    if (state.activeColVarsId === collectionId) {
+      renderCollectionVarsPopover(collectionId);
+    }
+    renderTree();
+    updateUrlHighlight();
+  }
+
+  function deleteCollectionVar(collectionId, key) {
+    if (!collectionId || !key) return;
+    if (!state.collectionVarOverrides[collectionId]) {
+      state.collectionVarOverrides[collectionId] = {};
+    }
+    state.collectionVarOverrides[collectionId][key] = null;
+    persistCollectionVarOverrides();
+
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    if (localCol) {
+      localCol.variables = getCollectionVars(collectionId);
+      persistLocalState();
+    }
+    if (state.activeColVarsId === collectionId) {
+      renderCollectionVarsPopover(collectionId);
+    }
+    renderTree();
+    updateUrlHighlight();
+  }
+
+  function getActiveTabCollectionId() {
+    const tab = getActiveTab();
+    return tab?.collectionId || null;
+  }
+
+  function getEffectiveVariables(collectionId = getActiveTabCollectionId()) {
+    const colVars = getCollectionVars(collectionId);
+    const envVars = getActiveEnv().vars || {};
+    if (engine && engine.resolveVariableScopes) {
+      return engine.resolveVariableScopes(colVars, envVars);
+    }
+    const merged = { ...colVars, ...envVars };
+    const details = {};
+    for (const [k, v] of Object.entries(colVars)) {
+      details[k] = { value: String(v), scope: "collection" };
+    }
+    for (const [k, v] of Object.entries(envVars)) {
+      details[k] = { value: String(v), scope: "environment" };
+    }
+    return { merged, details };
+  }
+
+  function renderCollectionVarsPopover(collectionId) {
+    if (!els.colVarsPopover || !collectionId) return;
+    const colSummary = state.collections.find((c) => c.id === collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    els.colVarsPopoverName.textContent = detail?.name || colSummary?.name || "Collection";
+
+    const vars = getCollectionVars(collectionId);
+    const entries = Object.entries(vars);
+    if (!entries.length) {
+      els.colVarsList.innerHTML = `<div class="empty-state">No collection variables yet. Add one below (e.g. <code>HOST</code>).</div>`;
+      return;
+    }
+
+    els.colVarsList.innerHTML = "";
+    for (const [k, v] of entries) {
+      const row = document.createElement("div");
+      row.className = "env-var-row";
+      row.innerHTML = `<span class="kv-key">${escapeHtml(k)}</span><input type="text" class="col-var-val-input" value="${escapeHtml(String(v))}" /><button class="btn btn-ghost btn-xs" title="Delete variable">×</button>`;
+      const valInput = row.querySelector(".col-var-val-input");
+      valInput.addEventListener("change", () => {
+        setCollectionVar(collectionId, k, valInput.value);
+      });
+      row.querySelector("button").addEventListener("click", () => {
+        deleteCollectionVar(collectionId, k);
+      });
+      els.colVarsList.appendChild(row);
+    }
+  }
+
+  async function openCollectionVarsPopover(collectionId) {
+    if (!collectionId || !els.colVarsPopover) return;
+    state.activeColVarsId = collectionId;
+    els.envPopover.classList.add("hidden");
+    els.colVarsPopover.classList.remove("hidden");
+    renderCollectionVarsPopover(collectionId);
+    if (!state.collectionDetails.has(collectionId)) {
+      await ensureCollectionLoaded(collectionId);
+      if (state.activeColVarsId === collectionId) {
+        renderCollectionVarsPopover(collectionId);
+      }
+    }
+  }
+
+  function syncUrlHighlightScroll() {
+    if (!els.reqUrlHighlight || !els.reqUrl) return;
+    els.reqUrlHighlight.style.transform = `translateX(${-els.reqUrl.scrollLeft}px)`;
+  }
+
+  function updateUrlHighlight() {
+    if (!els.reqUrl || !els.reqUrlHighlight) return;
+    const text = els.reqUrl.value || "";
+    const hasVar = /\{\{\s*[^{}\s]+\s*\}\}/.test(text);
+    els.reqUrl.classList.toggle("has-var-highlight", hasVar);
+    if (!hasVar) {
+      els.reqUrlHighlight.innerHTML = "";
+      return;
+    }
+    const { details } = getEffectiveVariables();
+    let html = "";
+    let lastIndex = 0;
+    const re = /\{\{\s*([^{}\s]+)\s*\}\}/g;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        html += escapeHtml(text.slice(lastIndex, match.index));
+      }
+      const key = match[1];
+      const info = details[key];
+      const cls = info ? "resolved" : "unresolved";
+      html += `<span class="url-var-token ${cls}" data-var="${escapeHtml(key)}">${escapeHtml(match[0])}</span>`;
+      lastIndex = re.lastIndex;
+    }
+    if (lastIndex < text.length) {
+      html += escapeHtml(text.slice(lastIndex));
+    }
+    els.reqUrlHighlight.innerHTML = html;
+    syncUrlHighlightScroll();
+  }
+
+  function findVarTokenAtIndex(text, idx) {
+    if (typeof text !== "string" || idx < 0) return null;
+    const re = /\{\{\s*([^{}\s]+)\s*\}\}/g;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const start = match.index;
+      const end = re.lastIndex;
+      if (idx >= start && idx <= end) {
+        return { name: match[1], start, end };
+      }
+    }
+    return null;
+  }
+
+  function hideVarInspectPopover() {
+    if (!els.varInspectPopover) return;
+    els.varInspectPopover.classList.add("hidden");
+    state.varInspect = { varName: null, scope: null, collectionId: null };
+  }
+
+  function showVarInspectPopover(varName, charIndex = 0) {
+    if (!els.varInspectPopover || !varName) return;
+    const collectionId = getActiveTabCollectionId();
+    const { details } = getEffectiveVariables(collectionId);
+    const info = details[varName];
+
+    state.varInspect = {
+      varName,
+      scope: info ? info.scope : collectionId ? "collection" : "environment",
+      collectionId,
+    };
+
+    els.varInspectInput.value = info ? info.value : "";
+    els.varInspectInput.placeholder = info ? "" : `Unresolved: set value for ${varName}`;
+
+    if (info && info.scope === "collection") {
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-collection">C</span><span>Collection</span>`;
+    } else if (info && info.scope === "environment") {
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-environment">E</span><span>Environment</span>`;
+    } else {
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-unresolved">?</span><span>Unresolved</span>`;
+    }
+
+    const approxLeft = Math.max(8, Math.min(charIndex * 7.8 - (els.reqUrl.scrollLeft || 0), 260));
+    els.varInspectPopover.style.left = `${approxLeft}px`;
+    els.varInspectPopover.classList.remove("hidden");
+  }
+
+  function hideVarAutocomplete() {
+    if (!els.varAutocomplete) return;
+    els.varAutocomplete.classList.add("hidden");
+    state.varAutocomplete = { open: false, items: [], selectedIndex: 0, startIndex: -1, endIndex: -1 };
+  }
+
+  function renderVarAutocomplete() {
+    const ac = state.varAutocomplete;
+    if (!ac.open || !ac.items.length || !els.varAutocomplete) {
+      hideVarAutocomplete();
+      return;
+    }
+    els.varAutocomplete.innerHTML = "";
+    ac.items.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = `var-ac-item${idx === ac.selectedIndex ? " active" : ""}`;
+      row.setAttribute("role", "option");
+      const badgeCls = item.scope === "collection" ? "var-scope-collection" : "var-scope-environment";
+      const badgeTxt = item.scope === "collection" ? "C" : "E";
+      row.innerHTML = `<span class="var-scope-badge ${badgeCls}">${badgeTxt}</span><span class="var-ac-key">${escapeHtml(item.key)}</span><span class="var-ac-val">${escapeHtml(item.value)}</span>`;
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        applyVarAutocomplete(item.key);
+      });
+      els.varAutocomplete.appendChild(row);
+    });
+    const approxLeft = Math.max(8, Math.min(ac.startIndex * 7.8 - (els.reqUrl.scrollLeft || 0), 260));
+    els.varAutocomplete.style.left = `${approxLeft}px`;
+    els.varAutocomplete.classList.remove("hidden");
+  }
+
+  function applyVarAutocomplete(varKey) {
+    const ac = state.varAutocomplete;
+    if (!ac.open || !els.reqUrl) return;
+    const val = els.reqUrl.value;
+    const before = val.slice(0, ac.startIndex);
+    const after = val.slice(ac.endIndex);
+    const inserted = `{{${varKey}}}`;
+    els.reqUrl.value = `${before}${inserted}${after}`;
+    const nextPos = before.length + inserted.length;
+    els.reqUrl.setSelectionRange(nextPos, nextPos);
+    els.reqUrl.focus();
+    const tab = getActiveTab();
+    if (tab) tab.url = els.reqUrl.value;
+    hideVarAutocomplete();
+    updateUrlHighlight();
+  }
+
+  function updateVarAutocomplete() {
+    if (!els.reqUrl) return;
+    const text = els.reqUrl.value;
+    const pos = els.reqUrl.selectionStart ?? text.length;
+    const beforeCursor = text.slice(0, pos);
+    const openIdx = beforeCursor.lastIndexOf("{{");
+    if (openIdx === -1) {
+      hideVarAutocomplete();
+      return;
+    }
+    const between = beforeCursor.slice(openIdx + 2);
+    if (between.includes("}}") || /\s/.test(between)) {
+      hideVarAutocomplete();
+      return;
+    }
+
+    const { details } = getEffectiveVariables();
+    const query = between.toLowerCase();
+    const items = Object.entries(details)
+      .filter(([k]) => !query || k.toLowerCase().includes(query))
+      .map(([key, info]) => ({ key, value: info.value, scope: info.scope }));
+
+    if (!items.length) {
+      hideVarAutocomplete();
+      return;
+    }
+
+    let endIdx = pos;
+    if (text.slice(pos, pos + 2) === "}}") {
+      endIdx = pos + 2;
+    }
+
+    state.varAutocomplete = {
+      open: true,
+      items,
+      selectedIndex: 0,
+      startIndex: openIdx,
+      endIndex: endIdx,
+    };
+    hideVarInspectPopover();
+    renderVarAutocomplete();
   }
 
   function updateScriptIndicators() {
@@ -1116,6 +1781,8 @@
       reqHeadersObj[h.key] = h.value;
     }
     const activeTab = getActiveTab();
+    const activeCollectionId = activeTab?.collectionId || null;
+    let collectionVars = getCollectionVars(activeCollectionId);
     const bodyState = ensureTabBody(activeTab);
     let reqBodyText = bodyState.mode === "raw" ? bodyState.raw || "" : "";
     let scriptMutatedBody = false;
@@ -1125,6 +1792,7 @@
     if (engine && beforeCode.trim()) {
       const preRes = engine.runScript(beforeCode, {
         vars: env.vars,
+        collectionVars,
         request: {
           url: reqUrl,
           method: reqMethod,
@@ -1133,6 +1801,12 @@
         },
       });
       env.vars = preRes.updatedVars;
+      if (activeCollectionId && preRes.updatedCollectionVars) {
+        collectionVars = preRes.updatedCollectionVars;
+        for (const [k, v] of Object.entries(collectionVars)) {
+          setCollectionVar(activeCollectionId, k, v);
+        }
+      }
       renderEnvVars();
       allTests.push(...preRes.tests);
       allLogs.push(...preRes.logs.map((l) => `[before] ${l}`));
@@ -1155,27 +1829,28 @@
       }
     }
 
-    // 2. Interpolate {{varName}} placeholders across URL, headers, and body
+    // 2. Interpolate {{varName}} placeholders across URL, headers, and body (Environment overrides Collection)
+    const effectiveVars = getEffectiveVariables(activeCollectionId).merged;
     const interpolateFn = engine ? engine.interpolateVariables : null;
     if (interpolateFn) {
-      reqUrl = interpolateFn(reqUrl, env.vars);
+      reqUrl = interpolateFn(reqUrl, effectiveVars);
       const interpolatedHeaders = {};
       for (const [k, v] of Object.entries(reqHeadersObj)) {
-        interpolatedHeaders[interpolateFn(k, env.vars)] = interpolateFn(String(v), env.vars);
+        interpolatedHeaders[interpolateFn(k, effectiveVars)] = interpolateFn(String(v), effectiveVars);
       }
       reqHeadersObj = interpolatedHeaders;
     }
 
     let payload;
     if (scriptMutatedBody) {
-      const finalText = interpolateFn ? interpolateFn(reqBodyText, env.vars) : reqBodyText;
+      const finalText = interpolateFn ? interpolateFn(reqBodyText, effectiveVars) : reqBodyText;
       payload = bodyEngine.buildRequestBodyPayload(
         { ...bodyState, mode: "raw", raw: finalText },
-        env.vars,
+        effectiveVars,
         null
       );
     } else {
-      payload = bodyEngine.buildRequestBodyPayload(bodyState, env.vars, interpolateFn);
+      payload = bodyEngine.buildRequestBodyPayload(bodyState, effectiveVars, interpolateFn);
     }
 
     const canSendBody = !["GET", "HEAD"].includes(reqMethod);
@@ -1254,6 +1929,7 @@
       if (engine && afterCode.trim()) {
         const postRes = engine.runScript(afterCode, {
           vars: env.vars,
+          collectionVars,
           request: {
             url: reqUrl,
             method: reqMethod,
@@ -1268,6 +1944,12 @@
           },
         });
         env.vars = postRes.updatedVars;
+        if (activeCollectionId && postRes.updatedCollectionVars) {
+          collectionVars = postRes.updatedCollectionVars;
+          for (const [k, v] of Object.entries(collectionVars)) {
+            setCollectionVar(activeCollectionId, k, v);
+          }
+        }
         renderEnvVars();
         allTests.push(...postRes.tests);
         allLogs.push(...postRes.logs.map((l) => `[after] ${l}`));
@@ -1375,6 +2057,29 @@
       } finally {
         els.installCliBtn.disabled = false;
         els.installCliBtn.textContent = origLabel;
+        els.recheckBtn.disabled = false;
+      }
+    });
+  }
+
+  if (els.updateCliBtn) {
+    els.updateCliBtn.addEventListener("click", async () => {
+      const origLabel = els.updateCliBtn.textContent;
+      els.updateCliBtn.disabled = true;
+      els.recheckBtn.disabled = true;
+      els.updateCliBtn.textContent = "Updating…";
+      setGuideStatus(els.updateCliStatus, "Updating Postman CLI to the latest version…");
+
+      try {
+        const res = await invoke("update_postman_cli");
+        const ver = res?.status?.version ? `v${res.status.version}` : "latest";
+        setGuideStatus(els.updateCliStatus, `Postman CLI updated (${ver})!`, "ok");
+        await runPrecheck({ autoEnter: false });
+      } catch (err) {
+        setGuideStatus(els.updateCliStatus, `Update failed: ${err}`, "error");
+      } finally {
+        els.updateCliBtn.disabled = false;
+        els.updateCliBtn.textContent = origLabel;
         els.recheckBtn.disabled = false;
       }
     });
@@ -1648,14 +2353,131 @@
   });
 
   els.sendBtn.addEventListener("click", sendRequest);
+  els.reqUrl.addEventListener("input", () => {
+    updateUrlHighlight();
+    updateVarAutocomplete();
+  });
+  els.reqUrl.addEventListener("scroll", syncUrlHighlightScroll);
+  els.reqUrl.addEventListener("click", () => {
+    const pos = els.reqUrl.selectionStart ?? -1;
+    const tok = findVarTokenAtIndex(els.reqUrl.value, pos);
+    if (tok) {
+      hideVarAutocomplete();
+      showVarInspectPopover(tok.name, tok.start);
+    } else {
+      hideVarInspectPopover();
+    }
+  });
+  els.reqUrl.addEventListener("keyup", (e) => {
+    if (["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) return;
+    if (!state.varAutocomplete.open) {
+      const pos = els.reqUrl.selectionStart ?? -1;
+      const tok = findVarTokenAtIndex(els.reqUrl.value, pos);
+      if (tok) {
+        showVarInspectPopover(tok.name, tok.start);
+      } else {
+        hideVarInspectPopover();
+      }
+    }
+  });
   els.reqUrl.addEventListener("keydown", (e) => {
+    if (state.varAutocomplete.open) {
+      const ac = state.varAutocomplete;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        ac.selectedIndex = (ac.selectedIndex + 1) % ac.items.length;
+        renderVarAutocomplete();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        ac.selectedIndex = (ac.selectedIndex - 1 + ac.items.length) % ac.items.length;
+        renderVarAutocomplete();
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const chosen = ac.items[ac.selectedIndex];
+        if (chosen) applyVarAutocomplete(chosen.key);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hideVarAutocomplete();
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      hideVarInspectPopover();
+      return;
+    }
     if (e.key === "Enter") sendRequest();
   });
 
+  if (els.varInspectInput) {
+    els.varInspectInput.addEventListener("change", () => {
+      const { varName, scope, collectionId } = state.varInspect;
+      if (!varName) return;
+      if (scope === "collection" && collectionId) {
+        setCollectionVar(collectionId, varName, els.varInspectInput.value);
+      } else {
+        getActiveEnv().vars[varName] = els.varInspectInput.value;
+        persistLocalState();
+        renderEnvVars();
+      }
+      showVarInspectPopover(varName, 0);
+    });
+  }
+
+  if (els.varInspectOpenBtn) {
+    els.varInspectOpenBtn.addEventListener("click", async () => {
+      const { scope, collectionId } = state.varInspect;
+      hideVarInspectPopover();
+      if (collectionId && scope !== "environment") {
+        await openCollectionVarsPopover(collectionId);
+      } else {
+        els.colVarsPopover.classList.add("hidden");
+        els.envPopover.classList.remove("hidden");
+        renderEnvVars();
+      }
+    });
+  }
+
+  if (els.colVarsPopoverClose) {
+    els.colVarsPopoverClose.addEventListener("click", () => {
+      els.colVarsPopover.classList.add("hidden");
+      state.activeColVarsId = null;
+    });
+  }
+
+  if (els.colVarsAddBtn) {
+    els.colVarsAddBtn.addEventListener("click", () => {
+      const k = els.colVarsAddKey.value.trim();
+      if (!k || !state.activeColVarsId) return;
+      setCollectionVar(state.activeColVarsId, k, els.colVarsAddVal.value);
+      els.colVarsAddKey.value = "";
+      els.colVarsAddVal.value = "";
+    });
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    if (
+      els.urlInputWrap &&
+      !els.urlInputWrap.contains(e.target)
+    ) {
+      hideVarInspectPopover();
+      hideVarAutocomplete();
+    }
+  });
+
   // Environment selector & popover listeners
-  els.envSelect.addEventListener("change", (e) => {
+  els.envSelect.addEventListener("change", async (e) => {
     state.activeEnvKey = e.target.value;
-    renderEnvVars();
+    if (state.activeEnvKey.startsWith("cloud:")) {
+      await ensureCloudEnvLoaded(state.activeEnvKey.slice(6));
+    } else {
+      renderEnvVars();
+    }
   });
 
   els.envVarsBtn.addEventListener("click", () => {

@@ -41,6 +41,57 @@
     }
   }
 
+  function normalizeVariablesMap(raw) {
+    const out = {};
+    if (!raw) return out;
+    if (Array.isArray(raw)) {
+      for (const entry of raw) {
+        if (!entry || typeof entry !== "object") continue;
+        if (entry.disabled === true || entry.enabled === false) continue;
+        const key = String(entry.key ?? entry.name ?? "").trim();
+        if (!key) continue;
+        const val = entry.currentValue ?? entry.value ?? "";
+        out[key] = typeof val === "string" ? val : String(val ?? "");
+      }
+      return out;
+    }
+    if (typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        const key = String(k).trim();
+        if (!key) continue;
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          if (v.disabled === true || v.enabled === false) continue;
+          const val = v.currentValue ?? v.value ?? "";
+          out[key] = typeof val === "string" ? val : String(val ?? "");
+        } else if (v !== undefined && v !== null) {
+          out[key] = String(v);
+        }
+      }
+    }
+    return out;
+  }
+
+  function resolveVariableScopes(collectionVars, envVars) {
+    const col = collectionVars && typeof collectionVars === "object" ? collectionVars : {};
+    const env = envVars && typeof envVars === "object" ? envVars : {};
+    const merged = {};
+    const details = {};
+
+    for (const [k, v] of Object.entries(col)) {
+      if (v !== undefined && v !== null) {
+        merged[k] = String(v);
+        details[k] = { value: String(v), scope: "collection" };
+      }
+    }
+    for (const [k, v] of Object.entries(env)) {
+      if (v !== undefined && v !== null) {
+        merged[k] = String(v);
+        details[k] = { value: String(v), scope: "environment" };
+      }
+    }
+    return { merged, details };
+  }
+
   function interpolateVariables(template, vars) {
     if (typeof template !== "string") return template;
     if (!vars || typeof vars !== "object") return template;
@@ -272,6 +323,7 @@
 
   function runScript(code, context = {}) {
     const vars = { ...(context.vars || context.environment || {}) };
+    const colVars = { ...(context.collectionVars || {}) };
     const tests = [];
     const logs = [];
 
@@ -290,6 +342,7 @@
         tests,
         logs,
         updatedVars: vars,
+        updatedCollectionVars: colVars,
         mutatedRequest: {
           url: mutatedRequest.url,
           method: mutatedRequest.method,
@@ -318,12 +371,31 @@
       toObject: () => ({ ...vars }),
     };
 
+    const collectionVarsApi = {
+      get: (k) => (Object.prototype.hasOwnProperty.call(colVars, k) ? colVars[k] : undefined),
+      set: (k, v) => {
+        colVars[String(k)] = v;
+      },
+      unset: (k) => {
+        delete colVars[String(k)];
+      },
+      has: (k) => Object.prototype.hasOwnProperty.call(colVars, k),
+      toObject: () => ({ ...colVars }),
+    };
+
     const variablesApi = {
-      get: envApi.get,
+      get: (k) =>
+        Object.prototype.hasOwnProperty.call(vars, k)
+          ? vars[k]
+          : Object.prototype.hasOwnProperty.call(colVars, k)
+          ? colVars[k]
+          : undefined,
       set: envApi.set,
       unset: envApi.unset,
-      has: envApi.has,
-      replaceIn: (str) => interpolateVariables(str, vars),
+      has: (k) =>
+        Object.prototype.hasOwnProperty.call(vars, k) ||
+        Object.prototype.hasOwnProperty.call(colVars, k),
+      replaceIn: (str) => interpolateVariables(str, { ...colVars, ...vars }),
     };
 
     let responseApi = undefined;
@@ -358,6 +430,7 @@
 
     const pm = {
       environment: envApi,
+      collectionVariables: collectionVarsApi,
       variables: variablesApi,
       request: mutatedRequest,
       response: responseApi,
@@ -385,6 +458,7 @@
         tests,
         logs,
         updatedVars: vars,
+        updatedCollectionVars: colVars,
         mutatedRequest: {
           url: mutatedRequest.url,
           method: mutatedRequest.method,
@@ -399,6 +473,7 @@
         tests,
         logs,
         updatedVars: vars,
+        updatedCollectionVars: colVars,
         mutatedRequest: {
           url: mutatedRequest.url,
           method: mutatedRequest.method,
@@ -465,6 +540,8 @@
   }
 
   return {
+    normalizeVariablesMap,
+    resolveVariableScopes,
     interpolateVariables,
     runScript,
     extractScriptsFromItem,

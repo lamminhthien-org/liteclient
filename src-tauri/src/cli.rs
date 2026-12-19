@@ -15,6 +15,8 @@ pub enum CliError {
     BinaryNotFound,
     #[error("Failed to execute postman CLI: {0}")]
     SpawnFailed(String),
+    #[error("Postman CLI timed out after {0}s")]
+    TimedOut(u64),
     #[error("Postman CLI exited with status {status}: {stderr}")]
     CommandFailed { status: i32, stderr: String },
     #[error("Failed to parse Postman CLI JSON output: {0}")]
@@ -108,14 +110,36 @@ pub struct CollectionDetail {
     pub kind: String,
     #[serde(default)]
     pub description: Option<Value>,
+    #[serde(default, alias = "variable")]
+    pub variables: Option<Value>,
     #[serde(default)]
     pub items: Vec<CollectionItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentSummary {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentDetail {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, alias = "variables")]
+    pub values: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalSyncCollection {
     pub name: String,
+    #[serde(default, alias = "variable")]
+    pub variables: Option<Value>,
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
@@ -161,7 +185,48 @@ pub struct CliActionResult {
     pub output: Option<String>,
 }
 
-/// Resolves the `postman` CLI executable path.
+/// Returns standard install candidate paths for the `postman` CLI binary.
+pub fn postman_binary_candidates(
+    is_windows: bool,
+    home: Option<&str>,
+    local_app_data: Option<&str>,
+    user_profile: Option<&str>,
+) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if is_windows {
+        if let Some(lad) = local_app_data.filter(|s| !s.trim().is_empty()) {
+            candidates.push(PathBuf::from(lad).join("Postman CLI").join("postman.exe"));
+            candidates.push(
+                PathBuf::from(lad)
+                    .join("Microsoft")
+                    .join("WindowsApps")
+                    .join("postman.exe"),
+            );
+        }
+        let profile = user_profile.or(home);
+        if let Some(prof) = profile.filter(|s| !s.trim().is_empty()) {
+            candidates.push(PathBuf::from(prof).join(".postman-cli").join("postman.exe"));
+            candidates.push(PathBuf::from(prof).join(".local").join("bin").join("postman.exe"));
+            candidates.push(
+                PathBuf::from(prof)
+                    .join("AppData")
+                    .join("Local")
+                    .join("Postman CLI")
+                    .join("postman.exe"),
+            );
+        }
+    } else {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/postman"));
+        candidates.push(PathBuf::from("/usr/local/bin/postman"));
+        if let Some(h) = home.filter(|s| !s.trim().is_empty()) {
+            candidates.push(PathBuf::from(h).join(".local/bin/postman"));
+            candidates.push(PathBuf::from(h).join(".postman-cli/postman"));
+        }
+    }
+    candidates
+}
+
+/// Resolves the `postman` CLI executable path across macOS, Linux, and Windows.
 pub fn find_postman_binary() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("POSTMAN_CLI_PATH") {
         let trimmed = env_path.trim();
@@ -173,32 +238,44 @@ pub fn find_postman_binary() -> Option<PathBuf> {
         }
     }
 
+    let home = std::env::var("HOME").ok();
+    let local_app_data = std::env::var("LOCALAPPDATA").ok();
+    let user_profile = std::env::var("USERPROFILE").ok();
+
     // Check common install paths first so GUI launches (which may have a minimal PATH) still work.
-    let mut candidates: Vec<PathBuf> = vec![
-        PathBuf::from("/opt/homebrew/bin/postman"),
-        PathBuf::from("/usr/local/bin/postman"),
-    ];
-    if let Ok(home) = std::env::var("HOME") {
-        candidates.push(PathBuf::from(&home).join(".local/bin/postman"));
-        candidates.push(PathBuf::from(&home).join(".postman-cli/postman"));
-    }
+    let candidates = postman_binary_candidates(
+        cfg!(target_os = "windows"),
+        home.as_deref(),
+        local_app_data.as_deref(),
+        user_profile.as_deref(),
+    );
 
     if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
         return Some(found);
     }
 
-    // Fall back to PATH lookup via `which` semantics.
+    // Fall back to PATH lookup via `which` / `where` semantics.
+    let bin_names: &[&str] = if cfg!(target_os = "windows") {
+        &["postman.exe", "postman.cmd", "postman"]
+    } else {
+        &["postman"]
+    };
+
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join("postman");
-            if candidate.is_file() {
-                return Some(candidate);
+            for name in bin_names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
             }
         }
     }
 
     None
 }
+
+const CLI_COMMAND_TIMEOUT_SECS: u64 = 45;
 
 async fn run_postman(args: &[&str]) -> Result<String, CliError> {
     run_postman_in_dir(args, None).await
@@ -215,14 +292,21 @@ async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    if !cfg!(target_os = "windows") {
+        cmd.env("PATH", enriched_path());
+    }
+
     if let Some(cwd) = dir {
         cmd.current_dir(cwd);
     }
 
-    let output = cmd
-        .output()
-        .await
-        .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(CLI_COMMAND_TIMEOUT_SECS),
+        cmd.output(),
+    )
+    .await
+    .map_err(|_| CliError::TimedOut(CLI_COMMAND_TIMEOUT_SECS))?
+    .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -349,6 +433,53 @@ pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, Cli
     parse_collection_detail_json(&stdout)
 }
 
+pub fn parse_environments_json(raw: &str) -> Result<Vec<EnvironmentSummary>, CliError> {
+    if let Ok(list) = serde_json::from_str::<Vec<EnvironmentSummary>>(raw) {
+        return Ok(list);
+    }
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    if let Some(arr) = val.get("environments") {
+        return serde_json::from_value::<Vec<EnvironmentSummary>>(arr.clone())
+            .map_err(|e| CliError::ParseFailed(e.to_string()));
+    }
+    Err(CliError::ParseFailed(
+        "Unexpected environments JSON shape".to_string(),
+    ))
+}
+
+pub fn parse_environment_detail_json(raw: &str) -> Result<EnvironmentDetail, CliError> {
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    let target = val.get("environment").cloned().unwrap_or(val);
+    serde_json::from_value::<EnvironmentDetail>(target)
+        .map_err(|e| CliError::ParseFailed(e.to_string()))
+}
+
+pub async fn list_environments(workspace_id: &str) -> Result<Vec<EnvironmentSummary>, CliError> {
+    let trimmed = workspace_id.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "workspaceId must not be empty".to_string(),
+        });
+    }
+    let stdout = run_postman(&["environment", "list", "--workspace", trimmed, "--json"]).await?;
+    parse_environments_json(&stdout)
+}
+
+pub async fn get_environment(environment_id: &str) -> Result<EnvironmentDetail, CliError> {
+    let trimmed = environment_id.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "environmentId must not be empty".to_string(),
+        });
+    }
+    let stdout = run_postman(&["environment", "get", trimmed, "--json"]).await?;
+    parse_environment_detail_json(&stdout)
+}
+
 pub fn sanitize_fs_name(name: &str) -> String {
     let cleaned: String = name
         .trim()
@@ -405,10 +536,35 @@ pub fn write_local_sync_workspace_files(
         fs::create_dir_all(&resources_dir)
             .map_err(|e| CliError::SpawnFailed(format!("Failed to create collection dir: {e}")))?;
 
-        let def_json = serde_json::json!({
-            "$kind": "collection",
-            "name": col.name,
-        });
+        let mut def_obj = serde_json::Map::new();
+        def_obj.insert("$kind".to_string(), Value::String("collection".to_string()));
+        def_obj.insert("name".to_string(), Value::String(col.name.clone()));
+        if let Some(vars) = &col.variables {
+            if !vars.is_null() {
+                let normalized_vars = match vars {
+                    Value::Array(arr) => Value::Array(arr.clone()),
+                    Value::Object(map) => {
+                        let list: Vec<Value> = map
+                            .iter()
+                            .map(|(k, v)| {
+                                serde_json::json!({
+                                    "key": k,
+                                    "value": v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string()),
+                                })
+                            })
+                            .collect();
+                        Value::Array(list)
+                    }
+                    other => other.clone(),
+                };
+                if let Value::Array(arr) = &normalized_vars {
+                    if !arr.is_empty() {
+                        def_obj.insert("variables".to_string(), normalized_vars);
+                    }
+                }
+            }
+        }
+        let def_json = Value::Object(def_obj);
         fs::write(
             resources_dir.join("definition.yaml"),
             serde_json::to_string_pretty(&def_json).unwrap_or_default(),
@@ -698,6 +854,47 @@ pub async fn install_postman_cli() -> Result<CliActionResult, CliError> {
     })
 }
 
+/// Updates an existing Postman CLI installation using `postman update`, falling back to
+/// the official cross-platform installer if `postman update` fails or CLI is not yet installed.
+pub async fn update_postman_cli() -> Result<CliActionResult, CliError> {
+    let Some(bin) = find_postman_binary() else {
+        tracing::info!("Postman CLI not found during update; running official installer");
+        return install_postman_cli().await;
+    };
+
+    tracing::info!(bin = %bin.display(), "Updating Postman CLI via `postman update`");
+    let mut cmd = Command::new(&bin);
+    cmd.arg("update")
+        .env("POSTMAN_CLI_YES", "1")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    if !cfg!(target_os = "windows") {
+        cmd.env("PATH", enriched_path());
+    }
+
+    let update_attempt = tokio::time::timeout(Duration::from_secs(180), cmd.output()).await;
+
+    if let Ok(Ok(output)) = update_attempt {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let status = get_cli_status().await;
+            return Ok(CliActionResult {
+                status,
+                output: if stdout.is_empty() { None } else { Some(stdout) },
+            });
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        tracing::warn!(%stderr, "`postman update` failed; falling back to official installer");
+    } else {
+        tracing::warn!("`postman update` timed out or failed to spawn; falling back to official installer");
+    }
+
+    install_postman_cli().await
+}
+
 /// Triggers `postman login` which automatically opens the user's default browser
 /// (Chrome, Safari, Firefox, Edge, etc.) to sign in to their Postman account.
 pub async fn login_postman_cli() -> Result<CliActionResult, CliError> {
@@ -775,6 +972,26 @@ mod tests {
         let p = enriched_path();
         assert!(p.split(':').any(|e| e == "/usr/bin"));
         assert!(p.split(':').any(|e| e == "/usr/local/bin"));
+    }
+
+    #[test]
+    fn resolves_platform_specific_binary_candidates() {
+        let unix = postman_binary_candidates(false, Some("/Users/dev"), None, None);
+        assert!(unix.iter().any(|p| p.ends_with(".local/bin/postman")));
+        assert!(unix.iter().any(|p| p == Path::new("/opt/homebrew/bin/postman")));
+
+        let win = postman_binary_candidates(
+            true,
+            None,
+            Some("C:\\Users\\dev\\AppData\\Local"),
+            Some("C:\\Users\\dev"),
+        );
+        assert!(win
+            .iter()
+            .any(|p| p.to_string_lossy().contains("Postman CLI") && p.to_string_lossy().ends_with("postman.exe")));
+        assert!(win
+            .iter()
+            .any(|p| p.to_string_lossy().contains("WindowsApps") && p.to_string_lossy().ends_with("postman.exe")));
     }
 
     #[test]
@@ -906,6 +1123,7 @@ mod tests {
             visibility: "personal".to_string(),
             collections: vec![LocalSyncCollection {
                 name: "Local API".to_string(),
+                variables: None,
                 items: vec![CollectionItem {
                     id: "local-req-1".to_string(),
                     name: "Get Health".to_string(),
@@ -936,6 +1154,68 @@ mod tests {
         assert!(dir
             .join("postman/environments/Local Dev-0.environment.yaml")
             .is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_cloud_environments_list_and_detail_json() {
+        let list_raw = r#"[{"id":"env-1","name":"Staging"},{"id":"env-2","name":"Prod"}]"#;
+        let envs = parse_environments_json(list_raw).expect("parse array");
+        assert_eq!(envs.len(), 2);
+        assert_eq!(envs[0].id, "env-1");
+        assert_eq!(envs[0].name, "Staging");
+
+        let wrapped_list = r#"{"environments":[{"id":"env-3","name":"Dev"}]}"#;
+        let envs2 = parse_environments_json(wrapped_list).expect("parse wrapped");
+        assert_eq!(envs2.len(), 1);
+        assert_eq!(envs2[0].name, "Dev");
+
+        let detail_raw = r#"{
+            "id": "env-1",
+            "name": "Staging",
+            "values": [
+                {"key": "HOST", "value": "https://stage.example.com", "enabled": true}
+            ]
+        }"#;
+        let detail = parse_environment_detail_json(detail_raw).expect("parse detail");
+        assert_eq!(detail.id, "env-1");
+        assert_eq!(detail.name, "Staging");
+        let vals = detail.values.expect("values present");
+        assert_eq!(vals[0]["key"], "HOST");
+        assert_eq!(vals[0]["value"], "https://stage.example.com");
+    }
+
+    #[test]
+    fn writes_collection_variables_to_definition_yaml() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("postman-lw-vars-test-{nonce}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let payload = LocalSyncPayload {
+            workspace_name: "Vars WS".to_string(),
+            visibility: "personal".to_string(),
+            collections: vec![LocalSyncCollection {
+                name: "OIP Breadcrumb".to_string(),
+                variables: Some(serde_json::json!({
+                    "HOST": "http://localhost:3000"
+                })),
+                items: vec![],
+            }],
+            environments: vec![],
+        };
+
+        write_local_sync_workspace_files(&dir, &payload).expect("write staging files");
+        let def_text = fs::read_to_string(
+            dir.join("postman/collections/OIP Breadcrumb/.resources/definition.yaml"),
+        )
+        .expect("read definition.yaml");
+        let parsed: Value = serde_json::from_str(&def_text).expect("valid json");
+        assert_eq!(parsed["variables"][0]["key"], "HOST");
+        assert_eq!(parsed["variables"][0]["value"], "http://localhost:3000");
 
         let _ = fs::remove_dir_all(&dir);
     }

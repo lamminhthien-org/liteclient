@@ -111,20 +111,33 @@
 
     const chosenCollections = collections
       .filter((col) => colSet.has(col.id))
-      .map((col) => ({
-        name: col.name,
-        items: (col.items || []).map((item) => ({
-          id: item.id || "",
-          name: item.name || "Untitled Request",
-          $kind: "http-request",
-          method: (item.method || "GET").toUpperCase(),
-          url: item.url || "",
-          headers: item.headers || null,
-          queryParams: item.queryParams || null,
-          body: item.body || null,
-          items: [],
-        })),
-      }));
+      .map((col) => {
+        let variables = null;
+        const rawVars = col.variables ?? col.variable;
+        if (Array.isArray(rawVars) && rawVars.length > 0) {
+          variables = rawVars;
+        } else if (rawVars && typeof rawVars === "object" && Object.keys(rawVars).length > 0) {
+          variables = Object.entries(rawVars).map(([k, v]) => ({
+            key: String(k),
+            value: String(v ?? ""),
+          }));
+        }
+        return {
+          name: col.name,
+          variables,
+          items: (col.items || []).map((item) => ({
+            id: item.id || "",
+            name: item.name || "Untitled Request",
+            $kind: "http-request",
+            method: (item.method || "GET").toUpperCase(),
+            url: item.url || "",
+            headers: item.headers || null,
+            queryParams: item.queryParams || null,
+            body: item.body || null,
+            items: [],
+          })),
+        };
+      });
 
     const chosenEnvironments = Object.entries(environments || {})
       .filter(([key, env]) => envSet.has(key) && env && env.vars && Object.keys(env.vars).length > 0)

@@ -30,13 +30,17 @@
               <div class="check-info">
                 <div class="check-title">1. Postman CLI Installed</div>
                 <div class="check-detail" id="check-cli-detail">Checking for postman binary...</div>
+                <div id="update-cli-status" class="guide-status check-update-status hidden"></div>
+              </div>
+              <div class="check-row-actions">
+                <button id="update-cli-btn" class="btn btn-ghost btn-xs hidden" title="Update Postman CLI to the latest version">↻ Update CLI</button>
               </div>
             </div>
             <div class="check-help hidden" id="check-cli-help">
               <div class="guide-box">
                 <p class="guide-desc">
                   <strong>Why is this needed?</strong> Postman CLI connects this app to your Postman Cloud workspaces and collections.
-                  You can install it right here with one click — <strong>no Terminal required</strong> — or click <em>Use without Login</em> below for Local Mode.
+                  It is a standalone binary (no Node.js required) and can be installed automatically on macOS, Linux, and Windows with one click — or click <em>Use without Login</em> below for Local Mode.
                 </p>
                 <div class="guide-actions">
                   <button id="install-cli-btn" class="btn btn-primary btn-sm">Install Postman CLI Automatically</button>
@@ -47,12 +51,16 @@
                 <summary>Prefer Terminal? Show manual install commands</summary>
                 <div class="manual-cmds-body">
                   <div class="cmd-row">
-                    <code>brew install --cask postman-cli</code>
-                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="brew install --cask postman-cli">Copy</button>
-                  </div>
-                  <div class="cmd-row">
                     <code>curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh</code>
                     <button class="btn btn-ghost btn-xs copy-cmd" data-cmd='curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh'>Copy</button>
+                  </div>
+                  <div class="cmd-row">
+                    <code>curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh</code>
+                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd='curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh'>Copy</button>
+                  </div>
+                  <div class="cmd-row">
+                    <code>powershell.exe -NoProfile -InputFormat None -ExecutionPolicy AllSigned -Command "[System.Net.ServicePointManager]::SecurityProtocol = 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://dl-cli.pstmn.io/install/win64.ps1'))"</code>
+                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="powershell.exe -NoProfile -InputFormat None -ExecutionPolicy AllSigned -Command &quot;[System.Net.ServicePointManager]::SecurityProtocol = 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://dl-cli.pstmn.io/install/win64.ps1'))&quot;">Copy</button>
                   </div>
                 </div>
               </details>
@@ -156,6 +164,23 @@
         </div>
       </div>
 
+      <!-- Collection Variables Drawer / Popover (Postman Collection > Variables) -->
+      <div id="col-vars-popover" class="env-popover col-vars-popover hidden">
+        <div class="env-popover-header">
+          <span class="env-popover-title">
+            <span class="var-scope-badge var-scope-collection">C</span>
+            <span id="col-vars-popover-name">Collection</span> — Variables
+          </span>
+          <button id="col-vars-popover-close" class="btn btn-ghost btn-xs">✕</button>
+        </div>
+        <div id="col-vars-list" class="env-vars-list"></div>
+        <div class="env-add-row">
+          <input id="col-vars-add-key" type="text" class="text-input" placeholder="HOST" />
+          <input id="col-vars-add-val" type="text" class="text-input" placeholder="http://localhost:3000" />
+          <button id="col-vars-add-btn" class="btn btn-primary btn-xs">Add</button>
+        </div>
+      </div>
+
       <!-- Workspace Body: Activity Rail + Sidebar + Request/Response Workbench -->
       <div class="workspace-body">
         <!-- Far-left Activity Rail (like real Postman) -->
@@ -223,12 +248,31 @@
                 <option value="HEAD">HEAD</option>
                 <option value="OPTIONS">OPTIONS</option>
               </select>
-              <input
-                id="req-url"
-                type="text"
-                class="url-input"
-                placeholder="Enter URL or paste text (e.g. http://127.0.0.1:4321/users)"
-              />
+              <div id="url-input-wrap" class="url-input-wrap">
+                <div id="req-url-backdrop" class="url-highlight-backdrop" aria-hidden="true">
+                  <span id="req-url-highlight" class="url-highlight-content"></span>
+                </div>
+                <input
+                  id="req-url"
+                  type="text"
+                  class="url-input"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Enter URL or paste text (e.g. {{HOST}}/api/v1/users)"
+                />
+                <!-- Postman-style Variable Inspect Popover -->
+                <div id="var-inspect-popover" class="var-inspect-popover hidden">
+                  <div class="var-inspect-value-row">
+                    <input id="var-inspect-input" type="text" class="var-inspect-input" placeholder="Unresolved variable" />
+                  </div>
+                  <div class="var-inspect-footer">
+                    <span id="var-inspect-scope" class="var-inspect-scope"></span>
+                    <button id="var-inspect-open-btn" type="button" class="var-inspect-link">Variables in request →</button>
+                  </div>
+                </div>
+                <!-- Variable Autocomplete Dropdown -->
+                <div id="var-autocomplete" class="var-autocomplete hidden" role="listbox"></div>
+              </div>
             </div>
             <button id="send-btn" class="btn btn-primary send-btn">Send</button>
           </section>
@@ -497,6 +541,7 @@
     <script src="scripts-engine.js"></script>
     <script src="body-engine.js"></script>
     <script src="local-store.js"></script>
+    <script src="cloud-cache.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

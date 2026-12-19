@@ -204,3 +204,55 @@ test("extractScriptsFromItem supports Postman V3 object, V3 array, and V2.1 even
     { beforeRequest: "const x = 1;\nconsole.log(x);", afterResponse: "pm.test('v2', () => {});" }
   );
 });
+
+test("normalizeVariablesMap and resolveVariableScopes handle collection + env variables", () => {
+  const fromArray = ScriptsEngine.normalizeVariablesMap([
+    { key: "HOST", value: "http://localhost:3000" },
+    { key: "TENANT_ID_IN", currentValue: "tenant-1", value: "initial" },
+    { key: "DISABLED_VAR", value: "skip", disabled: true },
+  ]);
+  assert.deepEqual(fromArray, {
+    HOST: "http://localhost:3000",
+    TENANT_ID_IN: "tenant-1",
+  });
+
+  const fromObj = ScriptsEngine.normalizeVariablesMap({
+    HOST: { value: "http://col-host:3000" },
+    CORRELATION_ID: "abc-123",
+  });
+  assert.deepEqual(fromObj, {
+    HOST: "http://col-host:3000",
+    CORRELATION_ID: "abc-123",
+  });
+
+  const { merged, details } = ScriptsEngine.resolveVariableScopes(
+    { HOST: "http://localhost:3000", CORRELATION_ID: "col-id" },
+    { CORRELATION_ID: "env-id" }
+  );
+  assert.equal(merged.HOST, "http://localhost:3000");
+  assert.equal(merged.CORRELATION_ID, "env-id");
+  assert.deepEqual(details.HOST, { value: "http://localhost:3000", scope: "collection" });
+  assert.deepEqual(details.CORRELATION_ID, { value: "env-id", scope: "environment" });
+});
+
+test("pm.collectionVariables and pm.variables resolve collection-level variables", () => {
+  const res = ScriptsEngine.runScript(
+    `
+      const host = pm.collectionVariables.get("HOST");
+      pm.collectionVariables.set("TOKEN", "tok-999");
+      pm.test("reads collection HOST via pm.variables", () => {
+        pm.expect(pm.variables.get("HOST")).to.equal("http://localhost:3000");
+        pm.expect(host).to.equal("http://localhost:3000");
+      });
+    `,
+    {
+      vars: {},
+      collectionVars: { HOST: "http://localhost:3000" },
+      request: { url: "{{HOST}}/api/v1/breadcrumb-trail", method: "POST" },
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.tests.length, 1);
+  assert.equal(res.tests[0].passed, true);
+  assert.equal(res.updatedCollectionVars.TOKEN, "tok-999");
+});

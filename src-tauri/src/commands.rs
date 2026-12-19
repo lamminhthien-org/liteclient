@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::cli::{
-    self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, LocalSyncPayload,
-    SyncResult, WorkspaceSummary,
+    self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, EnvironmentDetail,
+    EnvironmentSummary, LocalSyncPayload, SyncResult, WorkspaceSummary,
 };
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
@@ -94,6 +94,20 @@ pub async fn get_collection(collection_id: String) -> Result<CollectionDetail, S
 }
 
 #[tauri::command]
+pub async fn list_environments(workspace_id: String) -> Result<Vec<EnvironmentSummary>, String> {
+    cli::list_environments(&workspace_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn get_environment(environment_id: String) -> Result<EnvironmentDetail, String> {
+    cli::get_environment(&environment_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 pub async fn sync_local_to_new_workspace(payload: LocalSyncPayload) -> Result<SyncResult, String> {
     cli::sync_local_to_new_workspace(payload)
         .await
@@ -103,6 +117,13 @@ pub async fn sync_local_to_new_workspace(payload: LocalSyncPayload) -> Result<Sy
 #[tauri::command]
 pub async fn install_postman_cli() -> Result<CliActionResult, String> {
     cli::install_postman_cli()
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn update_postman_cli() -> Result<CliActionResult, String> {
+    cli::update_postman_cli()
         .await
         .map_err(|err| err.to_string())
 }

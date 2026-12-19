@@ -65,6 +65,7 @@ test("LocalStore updates existing local request in-place when id matches", () =>
 test("LocalStore builds selective sync payload for chosen collections and environments", () => {
   const data = LocalStore.createDefaultData();
   const col1 = LocalStore.createLocalCollection(data, "Users API");
+  col1.variables = { HOST: "http://localhost:4000" };
   const col2 = LocalStore.createLocalCollection(data, "Scratch");
   LocalStore.saveRequestToLocalCollection(data, col1.id, {
     name: "Get Users",
@@ -97,6 +98,9 @@ test("LocalStore builds selective sync payload for chosen collections and enviro
   assert.equal(payload.visibility, "personal");
   assert.equal(payload.collections.length, 1);
   assert.equal(payload.collections[0].name, "Users API");
+  assert.deepEqual(payload.collections[0].variables, [
+    { key: "HOST", value: "http://localhost:4000" },
+  ]);
   assert.equal(payload.collections[0].items.length, 1);
   assert.equal(payload.environments.length, 1);
   assert.equal(payload.environments[0].name, "Local Dev");
