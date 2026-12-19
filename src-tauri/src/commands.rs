@@ -5,16 +5,19 @@ use crate::cli::{
     self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, EnvironmentDetail,
     EnvironmentSummary, LocalSyncPayload, SyncResult, WorkspaceSummary,
 };
+use crate::demo_server::{DemoServerManager, DemoServerStatus};
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
 pub struct AppState {
     pub engine: ProxyEngine,
+    pub demo_server: DemoServerManager,
 }
 
 impl AppState {
     pub fn new(config: ProxyConfig) -> Self {
         Self {
             engine: ProxyEngine::new(config),
+            demo_server: DemoServerManager::new(),
         }
     }
 }
@@ -140,6 +143,24 @@ pub async fn logout_postman_cli() -> Result<CliActionResult, String> {
     cli::logout_postman_cli()
         .await
         .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn demo_server_status(state: State<'_, AppState>) -> Result<DemoServerStatus, String> {
+    Ok(state.demo_server.status().await)
+}
+
+#[tauri::command]
+pub async fn start_demo_server(
+    state: State<'_, AppState>,
+    port: Option<u16>,
+) -> Result<DemoServerStatus, String> {
+    state.demo_server.start(port).await
+}
+
+#[tauri::command]
+pub async fn stop_demo_server(state: State<'_, AppState>) -> Result<DemoServerStatus, String> {
+    Ok(state.demo_server.stop().await)
 }
 
 #[cfg(test)]

@@ -12,8 +12,9 @@ Release **v1.1.0** of **Postman Lightweight** — a fast, native desktop API cli
 - **Postman Collection Test Script Generation & Cloud Storage**:
   - Automatically compiles visual journeys into ordered Postman collections with collection-level and per-step `pm.test(...)` assertions, data extraction scripts (including `Math.random()` array item selection), and `postman.setNextRequest(...)` chaining.
   - Supports **Save to Local Collection**, **Store in Postman Cloud** (with request `scripts` now preserved in LocalStore and Postman Cloud sync), and **Export Postman v2.1 JSON** (`.postman_collection.json`).
-- **Built-In Social Feed Demo Journey & Example Backend**:
-  - Added a zero-dependency example backend (`npm run demo:server`) and a one-click **Load Social Demo** journey (`Login → List Posts → Pick Random Post ID → Post Detail → Like → Comment → Share → Logout`) for immediate end-to-end testing.
+- **Built-In Social Feed Demo Journey & Bundled Single-Binary Demo Backend**:
+  - Embedded the Social Feed demo server natively in the Rust/Tauri binary (`src-tauri/src/demo_server.rs`) with a one-click **Demo Backend: ON / OFF** toggle directly in the API Journey toolbar (no Node.js or external terminal needed when running the packaged app).
+  - Organized the API Palette into a dedicated **Demo Backend APIs (`DEMO`)** group (with usage note) separate from **Workspace APIs** grouped by collection, alongside the standalone Node.js demo project in `examples/journey-demo-server/` (`npm run demo:server`).
 
 ## Highlights
 

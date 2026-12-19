@@ -29,7 +29,9 @@ End-to-end visual workflow (`Login → List Posts → Pick Random Post ID → Po
 ### 3. Auto-Generated Postman Test Scripts & Save to Postman
 ![API Journey Generate Scripts and Save to Postman](docs/screenshots/api-journey-generate-scripts.png)
 
-> Try it locally with the included example project:
+> Try it right inside the desktop app with **zero terminal setup**: open **Journey (`EXP`)**, toggle **Demo Backend: ON** in the toolbar (embedded directly in the single Tauri/Rust binary), and click **▶ Run Journey**!
+>
+> Or run the standalone Node.js demo server in [`examples/journey-demo-server/`](examples/journey-demo-server/):
 > ```bash
 > npm run demo:server   # Starts Social Feed demo API on http://127.0.0.1:4010
 > npm run dev           # Launch app → open Journey (EXP) → click ▶ Run Journey

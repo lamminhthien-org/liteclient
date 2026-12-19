@@ -74,6 +74,78 @@ function flattenWorkspaceRequests(collections = []) {
   return out;
 }
 
+const DEMO_GROUP_REQUESTS = [
+  {
+    id: "demo-req-login",
+    collectionName: "Social Feed Demo",
+    name: "1. Login",
+    method: "POST",
+    url: "{{baseUrl}}/api/auth/login",
+    headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
+    body: JSON.stringify({ email: "{{email}}", password: "{{password}}" }, null, 2),
+  },
+  {
+    id: "demo-req-posts",
+    collectionName: "Social Feed Demo",
+    name: "2. List Posts",
+    method: "GET",
+    url: "{{baseUrl}}/api/posts",
+    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-detail",
+    collectionName: "Social Feed Demo",
+    name: "3. Get Post Detail",
+    method: "GET",
+    url: "{{baseUrl}}/api/posts/{{postId}}",
+    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-like",
+    collectionName: "Social Feed Demo",
+    name: "4. Like Post",
+    method: "POST",
+    url: "{{baseUrl}}/api/posts/{{postId}}/like",
+    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-comment",
+    collectionName: "Social Feed Demo",
+    name: "5. Comment on Post",
+    method: "POST",
+    url: "{{baseUrl}}/api/posts/{{postId}}/comment",
+    headers: [
+      { key: "Authorization", value: "Bearer {{token}}", enabled: true },
+      { key: "Content-Type", value: "application/json", enabled: true },
+    ],
+    body: JSON.stringify({ text: "Awesome read: {{postTitle}}!" }, null, 2),
+  },
+  {
+    id: "demo-req-share",
+    collectionName: "Social Feed Demo",
+    name: "6. Share Post",
+    method: "POST",
+    url: "{{baseUrl}}/api/posts/{{postId}}/share",
+    headers: [
+      { key: "Authorization", value: "Bearer {{token}}", enabled: true },
+      { key: "Content-Type", value: "application/json", enabled: true },
+    ],
+    body: JSON.stringify({ channel: "twitter" }, null, 2),
+  },
+  {
+    id: "demo-req-logout",
+    collectionName: "Social Feed Demo",
+    name: "7. Logout",
+    method: "POST",
+    url: "{{baseUrl}}/api/auth/logout",
+    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    body: "",
+  },
+];
+
 function JourneyStudioInner({ engine, host }) {
   const reactFlow = useReactFlow();
   const canvasWrapRef = useRef(null);
@@ -101,6 +173,57 @@ function JourneyStudioInner({ engine, host }) {
   const [runStates, setRunStates] = useState({}); // nodeId -> { status, httpStatus, durationMs, error, extracted, response, assertions }
   const [runSummary, setRunSummary] = useState(null);
   const [liveVars, setLiveVars] = useState({});
+
+  // Embedded Demo Backend state
+  const [demoServer, setDemoServer] = useState({ running: false, url: null, port: null, embedded: true });
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState(null);
+  const [demoGroupOpen, setDemoGroupOpen] = useState(true);
+  const [workspaceGroupOpen, setWorkspaceGroupOpen] = useState(true);
+
+  const refreshDemoStatus = useCallback(async () => {
+    if (!host?.getDemoServerStatus) return;
+    try {
+      const st = await host.getDemoServerStatus();
+      setDemoServer(st);
+    } catch (_) {}
+  }, [host]);
+
+  useEffect(() => {
+    refreshDemoStatus();
+  }, [refreshDemoStatus]);
+
+  const handleToggleDemoServer = useCallback(async () => {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    setDemoError(null);
+    try {
+      if (demoServer.running) {
+        const st = host?.stopDemoServer
+          ? await host.stopDemoServer()
+          : { running: false, url: null, port: null, embedded: false };
+        setDemoServer(st);
+      } else {
+        const st = host?.startDemoServer
+          ? await host.startDemoServer(4010)
+          : { running: false, url: null, port: null, embedded: false };
+        setDemoServer(st);
+        if (st.running && st.url) {
+          setJourneys((prev) =>
+            prev.map((j) =>
+              j.id === activeJourneyId
+                ? { ...j, variables: { ...(j.variables || {}), baseUrl: st.url } }
+                : j
+            )
+          );
+        }
+      }
+    } catch (err) {
+      setDemoError(err.message || String(err));
+    } finally {
+      setDemoBusy(false);
+    }
+  }, [demoBusy, demoServer.running, host, activeJourneyId]);
 
   const activeJourney = useMemo(
     () => journeys.find((j) => j.id === activeJourneyId) || journeys[0] || createBlankJourney(),
@@ -462,15 +585,30 @@ function JourneyStudioInner({ engine, host }) {
     [selectedNode, updateSelectedNodeData]
   );
 
-  const filteredRequests = useMemo(() => {
+  const filteredDemoRequests = useMemo(() => {
     const q = paletteFilter.trim().toLowerCase();
-    if (!q) return workspaceRequests;
-    return workspaceRequests.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        r.url.toLowerCase().includes(q) ||
-        r.collectionName.toLowerCase().includes(q)
+    if (!q) return DEMO_GROUP_REQUESTS;
+    return DEMO_GROUP_REQUESTS.filter(
+      (r) => r.name.toLowerCase().includes(q) || r.url.toLowerCase().includes(q)
     );
+  }, [paletteFilter]);
+
+  const groupedWorkspaceRequests = useMemo(() => {
+    const q = paletteFilter.trim().toLowerCase();
+    const groups = new Map();
+    for (const r of workspaceRequests) {
+      if (
+        q &&
+        !r.name.toLowerCase().includes(q) &&
+        !r.url.toLowerCase().includes(q) &&
+        !r.collectionName.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      if (!groups.has(r.collectionName)) groups.set(r.collectionName, []);
+      groups.get(r.collectionName).push(r);
+    }
+    return Array.from(groups.entries());
   }, [workspaceRequests, paletteFilter]);
 
   return (
@@ -517,6 +655,24 @@ function JourneyStudioInner({ engine, host }) {
         </div>
 
         <div className="js-toolbar-right">
+          <button
+            type="button"
+            className={`js-btn js-btn-demo-toggle ${demoServer.running ? "on" : "off"}`}
+            onClick={handleToggleDemoServer}
+            disabled={demoBusy}
+            title={
+              demoServer.running
+                ? `Built-in Demo Backend running at ${demoServer.url} — click to turn OFF`
+                : "Turn ON the built-in Social Feed Demo Backend (127.0.0.1:4010)"
+            }
+          >
+            <span className={`js-demo-dot ${demoServer.running ? "on" : "off"}`} />
+            {demoBusy
+              ? "Switching..."
+              : demoServer.running
+              ? `Demo Backend: ON (:${demoServer.port || 4010})`
+              : "Demo Backend: OFF"}
+          </button>
           <button
             type="button"
             className="js-btn js-btn-ghost"
@@ -682,31 +838,109 @@ function JourneyStudioInner({ engine, host }) {
           />
 
           <div className="js-palette-list">
-            {filteredRequests.length === 0 ? (
-              <div className="js-palette-empty">
-                Drag <strong>+ Blank API Step</strong> onto the canvas, or load a collection in the sidebar to drag its requests here.
-              </div>
-            ) : (
-              filteredRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="js-drag-card"
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData("application/x-journey-request", JSON.stringify(req));
-                    e.dataTransfer.effectAllowed = "move";
-                  }}
-                  onClick={() => addNodeToCanvas(req)}
-                  title={`Drag or click to add: ${req.method} ${req.url}`}
-                >
-                  <span className={`js-method-mini m-${req.method.toLowerCase()}`}>{req.method}</span>
-                  <div className="js-drag-meta">
-                    <div className="js-drag-name">{req.name}</div>
-                    <div className="js-drag-col">{req.collectionName}</div>
+            {/* Dedicated Demo Only Group */}
+            <div className="js-palette-group">
+              <button
+                type="button"
+                className="js-group-header"
+                onClick={() => setDemoGroupOpen((v) => !v)}
+              >
+                <span className="js-group-chevron">{demoGroupOpen ? "▾" : "▸"}</span>
+                <span className="js-group-title">Demo Backend APIs</span>
+                <span className="js-demo-pill">DEMO</span>
+              </button>
+
+              {demoGroupOpen && (
+                <div className="js-group-body">
+                  <div className="js-demo-note">
+                    <div className="js-demo-note-head">
+                      <span className={`js-demo-dot ${demoServer.running ? "on" : "off"}`} />
+                      <span>
+                        {demoServer.running
+                          ? `Running at ${demoServer.url}`
+                          : "Demo Backend is OFF"}
+                      </span>
+                    </div>
+                    <p className="js-demo-note-text">
+                      {demoServer.running
+                        ? "Drag these demo APIs or click ▶ Run Journey to test Login → Random Post → Logout."
+                        : "Toggle Demo Backend ON above (bundled in app), or run `npm run demo:server`."}
+                    </p>
+                    {demoError && <div className="js-demo-note-err">{demoError}</div>}
                   </div>
+
+                  {filteredDemoRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="js-drag-card"
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("application/x-journey-request", JSON.stringify(req));
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      onClick={() => addNodeToCanvas(req)}
+                      title={`Drag or click to add: ${req.method} ${req.url}`}
+                    >
+                      <span className={`js-method-mini m-${req.method.toLowerCase()}`}>{req.method}</span>
+                      <div className="js-drag-meta">
+                        <div className="js-drag-name">{req.name}</div>
+                        <div className="js-drag-col">Demo Only · Social Feed</div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
+              )}
+            </div>
+
+            {/* Workspace Collections Group */}
+            <div className="js-palette-group">
+              <button
+                type="button"
+                className="js-group-header"
+                onClick={() => setWorkspaceGroupOpen((v) => !v)}
+              >
+                <span className="js-group-chevron">{workspaceGroupOpen ? "▾" : "▸"}</span>
+                <span className="js-group-title">Workspace APIs</span>
+                <span className="js-group-count">{workspaceRequests.length}</span>
+              </button>
+
+              {workspaceGroupOpen && (
+                <div className="js-group-body">
+                  {groupedWorkspaceRequests.length === 0 ? (
+                    <div className="js-palette-empty">
+                      Open a collection in the sidebar to drag your own workspace requests here.
+                    </div>
+                  ) : (
+                    groupedWorkspaceRequests.map(([colName, reqs]) => (
+                      <div key={colName} className="js-col-subgroup">
+                        <div className="js-col-subgroup-label" title={colName}>
+                          {colName}
+                        </div>
+                        {reqs.map((req) => (
+                          <div
+                            key={req.id}
+                            className="js-drag-card"
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("application/x-journey-request", JSON.stringify(req));
+                              e.dataTransfer.effectAllowed = "move";
+                            }}
+                            onClick={() => addNodeToCanvas(req)}
+                            title={`Drag or click to add: ${req.method} ${req.url}`}
+                          >
+                            <span className={`js-method-mini m-${req.method.toLowerCase()}`}>{req.method}</span>
+                            <div className="js-drag-meta">
+                              <div className="js-drag-name">{req.name}</div>
+                              <div className="js-drag-col">{req.collectionName}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </aside>
 

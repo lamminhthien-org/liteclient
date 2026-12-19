@@ -3468,6 +3468,38 @@
         openSyncModal();
         return saved;
       },
+      async getDemoServerStatus() {
+        const tauriInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof tauriInvoke === "function") {
+          const st = await tauriInvoke("demo_server_status");
+          return { ...st, embedded: true };
+        }
+        try {
+          const resp = await fetch("http://127.0.0.1:4010/api/health");
+          if (resp.ok) {
+            return { running: true, url: "http://127.0.0.1:4010", port: 4010, embedded: false };
+          }
+        } catch (_) {}
+        return { running: false, url: null, port: null, embedded: false };
+      },
+      async startDemoServer(port = 4010) {
+        const tauriInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof tauriInvoke === "function") {
+          const st = await tauriInvoke("start_demo_server", { port });
+          return { ...st, embedded: true };
+        }
+        const st = await this.getDemoServerStatus();
+        if (st.running) return st;
+        throw new Error("Run `npm run demo:server` (or launch the Tauri desktop app to use the built-in Demo Backend toggle).");
+      },
+      async stopDemoServer() {
+        const tauriInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof tauriInvoke === "function") {
+          const st = await tauriInvoke("stop_demo_server");
+          return { ...st, embedded: true };
+        }
+        return { running: false, url: null, port: null, embedded: false };
+      },
     };
   }
 

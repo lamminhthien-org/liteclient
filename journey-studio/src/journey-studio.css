@@ -726,3 +726,123 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Demo Backend ON/OFF Toggle & Palette Groups */
+.js-btn-demo-toggle.on {
+  background: rgba(61, 220, 132, 0.14);
+  border-color: rgba(61, 220, 132, 0.45);
+  color: #79eca9;
+}
+.js-btn-demo-toggle.off {
+  background: var(--bg-panel, #1b1f28);
+  border-color: var(--border, #282e3d);
+  color: var(--text-muted, #939db2);
+}
+.js-demo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.js-demo-dot.on {
+  background: #3ddc84;
+  box-shadow: 0 0 6px rgba(61, 220, 132, 0.7);
+}
+.js-demo-dot.off {
+  background: #667085;
+}
+
+.js-palette-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.js-group-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border, #282e3d);
+  border-radius: 6px;
+  color: var(--text, #e6eaf2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.js-group-header:hover {
+  background: var(--bg-hover, #232836);
+}
+.js-group-chevron {
+  color: var(--text-muted, #939db2);
+  font-size: 10px;
+}
+.js-group-title {
+  flex: 1;
+}
+.js-demo-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 108, 55, 0.16);
+  color: #ff9c75;
+  border: 1px solid rgba(255, 108, 55, 0.38);
+}
+.js-group-count {
+  font-size: 10px;
+  color: var(--text-muted, #939db2);
+}
+.js-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.js-demo-note {
+  background: rgba(88, 166, 255, 0.07);
+  border: 1px solid rgba(88, 166, 255, 0.24);
+  border-radius: 7px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.js-demo-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text, #e6eaf2);
+}
+.js-demo-note-text {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-muted, #939db2);
+}
+.js-demo-note-err {
+  font-size: 10.5px;
+  color: #ff8e99;
+}
+.js-col-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+.js-col-subgroup-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, #939db2);
+  padding: 2px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

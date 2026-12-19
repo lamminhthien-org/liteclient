@@ -2,6 +2,7 @@ pub mod agent;
 pub mod bridge;
 pub mod cli;
 pub mod commands;
+pub mod demo_server;
 pub mod proxy;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
@@ -43,6 +44,9 @@ pub fn run() {
             commands::update_postman_cli,
             commands::login_postman_cli,
             commands::logout_postman_cli,
+            commands::demo_server_status,
+            commands::start_demo_server,
+            commands::stop_demo_server,
         ])
         .setup(move |app| {
             tracing::info!("Opening Postman Lightweight native CLI UI");
