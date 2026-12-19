@@ -203,6 +203,9 @@ jobs:
           LINUX_AMD64_SHA="$(sha256sum "artifacts/${LINUX_AMD64_FILE}" | awk '{print $1}')"
           LINUX_ARM64_SHA="$(sha256sum "artifacts/${LINUX_ARM64_FILE}" | awk '{print $1}')"
 
+          LINUX_AMD64_ASSET="${LINUX_AMD64_FILE// /.}"
+          LINUX_ARM64_ASSET="${LINUX_ARM64_FILE// /.}"
+
           mkdir -p homebrew-tap/Casks homebrew-tap/Formula
 
           cat > homebrew-tap/Casks/postman-lightweight.rb <<EOF
@@ -242,10 +245,10 @@ jobs:
 
             on_linux do
               if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_ARM64_FILE}"
+                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_ARM64_ASSET}"
                 sha256 "${LINUX_ARM64_SHA}"
               elsif Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_AMD64_FILE}"
+                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_AMD64_ASSET}"
                 sha256 "${LINUX_AMD64_SHA}"
               end
             end
