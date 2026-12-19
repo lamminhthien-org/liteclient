@@ -34,6 +34,22 @@ A fast, native desktop API client built with **Tauri v2 + Rust**, powered direct
               Postman Cloud (via Postman CLI) & Local/Remote APIs
 ```
 
+## Installation (Homebrew)
+
+### macOS
+
+```bash
+brew tap lamminhthien-org/tap
+brew install --cask postman-lightweight
+```
+
+### Linux
+
+```bash
+brew tap lamminhthien-org/tap
+brew install postman-lightweight
+```
+
 ## Prerequisites
 
 - **Rust toolchain** (`rustc`, `cargo`)

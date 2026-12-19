@@ -161,3 +161,127 @@ jobs:
               --notes-file RELEASE_NOTES.md \
               $DRAFT_FLAG
           fi
+
+  homebrew:
+    name: Publish Homebrew Tap (macOS & Linux)
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '' && !inputs.draft)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Checkout homebrew-tap repository
+        uses: actions/checkout@v4
+        with:
+          repository: lamminhthien-org/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Homebrew Cask (macOS) and Formula (Linux)
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+
+          MACOS_ARM64_FILE="$(basename "$(find artifacts -maxdepth 1 -name '*_aarch64.dmg' | head -n 1)")"
+          MACOS_X64_FILE="$(basename "$(find artifacts -maxdepth 1 -name '*_x64.dmg' | head -n 1)")"
+          LINUX_AMD64_FILE="$(basename "$(find artifacts -maxdepth 1 -name '*_amd64.AppImage' | head -n 1)")"
+          LINUX_ARM64_FILE="$(basename "$(find artifacts -maxdepth 1 -name '*_aarch64.AppImage' | head -n 1)")"
+
+          MACOS_ARM64_SHA="$(sha256sum "artifacts/${MACOS_ARM64_FILE}" | awk '{print $1}')"
+          MACOS_X64_SHA="$(sha256sum "artifacts/${MACOS_X64_FILE}" | awk '{print $1}')"
+          LINUX_AMD64_SHA="$(sha256sum "artifacts/${LINUX_AMD64_FILE}" | awk '{print $1}')"
+          LINUX_ARM64_SHA="$(sha256sum "artifacts/${LINUX_ARM64_FILE}" | awk '{print $1}')"
+
+          mkdir -p homebrew-tap/Casks homebrew-tap/Formula
+
+          cat > homebrew-tap/Casks/postman-lightweight.rb <<EOF
+          cask "postman-lightweight" do
+            arch arm: "aarch64", intel: "x64"
+
+            version "${VERSION}"
+            sha256 arm:   "${MACOS_ARM64_SHA}",
+                   intel: "${MACOS_X64_SHA}"
+
+            url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/Postman.Lightweight_#{version}_#{arch}.dmg"
+            name "Postman Lightweight"
+            desc "Lightweight Tauri wrapper for Postman Web with a native Rust localhost/CORS proxy bridge"
+            homepage "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri"
+
+            livecheck do
+              url :url
+              strategy :github_latest
+            end
+
+            app "Postman Lightweight.app"
+
+            zap trash: [
+              "~/Library/Application Support/com.thienlam.postman-lightweight",
+              "~/Library/Caches/com.thienlam.postman-lightweight",
+              "~/Library/Preferences/com.thienlam.postman-lightweight.plist",
+              "~/Library/Saved Application State/com.thienlam.postman-lightweight.savedState",
+            ]
+          end
+          EOF
+
+          cat > homebrew-tap/Formula/postman-lightweight.rb <<EOF
+          class PostmanLightweight < Formula
+            desc "Lightweight Tauri wrapper for Postman Web with a native Rust localhost/CORS proxy bridge"
+            homepage "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri"
+            version "${VERSION}"
+
+            on_linux do
+              if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
+                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_ARM64_FILE}"
+                sha256 "${LINUX_ARM64_SHA}"
+              elsif Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
+                url "https://github.com/lamminhthien-org/postman-lightweight-rust-tauri/releases/download/${TAG}/${LINUX_AMD64_FILE}"
+                sha256 "${LINUX_AMD64_SHA}"
+              end
+            end
+
+            def install
+              appimage = Dir["*.AppImage"].first
+              chmod 0755, appimage
+              bin.install appimage => "postman-lightweight"
+            end
+
+            def caveats
+              <<~EOS
+                On macOS, install the desktop app via Cask instead:
+                  brew install --cask lamminhthien-org/tap/postman-lightweight
+              EOS
+            end
+
+            test do
+              assert_predicate bin/"postman-lightweight", :executable?
+            end
+          end
+          EOF
+
+      - name: Commit and push to homebrew-tap
+        working-directory: homebrew-tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/postman-lightweight.rb Formula/postman-lightweight.rb
+          if git diff --cached --quiet; then
+            echo "No Homebrew changes to commit."
+            exit 0
+          fi
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          git commit -m "chore: update postman-lightweight to ${TAG}"
+          git push origin HEAD:main
