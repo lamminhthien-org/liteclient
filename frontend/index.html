@@ -201,7 +201,7 @@
               <div class="tabs" data-tab-group="request">
                 <button class="tab active" data-tab="params">Params <span class="tab-count" id="params-count"></span></button>
                 <button class="tab" data-tab="headers">Headers <span class="tab-count" id="headers-count"></span></button>
-                <button class="tab" data-tab="body">Body</button>
+                <button class="tab" data-tab="body">Body <span class="script-dot hidden" id="body-dot"></span></button>
                 <button class="tab" data-tab="scripts">Scripts <span class="script-dot hidden" id="scripts-dot"></span></button>
                 <button class="tab" data-tab="raw">V3 JSON</button>
               </div>
@@ -213,12 +213,109 @@
                   <div id="headers-table" class="kv-list"></div>
                 </div>
                 <div class="tab-panel" id="tab-req-body">
-                  <textarea
-                    id="req-body"
-                    class="code-editor"
-                    placeholder='{"name": "Ada Lovelace", "role": "Engineer"}'
-                    spellcheck="false"
-                  ></textarea>
+                  <div class="body-toolbar">
+                    <div class="body-mode-radios" role="radiogroup" aria-label="Body type">
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="none" checked />
+                        <span>none</span>
+                      </label>
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="form-data" />
+                        <span>form-data</span>
+                      </label>
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="x-www-form-urlencoded" />
+                        <span>x-www-form-urlencoded</span>
+                      </label>
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="raw" />
+                        <span>raw</span>
+                      </label>
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="binary" />
+                        <span>binary</span>
+                      </label>
+                      <label class="body-radio">
+                        <input type="radio" name="body-mode" value="graphql" />
+                        <span>GraphQL</span>
+                      </label>
+                    </div>
+                    <div id="body-raw-controls" class="body-raw-controls hidden">
+                      <select id="body-raw-format" class="select-input select-xs" title="Raw body format">
+                        <option value="json">JSON</option>
+                        <option value="text">Text</option>
+                        <option value="javascript">JavaScript</option>
+                        <option value="html">HTML</option>
+                        <option value="xml">XML</option>
+                      </select>
+                      <button id="body-beautify-btn" class="btn btn-ghost btn-xs" type="button" title="Format JSON">Beautify</button>
+                    </div>
+                  </div>
+
+                  <div id="body-pane-none" class="body-pane">
+                    <div class="empty-state">This request does not have a body.</div>
+                  </div>
+
+                  <div id="body-pane-form-data" class="body-pane hidden">
+                    <div id="body-formdata-rows" class="body-kv-table"></div>
+                    <div class="body-kv-actions">
+                      <button id="body-formdata-add" class="btn btn-ghost btn-xs" type="button">+ Add row</button>
+                    </div>
+                  </div>
+
+                  <div id="body-pane-x-www-form-urlencoded" class="body-pane hidden">
+                    <div id="body-urlencoded-rows" class="body-kv-table"></div>
+                    <div class="body-kv-actions">
+                      <button id="body-urlencoded-add" class="btn btn-ghost btn-xs" type="button">+ Add row</button>
+                    </div>
+                  </div>
+
+                  <div id="body-pane-raw" class="body-pane hidden">
+                    <div id="req-body-wrap" class="code-highlight-wrap is-json">
+                      <pre id="req-body-backdrop" class="code-highlight-backdrop" aria-hidden="true"><code id="req-body-highlight"></code></pre>
+                      <textarea
+                        id="req-body"
+                        class="code-editor code-highlight-input"
+                        placeholder='{"name": "Ada Lovelace", "role": "Engineer"}'
+                        spellcheck="false"
+                      ></textarea>
+                    </div>
+                  </div>
+
+                  <div id="body-pane-binary" class="body-pane hidden">
+                    <div class="binary-picker">
+                      <input id="body-binary-input" type="file" class="hidden" />
+                      <button id="body-binary-select-btn" class="btn btn-ghost btn-sm" type="button">Select File</button>
+                      <span id="body-binary-info" class="binary-info">No file selected</span>
+                      <button id="body-binary-clear-btn" class="btn btn-ghost btn-xs hidden" type="button">Clear</button>
+                    </div>
+                  </div>
+
+                  <div id="body-pane-graphql" class="body-pane hidden">
+                    <div class="graphql-split">
+                      <div class="graphql-col">
+                        <div class="graphql-col-header">QUERY</div>
+                        <textarea
+                          id="body-gql-query"
+                          class="code-editor"
+                          placeholder="query {&#10;  viewer {&#10;    login&#10;  }&#10;}"
+                          spellcheck="false"
+                        ></textarea>
+                      </div>
+                      <div class="graphql-col">
+                        <div class="graphql-col-header">GRAPHQL VARIABLES</div>
+                        <div id="body-gql-vars-wrap" class="code-highlight-wrap is-json">
+                          <pre id="body-gql-vars-backdrop" class="code-highlight-backdrop" aria-hidden="true"><code id="body-gql-vars-highlight"></code></pre>
+                          <textarea
+                            id="body-gql-vars"
+                            class="code-editor code-highlight-input"
+                            placeholder='{"id": 1}'
+                            spellcheck="false"
+                          ></textarea>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="tab-panel" id="tab-req-scripts">
                   <div class="scripts-layout">
@@ -265,6 +362,7 @@
               <div class="response-header">
                 <div class="tabs" data-tab-group="response">
                   <button class="tab active" data-tab="res-body">Body</button>
+                  <button class="tab" data-tab="res-cookies">Cookies <span class="tab-count" id="res-cookies-count"></span></button>
                   <button class="tab" data-tab="res-headers">Headers <span class="tab-count" id="res-headers-count"></span></button>
                   <button class="tab" data-tab="res-tests">Test Results <span class="tab-count" id="res-tests-count"></span></button>
                   <button class="tab" data-tab="res-console">Console <span class="tab-count" id="res-console-count"></span></button>
@@ -278,6 +376,11 @@
               <div class="tab-panels">
                 <div class="tab-panel active" id="tab-res-body">
                   <pre id="res-body" class="code-view empty-code">Enter a URL and click Send to get a response.</pre>
+                </div>
+                <div class="tab-panel" id="tab-res-cookies">
+                  <div id="res-cookies-table" class="cookies-table-wrap">
+                    <div class="empty-state">No cookies received in this response.</div>
+                  </div>
                 </div>
                 <div class="tab-panel" id="tab-res-headers">
                   <div id="res-headers-table" class="kv-list"></div>
@@ -307,7 +410,9 @@
       </footer>
     </div>
 
+    <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
+    <script src="body-engine.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

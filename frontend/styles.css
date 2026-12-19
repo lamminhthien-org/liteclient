@@ -1072,3 +1072,314 @@ html, body {
   color: var(--red);
   word-break: break-word;
 }
+
+/* Body Mode Toolbar & Editors */
+.body-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.body-mode-radios {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.body-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.body-radio:hover {
+  color: var(--text);
+}
+
+.body-radio input[type="radio"] {
+  accent-color: var(--blue);
+  margin: 0;
+  cursor: pointer;
+}
+
+.body-radio input[type="radio"]:checked + span {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.body-raw-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.select-xs {
+  min-width: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.body-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* Editable Body Key-Value Tables (form-data & x-www-form-urlencoded) */
+.body-kv-table {
+  padding: 8px 12px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.body-kv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.body-kv-check {
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.body-kv-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.body-kv-type {
+  min-width: 68px;
+  padding: 5px 6px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.body-kv-file-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.body-kv-file-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body-kv-actions {
+  padding: 4px 12px 10px;
+}
+
+/* Binary File Picker */
+.binary-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 12px;
+}
+
+.binary-info {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* GraphQL Split Editor */
+.graphql-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.graphql-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.graphql-col + .graphql-col {
+  border-left: 1px solid var(--border);
+}
+
+.graphql-col-header {
+  padding: 5px 12px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* Syntax-Highlighted JSON Editor Overlay */
+.code-highlight-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.code-highlight-backdrop,
+.code-highlight-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 12px;
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.code-highlight-backdrop {
+  pointer-events: none;
+  color: var(--text);
+  background: transparent;
+}
+
+.code-highlight-backdrop code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.code-highlight-input {
+  background: transparent;
+  resize: none;
+  outline: none;
+}
+
+.code-highlight-wrap.is-json .code-highlight-input {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.code-highlight-wrap.is-json .code-highlight-input::placeholder {
+  color: var(--text-muted);
+}
+
+.code-highlight-wrap:not(.is-json) .code-highlight-backdrop {
+  display: none;
+}
+
+/* JSON Syntax Colors */
+.json-key {
+  color: #79c0ff;
+}
+
+.json-string {
+  color: #98c379;
+}
+
+.json-number {
+  color: #f5b942;
+}
+
+.json-bool {
+  color: #b388ff;
+}
+
+.json-null {
+  color: #ff5c6c;
+}
+
+.json-punc {
+  color: #939db2;
+}
+
+/* Response Cookies Table */
+.cookies-table-wrap {
+  padding: 8px 12px;
+  overflow-x: auto;
+}
+
+.cookies-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+
+.cookies-table th,
+.cookies-table td {
+  text-align: left;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.cookies-table th:last-child,
+.cookies-table td:last-child {
+  border-right: none;
+}
+
+.cookies-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cookies-table th {
+  font-family: var(--font-sans, inherit);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted, #9aa4b2);
+  background: var(--panel-bg, rgba(255, 255, 255, 0.02));
+  white-space: nowrap;
+}
+
+.cookies-table .cookie-name {
+  color: var(--blue);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cookies-table .cookie-value {
+  color: var(--text);
+  word-break: break-all;
+  max-width: 320px;
+}
+
+.cookies-table .cookie-flag {
+  color: var(--text-muted, #9aa4b2);
+  white-space: nowrap;
+}

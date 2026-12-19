@@ -4,6 +4,7 @@
     window.__TAURI_INTERNALS__?.invoke;
 
   const engine = window.ScriptsEngine;
+  const bodyEngine = window.BodyEngine;
 
   const SNIPPETS = {
     "set-env": `pm.environment.set("variable_key", "variable_value");`,
@@ -16,6 +17,7 @@
     workspaces: [],
     selectedWorkspaceId: null,
     collections: [],
+    collectionsByWorkspace: new Map(), // workspaceId -> CollectionSummary[]
     collectionDetails: new Map(), // collectionId -> CollectionDetail
     expandedIds: new Set(),
     selectedRequestId: null,
@@ -75,6 +77,26 @@
     paramsTable: document.getElementById("params-table"),
     headersTable: document.getElementById("headers-table"),
     reqBody: document.getElementById("req-body"),
+    reqBodyWrap: document.getElementById("req-body-wrap"),
+    reqBodyBackdrop: document.getElementById("req-body-backdrop"),
+    reqBodyHighlight: document.getElementById("req-body-highlight"),
+    bodyDot: document.getElementById("body-dot"),
+    bodyRawControls: document.getElementById("body-raw-controls"),
+    bodyRawFormat: document.getElementById("body-raw-format"),
+    bodyBeautifyBtn: document.getElementById("body-beautify-btn"),
+    bodyFormdataRows: document.getElementById("body-formdata-rows"),
+    bodyFormdataAdd: document.getElementById("body-formdata-add"),
+    bodyUrlencodedRows: document.getElementById("body-urlencoded-rows"),
+    bodyUrlencodedAdd: document.getElementById("body-urlencoded-add"),
+    bodyBinaryInput: document.getElementById("body-binary-input"),
+    bodyBinarySelectBtn: document.getElementById("body-binary-select-btn"),
+    bodyBinaryInfo: document.getElementById("body-binary-info"),
+    bodyBinaryClearBtn: document.getElementById("body-binary-clear-btn"),
+    bodyGqlQuery: document.getElementById("body-gql-query"),
+    bodyGqlVars: document.getElementById("body-gql-vars"),
+    bodyGqlVarsWrap: document.getElementById("body-gql-vars-wrap"),
+    bodyGqlVarsBackdrop: document.getElementById("body-gql-vars-backdrop"),
+    bodyGqlVarsHighlight: document.getElementById("body-gql-vars-highlight"),
     reqRawJson: document.getElementById("req-raw-json"),
     scriptsDot: document.getElementById("scripts-dot"),
     scriptBeforeDot: document.getElementById("script-before-dot"),
@@ -86,6 +108,8 @@
     resTime: document.getElementById("res-time"),
     resSize: document.getElementById("res-size"),
     resBody: document.getElementById("res-body"),
+    resCookiesCount: document.getElementById("res-cookies-count"),
+    resCookiesTable: document.getElementById("res-cookies-table"),
     resHeadersCount: document.getElementById("res-headers-count"),
     resHeadersTable: document.getElementById("res-headers-table"),
     resTestsCount: document.getElementById("res-tests-count"),
@@ -127,12 +151,235 @@
     return [];
   }
 
-  function extractBodyText(body) {
-    if (!body) return "";
-    if (typeof body === "string") return body;
-    if (typeof body.content === "string") return body.content;
-    if (typeof body.raw === "string") return body.raw;
-    return JSON.stringify(body, null, 2);
+  function getActiveTab() {
+    return state.openTabs.find((t) => t.id === state.activeTabId) || null;
+  }
+
+  function ensureTabBody(tab) {
+    if (!tab) return bodyEngine.createEmptyBodyState();
+    if (!tab.body) {
+      tab.body = bodyEngine.createEmptyBodyState();
+    }
+    return tab.body;
+  }
+
+  function updateRawHighlight() {
+    const tab = getActiveTab();
+    const body = ensureTabBody(tab);
+    const isJson = body.mode === "raw" && body.rawFormat === "json";
+    els.reqBodyWrap.classList.toggle("is-json", isJson);
+    els.bodyBeautifyBtn.classList.toggle("hidden", !isJson);
+    if (isJson) {
+      els.reqBodyHighlight.innerHTML = bodyEngine.highlightJsonHtml(els.reqBody.value);
+      els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
+      els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
+    } else {
+      els.reqBodyHighlight.textContent = "";
+    }
+  }
+
+  function updateGqlVarsHighlight() {
+    els.bodyGqlVarsHighlight.innerHTML = bodyEngine.highlightJsonHtml(els.bodyGqlVars.value);
+    els.bodyGqlVarsBackdrop.scrollTop = els.bodyGqlVars.scrollTop;
+    els.bodyGqlVarsBackdrop.scrollLeft = els.bodyGqlVars.scrollLeft;
+  }
+
+  function formatBytes(n) {
+    if (!Number.isFinite(n)) return "0 B";
+    return n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`;
+  }
+
+  function renderFormDataRows(body) {
+    els.bodyFormdataRows.innerHTML = "";
+    if (!body.formData.length) {
+      body.formData.push({ enabled: true, key: "", type: "text", value: "", file: null });
+    }
+    body.formData.forEach((row, idx) => {
+      const el = document.createElement("div");
+      el.className = "body-kv-row";
+
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "body-kv-check";
+      check.checked = row.enabled !== false;
+      check.addEventListener("change", () => {
+        row.enabled = check.checked;
+      });
+
+      const keyInput = document.createElement("input");
+      keyInput.type = "text";
+      keyInput.className = "text-input body-kv-input";
+      keyInput.placeholder = "Key";
+      keyInput.value = row.key || "";
+      keyInput.addEventListener("input", () => {
+        row.key = keyInput.value;
+      });
+
+      const typeSelect = document.createElement("select");
+      typeSelect.className = "select-input body-kv-type";
+      typeSelect.innerHTML = `<option value="text">Text</option><option value="file">File</option>`;
+      typeSelect.value = row.type === "file" ? "file" : "text";
+      typeSelect.addEventListener("change", () => {
+        row.type = typeSelect.value;
+        renderFormDataRows(body);
+      });
+
+      el.appendChild(check);
+      el.appendChild(keyInput);
+      el.appendChild(typeSelect);
+
+      if (row.type === "file") {
+        const fileWrap = document.createElement("div");
+        fileWrap.className = "body-kv-file-wrap";
+
+        const fileInput = document.createElement("input");
+        fileInput.type = "file";
+        fileInput.className = "hidden";
+
+        const pickBtn = document.createElement("button");
+        pickBtn.type = "button";
+        pickBtn.className = "btn btn-ghost btn-xs";
+        pickBtn.textContent = row.file ? "Change" : "Select File";
+        pickBtn.addEventListener("click", () => fileInput.click());
+
+        const fileLabel = document.createElement("span");
+        fileLabel.className = "body-kv-file-name";
+        fileLabel.textContent = row.file
+          ? `${row.file.name} (${formatBytes(row.file.size)})`
+          : "No file selected";
+
+        fileInput.addEventListener("change", async () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          const buf = await file.arrayBuffer();
+          row.file = {
+            name: file.name,
+            type: file.type || "application/octet-stream",
+            size: file.size,
+            bytes: new Uint8Array(buf),
+          };
+          renderFormDataRows(body);
+        });
+
+        fileWrap.appendChild(fileInput);
+        fileWrap.appendChild(pickBtn);
+        fileWrap.appendChild(fileLabel);
+        el.appendChild(fileWrap);
+      } else {
+        const valInput = document.createElement("input");
+        valInput.type = "text";
+        valInput.className = "text-input body-kv-input";
+        valInput.placeholder = "Value";
+        valInput.value = row.value || "";
+        valInput.addEventListener("input", () => {
+          row.value = valInput.value;
+        });
+        el.appendChild(valInput);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.title = "Remove row";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", () => {
+        body.formData.splice(idx, 1);
+        renderFormDataRows(body);
+      });
+      el.appendChild(delBtn);
+
+      els.bodyFormdataRows.appendChild(el);
+    });
+  }
+
+  function renderUrlencodedRows(body) {
+    els.bodyUrlencodedRows.innerHTML = "";
+    if (!body.urlencoded.length) {
+      body.urlencoded.push({ enabled: true, key: "", value: "" });
+    }
+    body.urlencoded.forEach((row, idx) => {
+      const el = document.createElement("div");
+      el.className = "body-kv-row";
+
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "body-kv-check";
+      check.checked = row.enabled !== false;
+      check.addEventListener("change", () => {
+        row.enabled = check.checked;
+      });
+
+      const keyInput = document.createElement("input");
+      keyInput.type = "text";
+      keyInput.className = "text-input body-kv-input";
+      keyInput.placeholder = "Key";
+      keyInput.value = row.key || "";
+      keyInput.addEventListener("input", () => {
+        row.key = keyInput.value;
+      });
+
+      const valInput = document.createElement("input");
+      valInput.type = "text";
+      valInput.className = "text-input body-kv-input";
+      valInput.placeholder = "Value";
+      valInput.value = row.value || "";
+      valInput.addEventListener("input", () => {
+        row.value = valInput.value;
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.title = "Remove row";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", () => {
+        body.urlencoded.splice(idx, 1);
+        renderUrlencodedRows(body);
+      });
+
+      el.appendChild(check);
+      el.appendChild(keyInput);
+      el.appendChild(valInput);
+      el.appendChild(delBtn);
+      els.bodyUrlencodedRows.appendChild(el);
+    });
+  }
+
+  function renderBinaryInfo(body) {
+    if (body.binary) {
+      els.bodyBinaryInfo.textContent = `${body.binary.name} (${formatBytes(body.binary.size)}, ${body.binary.type})`;
+      els.bodyBinaryClearBtn.classList.remove("hidden");
+    } else {
+      els.bodyBinaryInfo.textContent = "No file selected";
+      els.bodyBinaryClearBtn.classList.add("hidden");
+    }
+  }
+
+  function renderBodyEditor(body) {
+    const mode = body.mode || "none";
+    document.querySelectorAll('input[name="body-mode"]').forEach((radio) => {
+      radio.checked = radio.value === mode;
+    });
+
+    for (const m of bodyEngine.BODY_MODES) {
+      const pane = document.getElementById(`body-pane-${m}`);
+      if (pane) pane.classList.toggle("hidden", m !== mode);
+    }
+
+    els.bodyRawControls.classList.toggle("hidden", mode !== "raw");
+    els.bodyDot.classList.toggle("hidden", mode === "none");
+
+    els.bodyRawFormat.value = body.rawFormat || "json";
+    els.reqBody.value = body.raw || "";
+    updateRawHighlight();
+
+    renderFormDataRows(body);
+    renderUrlencodedRows(body);
+    renderBinaryInfo(body);
+
+    els.bodyGqlQuery.value = body.graphql?.query || "";
+    els.bodyGqlVars.value = body.graphql?.variables || "";
+    updateGqlVarsHighlight();
   }
 
   function renderKeyValueTable(container, rows, emptyMessage) {
@@ -146,6 +393,46 @@
           `<div class="kv-row"><div class="kv-key">${escapeHtml(r.key)}</div><div class="kv-val">${escapeHtml(r.value)}</div></div>`
       )
       .join("");
+  }
+
+  function renderResponseCookies(cookies) {
+    els.resCookiesCount.textContent = cookies.length ? `(${cookies.length})` : "";
+    if (!cookies.length) {
+      els.resCookiesTable.innerHTML = `<div class="empty-state">No cookies received in this response.</div>`;
+      return;
+    }
+    const rowsHtml = cookies
+      .map(
+        (c) => `
+          <tr>
+            <td class="cookie-name">${escapeHtml(c.name)}</td>
+            <td class="cookie-value">${escapeHtml(c.value)}</td>
+            <td>${escapeHtml(c.domain)}</td>
+            <td>${escapeHtml(c.path)}</td>
+            <td>${escapeHtml(c.expires)}</td>
+            <td class="cookie-flag">${c.httpOnly ? "true" : "false"}</td>
+            <td class="cookie-flag">${c.secure ? "true" : "false"}</td>
+          </tr>
+        `
+      )
+      .join("");
+
+    els.resCookiesTable.innerHTML = `
+      <table class="cookies-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Value</th>
+            <th>Domain</th>
+            <th>Path</th>
+            <th>Expires</th>
+            <th>HttpOnly</th>
+            <th>Secure</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
   }
 
   function setCheckState(iconEl, detailEl, helpEl, stateKind, symbol, message, showHelp) {
@@ -247,7 +534,12 @@
     }
   }
 
-  async function loadWorkspaces() {
+  async function loadWorkspaces({ forceRefresh = false } = {}) {
+    if (forceRefresh) {
+      state.collectionsByWorkspace.clear();
+      state.collectionDetails.clear();
+      state.expandedIds.clear();
+    }
     els.workspaceSelect.innerHTML = `<option value="">Loading workspaces...</option>`;
     try {
       const workspaces = await invoke("list_workspaces");
@@ -274,21 +566,29 @@
 
       state.selectedWorkspaceId = preferred.id;
       els.workspaceSelect.value = preferred.id;
-      await loadCollections(preferred.id);
+      await loadCollections(preferred.id, { forceRefresh });
     } catch (err) {
       els.workspaceSelect.innerHTML = `<option value="">Failed to load workspaces</option>`;
       els.collectionTree.innerHTML = `<div class="empty-state">Error loading workspaces: ${escapeHtml(err)}</div>`;
     }
   }
 
-  async function loadCollections(workspaceId) {
+  async function loadCollections(workspaceId, { forceRefresh = false } = {}) {
+    if (!forceRefresh && state.collectionsByWorkspace.has(workspaceId)) {
+      const cached = state.collectionsByWorkspace.get(workspaceId);
+      state.collections = cached;
+      els.collectionCount.textContent = String(cached.length);
+      renderTree();
+      return;
+    }
+
     state.collections = [];
-    state.collectionDetails.clear();
     els.collectionCount.textContent = "…";
     els.collectionTree.innerHTML = `<div class="empty-state">Loading collections...</div>`;
 
     try {
       const collections = await invoke("list_collections", { workspaceId });
+      state.collectionsByWorkspace.set(workspaceId, collections);
       state.collections = collections;
       els.collectionCount.textContent = String(collections.length);
 
@@ -297,11 +597,7 @@
         return;
       }
 
-      // Auto-expand the first collection for immediate visibility.
-      const firstId = collections[0].id;
-      state.expandedIds.add(firstId);
       renderTree();
-      await ensureCollectionLoaded(firstId);
     } catch (err) {
       els.collectionCount.textContent = "0";
       els.collectionTree.innerHTML = `<div class="empty-state">Error loading collections: ${escapeHtml(err)}</div>`;
@@ -309,7 +605,8 @@
   }
 
   async function ensureCollectionLoaded(collectionId) {
-    if (state.collectionDetails.has(collectionId)) return;
+    const existing = state.collectionDetails.get(collectionId);
+    if (existing && !existing.error) return;
     state.collectionDetails.set(collectionId, { loading: true });
     renderTree();
     try {
@@ -389,13 +686,15 @@
 
     for (const col of state.collections) {
       const detail = state.collectionDetails.get(col.id);
+      const childMatch = Boolean(
+        query && detail && Array.isArray(detail.items) && detail.items.some((i) => itemMatchesFilter(i, query))
+      );
       if (query) {
         const nameMatch = col.name.toLowerCase().includes(query);
-        const childMatch = detail && Array.isArray(detail.items) && detail.items.some((i) => itemMatchesFilter(i, query));
         if (!nameMatch && !childMatch) continue;
       }
 
-      const expanded = state.expandedIds.has(col.id) || Boolean(query);
+      const expanded = state.expandedIds.has(col.id) || childMatch;
       const node = document.createElement("div");
       node.className = "tree-node";
 
@@ -486,10 +785,12 @@
     els.headersCount.textContent = headers.length ? `(${headers.length})` : "";
     renderKeyValueTable(els.paramsTable, params, "No query parameters.");
     renderKeyValueTable(els.headersTable, headers, "No request headers.");
-    els.reqBody.value = extractBodyText(tab.item?.body);
-    els.reqRawJson.textContent = tab.item
-      ? JSON.stringify(tab.item, null, 2)
-      : "Scratch request (not linked to a Postman collection item).";
+    renderBodyEditor(ensureTabBody(tab));
+    if (tab.item) {
+      els.reqRawJson.innerHTML = bodyEngine.highlightJsonHtml(JSON.stringify(tab.item, null, 2));
+    } else {
+      els.reqRawJson.textContent = "Scratch request (not linked to a Postman collection item).";
+    }
 
     const scripts = tab.scripts || { beforeRequest: "", afterResponse: "" };
     els.reqScriptBefore.value = scripts.beforeRequest || "";
@@ -506,6 +807,7 @@
       url: "",
       path: "",
       item: null,
+      body: bodyEngine.createEmptyBodyState(),
       scripts: { beforeRequest: "", afterResponse: "" },
     });
     activateTab(id);
@@ -536,6 +838,7 @@
       return;
     }
     const scripts = engine ? engine.extractScriptsFromItem(item) : { beforeRequest: "", afterResponse: "" };
+    const body = bodyEngine.parsePostmanBody(item.body, item.headers);
     state.openTabs.push({
       id: item.id,
       name: item.name || "Untitled Request",
@@ -543,6 +846,7 @@
       url: item.url || "",
       path: pathParts.join(" / "),
       item,
+      body,
       scripts,
     });
     activateTab(item.id);
@@ -647,7 +951,10 @@
     for (const h of normalizeKeyValueList(state.activeRequest?.headers)) {
       reqHeadersObj[h.key] = h.value;
     }
-    let reqBodyText = els.reqBody.value;
+    const activeTab = getActiveTab();
+    const bodyState = ensureTabBody(activeTab);
+    let reqBodyText = bodyState.mode === "raw" ? bodyState.raw || "" : "";
+    let scriptMutatedBody = false;
 
     // 1. Run Before request script
     const beforeCode = els.reqScriptBefore.value;
@@ -673,26 +980,54 @@
         reqUrl = preRes.mutatedRequest.url ?? reqUrl;
         reqMethod = preRes.mutatedRequest.method ?? reqMethod;
         reqHeadersObj = preRes.mutatedRequest.headers ?? reqHeadersObj;
-        reqBodyText =
+        const nextBody =
           typeof preRes.mutatedRequest.body === "string"
             ? preRes.mutatedRequest.body
             : JSON.stringify(preRes.mutatedRequest.body);
+        if (nextBody !== reqBodyText) {
+          reqBodyText = nextBody;
+          scriptMutatedBody = true;
+        }
       }
     }
 
     // 2. Interpolate {{varName}} placeholders across URL, headers, and body
-    if (engine) {
-      reqUrl = engine.interpolateVariables(reqUrl, env.vars);
-      reqBodyText = engine.interpolateVariables(reqBodyText, env.vars);
+    const interpolateFn = engine ? engine.interpolateVariables : null;
+    if (interpolateFn) {
+      reqUrl = interpolateFn(reqUrl, env.vars);
       const interpolatedHeaders = {};
       for (const [k, v] of Object.entries(reqHeadersObj)) {
-        interpolatedHeaders[engine.interpolateVariables(k, env.vars)] = engine.interpolateVariables(String(v), env.vars);
+        interpolatedHeaders[interpolateFn(k, env.vars)] = interpolateFn(String(v), env.vars);
       }
       reqHeadersObj = interpolatedHeaders;
     }
 
+    let payload;
+    if (scriptMutatedBody) {
+      const finalText = interpolateFn ? interpolateFn(reqBodyText, env.vars) : reqBodyText;
+      payload = bodyEngine.buildRequestBodyPayload(
+        { ...bodyState, mode: "raw", raw: finalText },
+        env.vars,
+        null
+      );
+    } else {
+      payload = bodyEngine.buildRequestBodyPayload(bodyState, env.vars, interpolateFn);
+    }
+
+    const canSendBody = !["GET", "HEAD"].includes(reqMethod);
+    const hasBody = canSendBody && payload.hasBody;
+
+    // Auto-set Content-Type if not already provided by user
+    if (hasBody && payload.defaultContentType) {
+      const hasContentType = Object.keys(reqHeadersObj).some(
+        (k) => k.toLowerCase() === "content-type"
+      );
+      if (!hasContentType) {
+        reqHeadersObj["Content-Type"] = payload.defaultContentType;
+      }
+    }
+
     const headers = Object.entries(reqHeadersObj);
-    const hasBody = !["GET", "HEAD"].includes(reqMethod) && reqBodyText.length > 0;
 
     try {
       const response = await invoke("proxy_request", {
@@ -700,7 +1035,7 @@
           url: reqUrl,
           method: reqMethod,
           headers,
-          bodyBase64: hasBody ? btoa(unescape(encodeURIComponent(reqBodyText))) : null,
+          bodyBase64: hasBody ? payload.bodyBase64 : null,
           timeoutMs: 30000,
           followRedirects: true,
         },
@@ -710,8 +1045,10 @@
       const decodedText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
 
       let displayBody = decodedText;
+      let isResponseJson = false;
       try {
         displayBody = JSON.stringify(JSON.parse(decodedText), null, 2);
+        isResponseJson = true;
       } catch (_) {
         // Keep plain text if not JSON
       }
@@ -733,11 +1070,20 @@
         rawBytes.length >= 1024 ? `${(rawBytes.length / 1024).toFixed(1)} KB` : `${rawBytes.length} B`;
 
       els.resBody.classList.remove("empty-code");
-      els.resBody.textContent = displayBody || "(empty response body)";
+      if (isResponseJson) {
+        els.resBody.innerHTML = bodyEngine.highlightJsonHtml(displayBody);
+      } else {
+        els.resBody.textContent = displayBody || "(empty response body)";
+      }
 
       const resHeaders = (response.headers || []).map(([key, value]) => ({ key, value }));
       els.resHeadersCount.textContent = resHeaders.length ? `(${resHeaders.length})` : "";
       renderKeyValueTable(els.resHeadersTable, resHeaders, "No response headers.");
+
+      const resCookies = window.PostmanCookies
+        ? window.PostmanCookies.parseResponseCookies(response.headers || [], reqUrl)
+        : [];
+      renderResponseCookies(resCookies);
 
       // 3. Run After response script
       const afterCode = els.reqScriptAfter.value;
@@ -783,6 +1129,7 @@
       els.responseStats.classList.add("hidden");
       els.resBody.classList.remove("empty-code");
       els.resBody.textContent = `Request failed:\n${err}`;
+      renderResponseCookies([]);
       renderTestResults(allTests, scriptErrors);
       renderConsoleLogs(allLogs);
     } finally {
@@ -818,7 +1165,7 @@
 
   els.refreshBtn.addEventListener("click", () => {
     runPrecheck({ autoEnter: false });
-    loadWorkspaces();
+    loadWorkspaces({ forceRefresh: true });
   });
 
   els.cliStatus.addEventListener("click", () => {
@@ -958,6 +1305,99 @@
       editor.dispatchEvent(new Event("input"));
       editor.focus();
     });
+  });
+
+  // Body mode & editor listeners
+  document.querySelectorAll('input[name="body-mode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      const body = ensureTabBody(getActiveTab());
+      body.mode = radio.value;
+      renderBodyEditor(body);
+    });
+  });
+
+  els.bodyRawFormat.addEventListener("change", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.rawFormat = els.bodyRawFormat.value;
+    updateRawHighlight();
+  });
+
+  els.bodyBeautifyBtn.addEventListener("click", () => {
+    const body = ensureTabBody(getActiveTab());
+    try {
+      const formatted = JSON.stringify(JSON.parse(els.reqBody.value), null, 2);
+      els.reqBody.value = formatted;
+      body.raw = formatted;
+      updateRawHighlight();
+    } catch (_) {
+      // Invalid JSON — leave as-is
+    }
+  });
+
+  els.reqBody.addEventListener("input", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.raw = els.reqBody.value;
+    updateRawHighlight();
+  });
+
+  els.reqBody.addEventListener("scroll", () => {
+    els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
+    els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
+  });
+
+  els.bodyFormdataAdd.addEventListener("click", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.formData.push({ enabled: true, key: "", type: "text", value: "", file: null });
+    renderFormDataRows(body);
+  });
+
+  els.bodyUrlencodedAdd.addEventListener("click", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.urlencoded.push({ enabled: true, key: "", value: "" });
+    renderUrlencodedRows(body);
+  });
+
+  els.bodyBinarySelectBtn.addEventListener("click", () => {
+    els.bodyBinaryInput.click();
+  });
+
+  els.bodyBinaryInput.addEventListener("change", async () => {
+    const file = els.bodyBinaryInput.files?.[0];
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    const body = ensureTabBody(getActiveTab());
+    body.binary = {
+      name: file.name,
+      type: file.type || "application/octet-stream",
+      size: file.size,
+      bytes: new Uint8Array(buf),
+    };
+    els.bodyBinaryInput.value = "";
+    renderBinaryInfo(body);
+  });
+
+  els.bodyBinaryClearBtn.addEventListener("click", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.binary = null;
+    renderBinaryInfo(body);
+  });
+
+  els.bodyGqlQuery.addEventListener("input", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.graphql = body.graphql || { query: "", variables: "" };
+    body.graphql.query = els.bodyGqlQuery.value;
+  });
+
+  els.bodyGqlVars.addEventListener("input", () => {
+    const body = ensureTabBody(getActiveTab());
+    body.graphql = body.graphql || { query: "", variables: "" };
+    body.graphql.variables = els.bodyGqlVars.value;
+    updateGqlVarsHighlight();
+  });
+
+  els.bodyGqlVars.addEventListener("scroll", () => {
+    els.bodyGqlVarsBackdrop.scrollTop = els.bodyGqlVars.scrollTop;
+    els.bodyGqlVarsBackdrop.scrollLeft = els.bodyGqlVars.scrollLeft;
   });
 
   wireTabs();
