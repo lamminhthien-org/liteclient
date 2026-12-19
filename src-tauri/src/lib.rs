@@ -1,4 +1,6 @@
+pub mod agent;
 pub mod bridge;
+pub mod cli;
 pub mod commands;
 pub mod proxy;
 
@@ -6,19 +8,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing_subscriber::EnvFilter;
 
 use crate::commands::AppState;
-use crate::proxy::ProxyConfig;
-
-pub const DEFAULT_POSTMAN_WEB_URL: &str = "https://web.postman.co";
-
-pub fn resolve_target_url() -> url::Url {
-    let raw = std::env::var("POSTMAN_WEB_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_POSTMAN_WEB_URL.to_string());
-
-    url::Url::parse(&raw)
-        .unwrap_or_else(|_| url::Url::parse(DEFAULT_POSTMAN_WEB_URL).expect("valid default URL"))
-}
+use crate::proxy::{ProxyConfig, ProxyMode};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -29,11 +19,12 @@ pub fn run() {
         )
         .try_init();
 
-    let initial_config = ProxyConfig::default();
-    let init_script = bridge::build_initialization_script(&initial_config);
-    let target_url = resolve_target_url();
+    let initial_config = ProxyConfig {
+        mode: ProxyMode::All,
+        ..ProxyConfig::default()
+    };
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(AppState::new(initial_config))
         .invoke_handler(tauri::generate_handler![
             commands::proxy_request,
@@ -41,32 +32,24 @@ pub fn run() {
             commands::update_proxy_config,
             commands::get_proxy_stats,
             commands::health_check,
+            commands::cli_status,
+            commands::list_workspaces,
+            commands::list_collections,
+            commands::get_collection,
         ])
         .setup(move |app| {
-            tracing::info!(url = %target_url, "Opening Postman Web window with Rust proxy bridge");
+            tracing::info!("Opening Postman Lightweight native CLI UI");
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target_url.clone()))
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Postman Lightweight")
-                .inner_size(1440.0, 900.0)
-                .min_inner_size(960.0, 640.0)
-                .initialization_script_for_all_frames(init_script.clone())
+                .inner_size(1360.0, 860.0)
+                .min_inner_size(900.0, 600.0)
                 .build()?;
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Postman Lightweight Tauri application");
-}
+        .build(tauri::generate_context!())
+        .expect("error while building Postman Lightweight Tauri application");
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_target_url_points_to_postman_web() {
-        assert_eq!(DEFAULT_POSTMAN_WEB_URL, "https://web.postman.co");
-        let parsed = url::Url::parse(DEFAULT_POSTMAN_WEB_URL).expect("valid URL");
-        assert_eq!(parsed.scheme(), "https");
-        assert_eq!(parsed.host_str(), Some("web.postman.co"));
-    }
+    app.run(|_app_handle, _event| {});
 }

@@ -153,6 +153,8 @@ pub fn should_proxy_url(url_str: &str, config: &ProxyConfig) -> Result<bool, Pro
         .ok_or_else(|| ProxyError::InvalidUrl("URL is missing a host".to_string()))?;
 
     if is_postman_or_auth_host(host)
+        || (parsed.port() == Some(10533)
+            && matches!(normalize_host(host).as_str(), "localhost" | "127.0.0.1" | "::1"))
         || config
             .bypass_hosts
             .iter()

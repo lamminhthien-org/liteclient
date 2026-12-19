@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::cli::{self, CliStatus, CollectionDetail, CollectionSummary, WorkspaceSummary};
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
 pub struct AppState {
@@ -63,6 +64,30 @@ pub async fn health_check(state: State<'_, AppState>) -> Result<HealthCheckRespo
         version: env!("CARGO_PKG_VERSION").to_string(),
         mode: config.mode,
     })
+}
+
+#[tauri::command]
+pub async fn cli_status() -> Result<CliStatus, String> {
+    Ok(cli::get_cli_status().await)
+}
+
+#[tauri::command]
+pub async fn list_workspaces() -> Result<Vec<WorkspaceSummary>, String> {
+    cli::list_workspaces().await.map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn list_collections(workspace_id: String) -> Result<Vec<CollectionSummary>, String> {
+    cli::list_collections(&workspace_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn get_collection(collection_id: String) -> Result<CollectionDetail, String> {
+    cli::get_collection(&collection_id)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]

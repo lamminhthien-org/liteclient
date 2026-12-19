@@ -1,108 +1,88 @@
 # Postman Lightweight
 
-Ứng dụng desktop nhẹ xây dựng bằng **Tauri v2 + Rust**, bọc trực tiếp **Postman Web (`https://web.postman.co`)** trong WebView native (không dùng Electron) và tự động inject một **JavaScript Bridge** để chuyển tiếp các request tới `localhost` / mạng nội bộ (hoặc mọi API ngoài Postman) qua **Rust HTTP Proxy Backend** — không cần cài thêm **Postman Desktop Agent**.
+A fast, native desktop API client built with **Tauri v2 + Rust**, powered directly by **Postman CLI** (`postman`) — no Electron, no heavy browser overhead.
 
-## Kiến trúc hoạt động
+![Postman Lightweight Screenshot](docs/screenshots/app-demo.png)
+
+## Features
+
+- **Native Tauri v2 Desktop App**: Ultra-lightweight native WebView + Rust backend (`reqwest`) with a familiar Postman desktop layout (activity rail, collections explorer, open request tabs, joined method/URL bar, split request/response workbench, and status bar).
+- **Welcome & CLI Pre-check**: Automatically verifies that `postman` CLI is installed and authenticated (`postman --version` & `postman whoami --json`) on startup, with copyable setup commands (`brew install --cask postman-cli`, `postman login`) if anything is missing.
+- **Postman Cloud Sync via Postman CLI**:
+  - Browse your Postman workspaces (`postman workspace list --json`), collections (`postman collection list --workspace <id> --json`), nested folders, and V3 HTTP requests (`postman collection get <id> --json`).
+  - Changes made through Postman CLI (`postman collection ...`, `postman environment ...`) are stored directly in your authenticated Postman account.
+- **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, and response headers.
+
+## Architecture
 
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
-│  Tauri v2 Native WebView (WKWebView / WebView2 / WebKitGTK)        │
-│                                                                    │
-│   Postman Web UI (https://web.postman.co)                          │
-│         │                                                          │
-│         ▼  (Browser Agent fires fetch / XMLHttpRequest)            │
-│   Injected Bridge (bridge/postman-bridge.js)                       │
-│     ├── Postman & OAuth domains ──▶ Native browser fetch / XHR     │
-│     └── localhost / LAN / target ─▶ window.__TAURI_INTERNALS__     │
-│                                            │  .invoke("proxy_request")
-└────────────────────────────────────────────┼───────────────────────┘
-                                             ▼  Tauri IPC (no CORS, no Mixed Content)
+│  Tauri v2 Native Desktop UI (dist/index.html, styles.css, app.js)  │
+│   ├── Welcome / Pre-check (CLI installed + logged-in check)        │
+│   ├── Postman Desktop Layout (Activity Rail, Collections, Tabs)    │
+│   └── Request Editor & Response Viewer                             │
+└───────────────────────────────┬────────────────────────────────────┘
+                                ▼  Tauri IPC
 ┌────────────────────────────────────────────────────────────────────┐
-│  Rust Backend (src-tauri)                                          │
-│   ├── commands.rs     (proxy_request, get/update_proxy_config, ...)│
-│   ├── proxy/matcher.rs (localhost/RFC1918/IPv6/Postman domain rules)│
-│   └── proxy/client.rs  (reqwest pooled clients, custom headers,    │
-│                         binary base64, redirects, localhost TLS)   │
-└────────────────────────────────────────────┬───────────────────────┘
-                                             ▼  Native OS TCP/HTTP(S)
-                                   http://localhost:3000 / LAN APIs
+│  Rust Backend (src-tauri/src/)                                     │
+│   ├── cli.rs      (postman CLI runner: whoami, workspaces,         │
+│   │                collections, V3 collection tree)                │
+│   ├── commands.rs (Tauri IPC commands)                             │
+│   └── proxy/      (reqwest pooled HTTP engine)                     │
+└───────────────────────────────┬────────────────────────────────────┘
+                                ▼
+              Postman Cloud (via Postman CLI) & Local/Remote APIs
 ```
 
-## Tính năng chính
+## Prerequisites
 
-- **Không dùng Electron**: Nhẹ, mở trực tiếp Postman Web chính chủ qua WebView của hệ điều hành.
-- **Không cần Postman Desktop Agent**: Hook đồng thời `window.fetch` và `window.XMLHttpRequest` ở tất cả các frame (`initialization_script_for_all_frames`).
-- **Vượt rào cản CORS & Mixed Content**: Request được chuyển qua Tauri IPC xuống Rust `reqwest`, hỗ trợ đầy đủ header trình duyệt thường chặn (`Cookie`, `User-Agent`, `Origin`, `Referer`, `Host`), duplicate headers (như nhiều `Set-Cookie`), body dạng text/JSON/FormData/URLSearchParams/Blob/ArrayBuffer và dữ liệu nhị phân (base64).
-- **An toàn theo mặc định**:
-  - Không bao giờ proxy các domain nội bộ của Postman (`*.postman.co`, `*.postman.com`, `*.getpostman.com`, ...) và trang đăng nhập OAuth (`accounts.google.com`, `github.com`, `login.microsoftonline.com`).
-  - Cho phép self-signed TLS **chỉ riêng** cho `localhost`/mạng nội bộ (`allowInsecureLocalhostTls`), luôn verify TLS chặt cho domain public.
-- **Floating HUD tối giản**: Nút trạng thái nhỏ góc dưới bên trái (phím tắt `Alt+Shift+P`) cho phép đổi nhanh chế độ:
-  - `Localhost & LAN` (mặc định): chỉ proxy `localhost`, `127.0.0.0/8`, `[::1]`, `*.local`, `10.x`, `172.16-31.x`, `192.168.x`.
-  - `All Non-Postman`: proxy mọi API ngoài Postman để bypass CORS toàn bộ.
-  - `Disabled`: tắt bridge hoàn toàn.
+- **Rust toolchain** (`rustc`, `cargo`)
+- **Node.js >= 20** (for JS unit tests)
+- **Postman CLI** installed and logged in:
+  ```bash
+  brew install --cask postman-cli
+  postman login
+  ```
 
-## Cấu trúc thư mục
+## Quick Start
+
+```bash
+# Run in development mode
+npm run dev
+
+# Build optimized release binary (src-tauri/target/release/postman-lightweight)
+npm run build:rust
+```
+
+## Testing
+
+```bash
+# Run all JS + Rust unit tests
+npm test
+
+# Run live Postman CLI integration test (requires logged-in Postman CLI)
+cargo test --manifest-path src-tauri/Cargo.toml live_demo_workspace_roundtrip -- --ignored
+```
+
+## Project Structure
 
 ```text
 postman-lightweight/
-├── bridge/
-│   ├── postman-bridge.js        # JS hook (fetch + XHR + HUD), inject vào WebView
-│   └── postman-bridge.test.mjs  # 34 unit tests cho JS bridge (node --test)
 ├── dist/
-│   └── index.html               # Fallback frontendDist cho Tauri v2
+│   ├── index.html               # Native desktop UI + Welcome pre-check screen
+│   ├── styles.css               # Postman-inspired dark desktop theme
+│   └── app.js                   # Workspace/collection tree, tabs, history, HTTP runner
+├── docs/
+│   └── screenshots/
+│       └── app-demo.png         # Desktop app screenshot
 ├── src-tauri/
 │   ├── Cargo.toml
-│   ├── build.rs
-│   ├── tauri.conf.json          # Cấu hình Tauri v2
-│   ├── capabilities/
-│   │   └── default.json         # Whitelist remote URLs (*.postman.co, ...) cho IPC
-│   ├── icons/
-│   │   └── icon.png
+│   ├── tauri.conf.json
 │   └── src/
 │       ├── main.rs              # Entry point
-│       ├── lib.rs               # Khởi tạo Tauri window + inject bridge
-│       ├── bridge.rs            # Nạp và seed initial config vào bridge script
-│       ├── commands.rs          # Tauri IPC commands + unit tests
-│       └── proxy/
-│           ├── mod.rs
-│           ├── types.rs         # IPC structs & ProxyError + unit tests
-│           ├── matcher.rs       # URL/host routing rules + unit tests
-│           └── client.rs        # reqwest ProxyEngine + local TCP integration tests
+│       ├── lib.rs               # Tauri window setup & IPC registration
+│       ├── cli.rs               # Postman CLI integration & JSON parsers
+│       ├── commands.rs          # Tauri IPC commands
+│       └── proxy/               # Native reqwest HTTP engine
 └── package.json
-```
-
-## Cách chạy & sử dụng
-
-### Yêu cầu
-- Rust toolchain (`rustc`, `cargo`)
-- Node.js >= 20 (để chạy JS unit tests)
-
-### Chạy ứng dụng (Dev)
-```bash
-npm run dev
-# hoặc trực tiếp:
-cargo run --manifest-path src-tauri/Cargo.toml
-```
-
-> **Lưu ý quan trọng khi dùng trên Postman Web:**
-> Ở góc dưới bên phải của giao diện Postman Web, hãy chọn **Browser Agent** (thay vì *Cloud Agent*).
-> Khi chọn *Browser Agent*, Postman Web sẽ bắn request qua `fetch`/`XMLHttpRequest`, và bridge của ứng dụng sẽ tự động bắt request đó rồi chuyển qua Rust proxy backend.
-
-### Chạy toàn bộ Unit Tests (JS + Rust)
-```bash
-npm test
-```
-
-Hoặc chạy riêng từng phần:
-```bash
-# 34 JS bridge unit tests
-npm run test:js
-
-# 23 Rust proxy + commands + bridge unit/integration tests
-npm run test:rust
-```
-
-### Tuỳ chỉnh URL mở mặc định (tuỳ chọn)
-```bash
-POSTMAN_WEB_URL="https://go.postman.co" npm run dev
 ```

@@ -1,0 +1,991 @@
+(() => {
+  const invoke =
+    window.__TAURI__?.core?.invoke ||
+    window.__TAURI_INTERNALS__?.invoke;
+
+  const engine = window.ScriptsEngine;
+
+  const SNIPPETS = {
+    "set-env": `pm.environment.set("variable_key", "variable_value");`,
+    "save-token": `const data = pm.response.json();\nif (data.token) {\n  pm.environment.set("authToken", data.token);\n  console.log("Saved authToken");\n}`,
+    "gen-payload": `const ts = Date.now();\npm.environment.set("lastEmail", \`user.\${ts}@example.com\`);\npm.request.body = JSON.stringify({\n  name: "Test User",\n  email: pm.environment.get("lastEmail")\n}, null, 2);`,
+    "status-200": `pm.test("Status code is 200", () => {\n  pm.expect(pm.response.code).to.equal(200);\n});`,
+  };
+
+  const state = {
+    workspaces: [],
+    selectedWorkspaceId: null,
+    collections: [],
+    collectionDetails: new Map(), // collectionId -> CollectionDetail
+    expandedIds: new Set(),
+    selectedRequestId: null,
+    activeRequest: null,
+    openTabs: [], // { id, name, method, url, path, item, scripts: { beforeRequest, afterResponse } }
+    activeTabId: null,
+    activeScriptSubtab: "before", // "before" | "after"
+    environments: {
+      default: { name: "Default Env", vars: {} },
+      local: { name: "Local Dev", vars: { baseUrl: "http://127.0.0.1:4321" } },
+      staging: { name: "Staging", vars: { baseUrl: "https://staging.example.com" } },
+    },
+    activeEnvKey: "default",
+    history: [], // { method, url, status, durationMs, time }
+    filterText: "",
+  };
+
+  const els = {
+    welcomeScreen: document.getElementById("welcome-screen"),
+    appShell: document.getElementById("app"),
+    checkCliIcon: document.getElementById("check-cli-icon"),
+    checkCliDetail: document.getElementById("check-cli-detail"),
+    checkCliHelp: document.getElementById("check-cli-help"),
+    checkAuthIcon: document.getElementById("check-auth-icon"),
+    checkAuthDetail: document.getElementById("check-auth-detail"),
+    checkAuthHelp: document.getElementById("check-auth-help"),
+    recheckBtn: document.getElementById("recheck-btn"),
+    continueBtn: document.getElementById("continue-btn"),
+    workspaceSelect: document.getElementById("workspace-select"),
+    refreshBtn: document.getElementById("refresh-btn"),
+    envSelect: document.getElementById("env-select"),
+    envVarsBtn: document.getElementById("env-vars-btn"),
+    envVarsCount: document.getElementById("env-vars-count"),
+    envPopover: document.getElementById("env-popover"),
+    envPopoverName: document.getElementById("env-popover-name"),
+    envPopoverClose: document.getElementById("env-popover-close"),
+    envVarsList: document.getElementById("env-vars-list"),
+    envAddKey: document.getElementById("env-add-key"),
+    envAddVal: document.getElementById("env-add-val"),
+    envAddBtn: document.getElementById("env-add-btn"),
+    cliStatus: document.getElementById("cli-status"),
+    collectionCount: document.getElementById("collection-count"),
+    sidebarHeading: document.getElementById("sidebar-heading"),
+    treeFilter: document.getElementById("tree-filter"),
+    collectionTree: document.getElementById("collection-tree"),
+    historyList: document.getElementById("history-list"),
+    openTabs: document.getElementById("open-tabs"),
+    newTabBtn: document.getElementById("new-tab-btn"),
+    statusPrecheckBtn: document.getElementById("status-precheck-btn"),
+    reqMethod: document.getElementById("req-method"),
+    reqUrl: document.getElementById("req-url"),
+    sendBtn: document.getElementById("send-btn"),
+    activeRequestName: document.getElementById("active-request-name"),
+    activeRequestPath: document.getElementById("active-request-path"),
+    paramsCount: document.getElementById("params-count"),
+    headersCount: document.getElementById("headers-count"),
+    paramsTable: document.getElementById("params-table"),
+    headersTable: document.getElementById("headers-table"),
+    reqBody: document.getElementById("req-body"),
+    reqRawJson: document.getElementById("req-raw-json"),
+    scriptsDot: document.getElementById("scripts-dot"),
+    scriptBeforeDot: document.getElementById("script-before-dot"),
+    scriptAfterDot: document.getElementById("script-after-dot"),
+    reqScriptBefore: document.getElementById("req-script-before"),
+    reqScriptAfter: document.getElementById("req-script-after"),
+    responseStats: document.getElementById("response-stats"),
+    resStatus: document.getElementById("res-status"),
+    resTime: document.getElementById("res-time"),
+    resSize: document.getElementById("res-size"),
+    resBody: document.getElementById("res-body"),
+    resHeadersCount: document.getElementById("res-headers-count"),
+    resHeadersTable: document.getElementById("res-headers-table"),
+    resTestsCount: document.getElementById("res-tests-count"),
+    resTestsList: document.getElementById("res-tests-list"),
+    resConsoleCount: document.getElementById("res-console-count"),
+    resConsoleLog: document.getElementById("res-console-log"),
+  };
+
+  function setCliStatus(kind, text) {
+    els.cliStatus.innerHTML = `<span class="status-dot status-${kind}"></span><span class="status-text"></span>`;
+    els.cliStatus.querySelector(".status-text").textContent = text;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function normalizeKeyValueList(raw) {
+    if (!raw) return [];
+    if (Array.isArray(raw)) {
+      return raw
+        .filter((entry) => entry && entry.disabled !== true)
+        .map((entry) => ({
+          key: entry.key ?? entry.name ?? "",
+          value: entry.value ?? "",
+        }))
+        .filter((entry) => entry.key);
+    }
+    if (typeof raw === "object") {
+      return Object.entries(raw).map(([key, value]) => ({
+        key,
+        value: typeof value === "string" ? value : JSON.stringify(value),
+      }));
+    }
+    return [];
+  }
+
+  function extractBodyText(body) {
+    if (!body) return "";
+    if (typeof body === "string") return body;
+    if (typeof body.content === "string") return body.content;
+    if (typeof body.raw === "string") return body.raw;
+    return JSON.stringify(body, null, 2);
+  }
+
+  function renderKeyValueTable(container, rows, emptyMessage) {
+    if (!rows.length) {
+      container.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage)}</div>`;
+      return;
+    }
+    container.innerHTML = rows
+      .map(
+        (r) =>
+          `<div class="kv-row"><div class="kv-key">${escapeHtml(r.key)}</div><div class="kv-val">${escapeHtml(r.value)}</div></div>`
+      )
+      .join("");
+  }
+
+  function setCheckState(iconEl, detailEl, helpEl, stateKind, symbol, message, showHelp) {
+    iconEl.className = `check-icon status-${stateKind}`;
+    iconEl.textContent = symbol;
+    detailEl.textContent = message;
+    helpEl.classList.toggle("hidden", !showHelp);
+  }
+
+  function showWelcomeScreen() {
+    els.welcomeScreen.classList.remove("hidden");
+    els.appShell.classList.add("hidden");
+  }
+
+  function showAppScreen() {
+    els.welcomeScreen.classList.add("hidden");
+    els.appShell.classList.remove("hidden");
+  }
+
+  async function runPrecheck({ autoEnter = false } = {}) {
+    els.recheckBtn.disabled = true;
+    els.continueBtn.disabled = true;
+
+    setCheckState(els.checkCliIcon, els.checkCliDetail, els.checkCliHelp, "loading", "…", "Checking for postman binary...", false);
+    setCheckState(els.checkAuthIcon, els.checkAuthDetail, els.checkAuthHelp, "loading", "…", "Waiting for CLI check...", false);
+
+    try {
+      const status = await invoke("cli_status");
+
+      if (!status.installed) {
+        setCliStatus("err", "Postman CLI not found");
+        setCheckState(
+          els.checkCliIcon,
+          els.checkCliDetail,
+          els.checkCliHelp,
+          "err",
+          "✕",
+          "Postman CLI was not found on this machine.",
+          true
+        );
+        setCheckState(
+          els.checkAuthIcon,
+          els.checkAuthDetail,
+          els.checkAuthHelp,
+          "err",
+          "✕",
+          "Install Postman CLI first, then run `postman login`.",
+          true
+        );
+        return false;
+      }
+
+      const ver = status.version ? `v${status.version}` : "installed";
+      const pathNote = status.binaryPath ? ` (${status.binaryPath})` : "";
+      setCheckState(
+        els.checkCliIcon,
+        els.checkCliDetail,
+        els.checkCliHelp,
+        "ok",
+        "✓",
+        `Found postman ${ver}${pathNote}`,
+        false
+      );
+
+      if (!status.loggedIn) {
+        setCliStatus("err", `postman ${ver} · Not logged in`);
+        const detail = status.authError
+          ? `Not logged in (${status.authError})`
+          : "Postman CLI is installed, but no active login session was found.";
+        setCheckState(els.checkAuthIcon, els.checkAuthDetail, els.checkAuthHelp, "err", "✕", detail, true);
+        return false;
+      }
+
+      const userLabel = status.username || "Authenticated";
+      setCliStatus("ok", `postman ${ver} · ${userLabel}`);
+      setCheckState(
+        els.checkAuthIcon,
+        els.checkAuthDetail,
+        els.checkAuthHelp,
+        "ok",
+        "✓",
+        `Logged in as ${userLabel}`,
+        false
+      );
+      els.continueBtn.disabled = false;
+
+      if (autoEnter) {
+        showAppScreen();
+        await loadWorkspaces();
+      }
+      return true;
+    } catch (err) {
+      setCliStatus("err", `CLI error: ${err}`);
+      setCheckState(els.checkCliIcon, els.checkCliDetail, els.checkCliHelp, "err", "✕", `Pre-check failed: ${err}`, true);
+      setCheckState(els.checkAuthIcon, els.checkAuthDetail, els.checkAuthHelp, "err", "✕", "Unable to verify login status.", false);
+      return false;
+    } finally {
+      els.recheckBtn.disabled = false;
+    }
+  }
+
+  async function loadWorkspaces() {
+    els.workspaceSelect.innerHTML = `<option value="">Loading workspaces...</option>`;
+    try {
+      const workspaces = await invoke("list_workspaces");
+      state.workspaces = workspaces;
+
+      if (!workspaces.length) {
+        els.workspaceSelect.innerHTML = `<option value="">No workspaces found</option>`;
+        els.collectionTree.innerHTML = `<div class="empty-state">No Postman workspaces found. Run <code>postman login</code> in your terminal.</div>`;
+        return;
+      }
+
+      els.workspaceSelect.innerHTML = workspaces
+        .map((ws) => {
+          const typeLabel = ws.visibilityStatus ? ` (${ws.visibilityStatus})` : "";
+          return `<option value="${escapeHtml(ws.id)}">${escapeHtml(ws.name)}${escapeHtml(typeLabel)}</option>`;
+        })
+        .join("");
+
+      // Prefer previously selected workspace, else "Demo workspace", else first.
+      const preferred =
+        workspaces.find((w) => w.id === state.selectedWorkspaceId) ||
+        workspaces.find((w) => w.name.toLowerCase().includes("demo")) ||
+        workspaces[0];
+
+      state.selectedWorkspaceId = preferred.id;
+      els.workspaceSelect.value = preferred.id;
+      await loadCollections(preferred.id);
+    } catch (err) {
+      els.workspaceSelect.innerHTML = `<option value="">Failed to load workspaces</option>`;
+      els.collectionTree.innerHTML = `<div class="empty-state">Error loading workspaces: ${escapeHtml(err)}</div>`;
+    }
+  }
+
+  async function loadCollections(workspaceId) {
+    state.collections = [];
+    state.collectionDetails.clear();
+    els.collectionCount.textContent = "…";
+    els.collectionTree.innerHTML = `<div class="empty-state">Loading collections...</div>`;
+
+    try {
+      const collections = await invoke("list_collections", { workspaceId });
+      state.collections = collections;
+      els.collectionCount.textContent = String(collections.length);
+
+      if (!collections.length) {
+        els.collectionTree.innerHTML = `<div class="empty-state">No collections in this workspace.</div>`;
+        return;
+      }
+
+      // Auto-expand the first collection for immediate visibility.
+      const firstId = collections[0].id;
+      state.expandedIds.add(firstId);
+      renderTree();
+      await ensureCollectionLoaded(firstId);
+    } catch (err) {
+      els.collectionCount.textContent = "0";
+      els.collectionTree.innerHTML = `<div class="empty-state">Error loading collections: ${escapeHtml(err)}</div>`;
+    }
+  }
+
+  async function ensureCollectionLoaded(collectionId) {
+    if (state.collectionDetails.has(collectionId)) return;
+    state.collectionDetails.set(collectionId, { loading: true });
+    renderTree();
+    try {
+      const detail = await invoke("get_collection", { collectionId });
+      state.collectionDetails.set(collectionId, detail);
+      renderTree();
+    } catch (err) {
+      state.collectionDetails.set(collectionId, { error: String(err) });
+      renderTree();
+    }
+  }
+
+  function itemMatchesFilter(item, query) {
+    if (!query) return true;
+    if ((item.name || "").toLowerCase().includes(query)) return true;
+    if ((item.url || "").toLowerCase().includes(query)) return true;
+    if (Array.isArray(item.items)) {
+      return item.items.some((child) => itemMatchesFilter(child, query));
+    }
+    return false;
+  }
+
+  function renderItems(items, pathParts, query) {
+    const frag = document.createDocumentFragment();
+    for (const item of items || []) {
+      if (!itemMatchesFilter(item, query)) continue;
+
+      const isFolder = item.$kind === "folder" || (Array.isArray(item.items) && item.items.length > 0 && !item.method);
+      const node = document.createElement("div");
+      node.className = "tree-node";
+
+      if (isFolder) {
+        const expanded = state.expandedIds.has(item.id) || Boolean(query);
+        const row = document.createElement("div");
+        row.className = "tree-row";
+        row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label">${escapeHtml(item.name || "Folder")}</span>`;
+        row.addEventListener("click", () => {
+          if (state.expandedIds.has(item.id)) {
+            state.expandedIds.delete(item.id);
+          } else {
+            state.expandedIds.add(item.id);
+          }
+          renderTree();
+        });
+        node.appendChild(row);
+
+        if (expanded) {
+          const children = document.createElement("div");
+          children.className = "tree-children";
+          children.appendChild(renderItems(item.items, [...pathParts, item.name], query));
+          node.appendChild(children);
+        }
+      } else {
+        const method = (item.method || "GET").toUpperCase();
+        const row = document.createElement("div");
+        row.className = `tree-row${state.selectedRequestId === item.id ? " selected" : ""}`;
+        row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>`;
+        row.addEventListener("click", () => {
+          selectRequest(item, pathParts);
+        });
+        node.appendChild(row);
+      }
+
+      frag.appendChild(node);
+    }
+    return frag;
+  }
+
+  function renderTree() {
+    const query = state.filterText.trim().toLowerCase();
+    els.collectionTree.innerHTML = "";
+
+    if (!state.collections.length) {
+      els.collectionTree.innerHTML = `<div class="empty-state">No collections in this workspace.</div>`;
+      return;
+    }
+
+    for (const col of state.collections) {
+      const detail = state.collectionDetails.get(col.id);
+      if (query) {
+        const nameMatch = col.name.toLowerCase().includes(query);
+        const childMatch = detail && Array.isArray(detail.items) && detail.items.some((i) => itemMatchesFilter(i, query));
+        if (!nameMatch && !childMatch) continue;
+      }
+
+      const expanded = state.expandedIds.has(col.id) || Boolean(query);
+      const node = document.createElement("div");
+      node.className = "tree-node";
+
+      const row = document.createElement("div");
+      row.className = "tree-row";
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>`;
+      row.addEventListener("click", async () => {
+        if (state.expandedIds.has(col.id)) {
+          state.expandedIds.delete(col.id);
+          renderTree();
+        } else {
+          state.expandedIds.add(col.id);
+          renderTree();
+          await ensureCollectionLoaded(col.id);
+        }
+      });
+      node.appendChild(row);
+
+      if (expanded) {
+        const children = document.createElement("div");
+        children.className = "tree-children";
+        if (!detail || detail.loading) {
+          children.innerHTML = `<div class="empty-state">Loading collection...</div>`;
+        } else if (detail.error) {
+          children.innerHTML = `<div class="empty-state">Error: ${escapeHtml(detail.error)}</div>`;
+        } else if (!detail.items || !detail.items.length) {
+          children.innerHTML = `<div class="empty-state">Empty collection</div>`;
+        } else {
+          children.appendChild(renderItems(detail.items, [col.name], query));
+        }
+        node.appendChild(children);
+      }
+
+      els.collectionTree.appendChild(node);
+    }
+  }
+
+  function renderOpenTabs() {
+    els.openTabs.innerHTML = "";
+    for (const tab of state.openTabs) {
+      const el = document.createElement("div");
+      el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}`;
+      el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span><button class="req-tab-close" title="Close tab">×</button>`;
+      el.addEventListener("click", (e) => {
+        if (e.target.classList.contains("req-tab-close")) {
+          closeTab(tab.id);
+          return;
+        }
+        activateTab(tab.id);
+      });
+      els.openTabs.appendChild(el);
+    }
+  }
+
+  function closeTab(tabId) {
+    const idx = state.openTabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    state.openTabs.splice(idx, 1);
+    if (state.activeTabId === tabId) {
+      const next = state.openTabs[idx] || state.openTabs[idx - 1];
+      if (next) {
+        activateTab(next.id);
+      } else {
+        openNewScratchTab();
+      }
+    } else {
+      renderOpenTabs();
+    }
+  }
+
+  function activateTab(tabId) {
+    const tab = state.openTabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    state.activeTabId = tab.id;
+    state.selectedRequestId = tab.item?.id || null;
+    state.activeRequest = tab.item || null;
+    renderOpenTabs();
+    renderTree();
+
+    els.reqMethod.value = tab.method;
+    els.reqUrl.value = tab.url;
+    els.activeRequestName.textContent = tab.name;
+    els.activeRequestPath.textContent = tab.path ? `${tab.path} / ` : "";
+
+    const params = normalizeKeyValueList(tab.item?.queryParams);
+    const headers = normalizeKeyValueList(tab.item?.headers);
+    els.paramsCount.textContent = params.length ? `(${params.length})` : "";
+    els.headersCount.textContent = headers.length ? `(${headers.length})` : "";
+    renderKeyValueTable(els.paramsTable, params, "No query parameters.");
+    renderKeyValueTable(els.headersTable, headers, "No request headers.");
+    els.reqBody.value = extractBodyText(tab.item?.body);
+    els.reqRawJson.textContent = tab.item
+      ? JSON.stringify(tab.item, null, 2)
+      : "Scratch request (not linked to a Postman collection item).";
+
+    const scripts = tab.scripts || { beforeRequest: "", afterResponse: "" };
+    els.reqScriptBefore.value = scripts.beforeRequest || "";
+    els.reqScriptAfter.value = scripts.afterResponse || "";
+    updateScriptIndicators();
+  }
+
+  function openNewScratchTab() {
+    const id = `scratch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    state.openTabs.push({
+      id,
+      name: "Untitled Request",
+      method: "GET",
+      url: "",
+      path: "",
+      item: null,
+      scripts: { beforeRequest: "", afterResponse: "" },
+    });
+    activateTab(id);
+  }
+
+  function renderHistory() {
+    if (!state.history.length) {
+      els.historyList.innerHTML = `<div class="empty-state">Requests you send will appear here.</div>`;
+      return;
+    }
+    els.historyList.innerHTML = "";
+    for (const entry of state.history) {
+      const row = document.createElement("div");
+      row.className = "tree-row";
+      row.innerHTML = `<span class="method-badge method-${escapeHtml(entry.method)}">${escapeHtml(entry.method)}</span><span class="tree-label">${escapeHtml(entry.url)}</span>`;
+      row.addEventListener("click", () => {
+        els.reqMethod.value = entry.method;
+        els.reqUrl.value = entry.url;
+      });
+      els.historyList.appendChild(row);
+    }
+  }
+
+  function selectRequest(item, pathParts) {
+    const existing = state.openTabs.find((t) => t.id === item.id);
+    if (existing) {
+      activateTab(existing.id);
+      return;
+    }
+    const scripts = engine ? engine.extractScriptsFromItem(item) : { beforeRequest: "", afterResponse: "" };
+    state.openTabs.push({
+      id: item.id,
+      name: item.name || "Untitled Request",
+      method: (item.method || "GET").toUpperCase(),
+      url: item.url || "",
+      path: pathParts.join(" / "),
+      item,
+      scripts,
+    });
+    activateTab(item.id);
+  }
+
+  function getActiveEnv() {
+    return state.environments[state.activeEnvKey] || state.environments.default;
+  }
+
+  function renderEnvVars() {
+    const env = getActiveEnv();
+    const entries = Object.entries(env.vars);
+    els.envVarsCount.textContent = String(entries.length);
+    els.envPopoverName.textContent = env.name;
+
+    if (!entries.length) {
+      els.envVarsList.innerHTML = `<div class="empty-state">No variables set. Add one below or use <code>pm.environment.set(k, v)</code> in Scripts.</div>`;
+      return;
+    }
+
+    els.envVarsList.innerHTML = "";
+    for (const [k, v] of entries) {
+      const row = document.createElement("div");
+      row.className = "env-var-row";
+      row.innerHTML = `<span class="kv-key">${escapeHtml(k)}</span><span class="kv-val">${escapeHtml(String(v))}</span><button class="btn btn-ghost btn-xs" title="Delete variable">×</button>`;
+      row.querySelector("button").addEventListener("click", () => {
+        delete env.vars[k];
+        renderEnvVars();
+      });
+      els.envVarsList.appendChild(row);
+    }
+  }
+
+  function updateScriptIndicators() {
+    const hasBefore = Boolean(els.reqScriptBefore.value.trim());
+    const hasAfter = Boolean(els.reqScriptAfter.value.trim());
+    els.scriptBeforeDot.classList.toggle("hidden", !hasBefore);
+    els.scriptAfterDot.classList.toggle("hidden", !hasAfter);
+    els.scriptsDot.classList.toggle("hidden", !(hasBefore || hasAfter));
+  }
+
+  function renderTestResults(tests, scriptErrors) {
+    const allItems = [...tests];
+    for (const err of scriptErrors) {
+      allItems.push({ name: `Script Error (${err.phase})`, passed: false, error: err.message });
+    }
+
+    if (!allItems.length) {
+      els.resTestsCount.textContent = "";
+      els.resTestsList.innerHTML = `<div class="empty-state">No test results yet. Add assertions with <code>pm.test(...)</code> in Scripts → After response.</div>`;
+      return;
+    }
+
+    const passedCount = allItems.filter((t) => t.passed).length;
+    els.resTestsCount.textContent = `(${passedCount}/${allItems.length})`;
+
+    els.resTestsList.innerHTML = allItems
+      .map((t) => {
+        const badgeClass = t.passed ? "test-pass" : "test-fail";
+        const badgeText = t.passed ? "PASS" : "FAIL";
+        const errHtml = t.error ? `<div class="test-error">${escapeHtml(t.error)}</div>` : "";
+        return `<div class="test-row"><span class="test-badge ${badgeClass}">${badgeText}</span><div class="test-info"><div class="test-name">${escapeHtml(t.name)}</div>${errHtml}</div></div>`;
+      })
+      .join("");
+  }
+
+  function renderConsoleLogs(logs) {
+    if (!logs.length) {
+      els.resConsoleCount.textContent = "";
+      els.resConsoleLog.textContent = "Console output from scripts will appear here.";
+      els.resConsoleLog.classList.add("empty-code");
+      return;
+    }
+    els.resConsoleCount.textContent = `(${logs.length})`;
+    els.resConsoleLog.classList.remove("empty-code");
+    els.resConsoleLog.textContent = logs.join("\n");
+  }
+
+  async function sendRequest() {
+    const rawUrl = els.reqUrl.value.trim();
+    const rawMethod = els.reqMethod.value;
+
+    if (!rawUrl) {
+      els.resBody.textContent = "Please enter a request URL before sending.";
+      els.resBody.classList.add("empty-code");
+      return;
+    }
+
+    els.sendBtn.disabled = true;
+    els.sendBtn.textContent = "Sending...";
+    els.resBody.textContent = "Sending request...";
+    els.resBody.classList.add("empty-code");
+
+    const env = getActiveEnv();
+    const allTests = [];
+    const allLogs = [];
+    const scriptErrors = [];
+
+    let reqUrl = rawUrl;
+    let reqMethod = rawMethod;
+    let reqHeadersObj = {};
+    for (const h of normalizeKeyValueList(state.activeRequest?.headers)) {
+      reqHeadersObj[h.key] = h.value;
+    }
+    let reqBodyText = els.reqBody.value;
+
+    // 1. Run Before request script
+    const beforeCode = els.reqScriptBefore.value;
+    if (engine && beforeCode.trim()) {
+      const preRes = engine.runScript(beforeCode, {
+        vars: env.vars,
+        request: {
+          url: reqUrl,
+          method: reqMethod,
+          headers: reqHeadersObj,
+          body: reqBodyText,
+        },
+      });
+      env.vars = preRes.updatedVars;
+      renderEnvVars();
+      allTests.push(...preRes.tests);
+      allLogs.push(...preRes.logs.map((l) => `[before] ${l}`));
+      if (!preRes.ok && preRes.error) {
+        scriptErrors.push({ phase: "Before request", message: preRes.error });
+        allLogs.push(`[before][error] ${preRes.error}`);
+      }
+      if (preRes.mutatedRequest) {
+        reqUrl = preRes.mutatedRequest.url ?? reqUrl;
+        reqMethod = preRes.mutatedRequest.method ?? reqMethod;
+        reqHeadersObj = preRes.mutatedRequest.headers ?? reqHeadersObj;
+        reqBodyText =
+          typeof preRes.mutatedRequest.body === "string"
+            ? preRes.mutatedRequest.body
+            : JSON.stringify(preRes.mutatedRequest.body);
+      }
+    }
+
+    // 2. Interpolate {{varName}} placeholders across URL, headers, and body
+    if (engine) {
+      reqUrl = engine.interpolateVariables(reqUrl, env.vars);
+      reqBodyText = engine.interpolateVariables(reqBodyText, env.vars);
+      const interpolatedHeaders = {};
+      for (const [k, v] of Object.entries(reqHeadersObj)) {
+        interpolatedHeaders[engine.interpolateVariables(k, env.vars)] = engine.interpolateVariables(String(v), env.vars);
+      }
+      reqHeadersObj = interpolatedHeaders;
+    }
+
+    const headers = Object.entries(reqHeadersObj);
+    const hasBody = !["GET", "HEAD"].includes(reqMethod) && reqBodyText.length > 0;
+
+    try {
+      const response = await invoke("proxy_request", {
+        request: {
+          url: reqUrl,
+          method: reqMethod,
+          headers,
+          bodyBase64: hasBody ? btoa(unescape(encodeURIComponent(reqBodyText))) : null,
+          timeoutMs: 30000,
+          followRedirects: true,
+        },
+      });
+
+      const rawBytes = response.bodyBase64 ? Uint8Array.from(atob(response.bodyBase64), (c) => c.charCodeAt(0)) : new Uint8Array();
+      const decodedText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
+
+      let displayBody = decodedText;
+      try {
+        displayBody = JSON.stringify(JSON.parse(decodedText), null, 2);
+      } catch (_) {
+        // Keep plain text if not JSON
+      }
+
+      const statusClass =
+        response.status >= 200 && response.status < 300
+          ? "status-2xx"
+          : response.status >= 300 && response.status < 400
+          ? "status-3xx"
+          : response.status >= 400 && response.status < 500
+          ? "status-4xx"
+          : "status-5xx";
+
+      els.responseStats.classList.remove("hidden");
+      els.resStatus.className = `status-pill ${statusClass}`;
+      els.resStatus.textContent = `${response.status} ${response.statusText || ""}`.trim();
+      els.resTime.textContent = `${response.durationMs} ms`;
+      els.resSize.textContent =
+        rawBytes.length >= 1024 ? `${(rawBytes.length / 1024).toFixed(1)} KB` : `${rawBytes.length} B`;
+
+      els.resBody.classList.remove("empty-code");
+      els.resBody.textContent = displayBody || "(empty response body)";
+
+      const resHeaders = (response.headers || []).map(([key, value]) => ({ key, value }));
+      els.resHeadersCount.textContent = resHeaders.length ? `(${resHeaders.length})` : "";
+      renderKeyValueTable(els.resHeadersTable, resHeaders, "No response headers.");
+
+      // 3. Run After response script
+      const afterCode = els.reqScriptAfter.value;
+      if (engine && afterCode.trim()) {
+        const postRes = engine.runScript(afterCode, {
+          vars: env.vars,
+          request: {
+            url: reqUrl,
+            method: reqMethod,
+            headers: reqHeadersObj,
+            body: reqBodyText,
+          },
+          response: {
+            code: response.status,
+            status: response.statusText || "",
+            headers: response.headers || [],
+            body: decodedText,
+          },
+        });
+        env.vars = postRes.updatedVars;
+        renderEnvVars();
+        allTests.push(...postRes.tests);
+        allLogs.push(...postRes.logs.map((l) => `[after] ${l}`));
+        if (!postRes.ok && postRes.error) {
+          scriptErrors.push({ phase: "After response", message: postRes.error });
+          allLogs.push(`[after][error] ${postRes.error}`);
+        }
+      }
+
+      renderTestResults(allTests, scriptErrors);
+      renderConsoleLogs(allLogs);
+
+      state.history.unshift({
+        method: reqMethod,
+        url: reqUrl,
+        status: response.status,
+        durationMs: response.durationMs,
+        time: new Date().toLocaleTimeString(),
+      });
+      if (state.history.length > 50) state.history.pop();
+      renderHistory();
+    } catch (err) {
+      els.responseStats.classList.add("hidden");
+      els.resBody.classList.remove("empty-code");
+      els.resBody.textContent = `Request failed:\n${err}`;
+      renderTestResults(allTests, scriptErrors);
+      renderConsoleLogs(allLogs);
+    } finally {
+      els.sendBtn.disabled = false;
+      els.sendBtn.textContent = "Send";
+    }
+  }
+
+  function wireTabs() {
+    document.querySelectorAll(".tabs").forEach((tabBar) => {
+      tabBar.querySelectorAll(".tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const panel = tabBar.closest(".panel");
+          tabBar.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+          btn.classList.add("active");
+
+          const target = btn.dataset.tab;
+          panel.querySelectorAll(".tab-panel").forEach((p) => {
+            p.classList.toggle("active", p.id === `tab-req-${target}` || p.id === `tab-${target}`);
+          });
+        });
+      });
+    });
+  }
+
+  // Event listeners
+  els.workspaceSelect.addEventListener("change", (e) => {
+    const id = e.target.value;
+    if (!id) return;
+    state.selectedWorkspaceId = id;
+    loadCollections(id);
+  });
+
+  els.refreshBtn.addEventListener("click", () => {
+    runPrecheck({ autoEnter: false });
+    loadWorkspaces();
+  });
+
+  els.cliStatus.addEventListener("click", () => {
+    showWelcomeScreen();
+    runPrecheck({ autoEnter: false });
+  });
+
+  els.statusPrecheckBtn.addEventListener("click", () => {
+    showWelcomeScreen();
+    runPrecheck({ autoEnter: false });
+  });
+
+  els.newTabBtn.addEventListener("click", openNewScratchTab);
+
+  document.querySelectorAll(".rail-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const view = btn.dataset.rail;
+      const isHistory = view === "history";
+      els.sidebarHeading.textContent = isHistory ? "History" : "Collections";
+      els.collectionTree.classList.toggle("hidden", isHistory);
+      els.historyList.classList.toggle("hidden", !isHistory);
+    });
+  });
+
+  els.reqMethod.addEventListener("change", () => {
+    const active = state.openTabs.find((t) => t.id === state.activeTabId);
+    if (active) {
+      active.method = els.reqMethod.value;
+      renderOpenTabs();
+    }
+  });
+
+  els.reqUrl.addEventListener("input", () => {
+    const active = state.openTabs.find((t) => t.id === state.activeTabId);
+    if (active) active.url = els.reqUrl.value;
+  });
+
+  els.recheckBtn.addEventListener("click", () => {
+    runPrecheck({ autoEnter: false });
+  });
+
+  els.continueBtn.addEventListener("click", async () => {
+    showAppScreen();
+    if (!state.workspaces.length) {
+      await loadWorkspaces();
+    }
+  });
+
+  document.querySelectorAll(".copy-cmd").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cmd = btn.dataset.cmd || "";
+      try {
+        await navigator.clipboard.writeText(cmd);
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 1200);
+      } catch (_) {
+        // Clipboard unavailable
+      }
+    });
+  });
+
+  els.treeFilter.addEventListener("input", (e) => {
+    state.filterText = e.target.value;
+    renderTree();
+  });
+
+  els.sendBtn.addEventListener("click", sendRequest);
+  els.reqUrl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendRequest();
+  });
+
+  // Environment selector & popover listeners
+  els.envSelect.addEventListener("change", (e) => {
+    state.activeEnvKey = e.target.value;
+    renderEnvVars();
+  });
+
+  els.envVarsBtn.addEventListener("click", () => {
+    els.envPopover.classList.toggle("hidden");
+    renderEnvVars();
+  });
+
+  els.envPopoverClose.addEventListener("click", () => {
+    els.envPopover.classList.add("hidden");
+  });
+
+  els.envAddBtn.addEventListener("click", () => {
+    const k = els.envAddKey.value.trim();
+    if (!k) return;
+    getActiveEnv().vars[k] = els.envAddVal.value;
+    els.envAddKey.value = "";
+    els.envAddVal.value = "";
+    renderEnvVars();
+  });
+
+  // Scripts sub-tabs & editors
+  document.querySelectorAll(".script-subtab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".script-subtab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const which = btn.dataset.scriptTab;
+      state.activeScriptSubtab = which;
+      els.reqScriptBefore.classList.toggle("hidden", which !== "before");
+      els.reqScriptAfter.classList.toggle("hidden", which !== "after");
+    });
+  });
+
+  els.reqScriptBefore.addEventListener("input", () => {
+    const active = state.openTabs.find((t) => t.id === state.activeTabId);
+    if (active) {
+      active.scripts = active.scripts || { beforeRequest: "", afterResponse: "" };
+      active.scripts.beforeRequest = els.reqScriptBefore.value;
+    }
+    updateScriptIndicators();
+  });
+
+  els.reqScriptAfter.addEventListener("input", () => {
+    const active = state.openTabs.find((t) => t.id === state.activeTabId);
+    if (active) {
+      active.scripts = active.scripts || { beforeRequest: "", afterResponse: "" };
+      active.scripts.afterResponse = els.reqScriptAfter.value;
+    }
+    updateScriptIndicators();
+  });
+
+  document.querySelectorAll(".snippet-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = SNIPPETS[btn.dataset.snippet];
+      if (!code) return;
+      const editor = state.activeScriptSubtab === "after" ? els.reqScriptAfter : els.reqScriptBefore;
+      editor.value = editor.value.trim() ? `${editor.value.trimEnd()}\n\n${code}\n` : `${code}\n`;
+      editor.dispatchEvent(new Event("input"));
+      editor.focus();
+    });
+  });
+
+  wireTabs();
+  renderEnvVars();
+  openNewScratchTab();
+
+  if (!invoke) {
+    setCliStatus("err", "Tauri IPC unavailable");
+    setCheckState(
+      els.checkCliIcon,
+      els.checkCliDetail,
+      els.checkCliHelp,
+      "err",
+      "✕",
+      "Run this app via Tauri (`npm run dev`) to check Postman CLI.",
+      false
+    );
+    setCheckState(
+      els.checkAuthIcon,
+      els.checkAuthDetail,
+      els.checkAuthHelp,
+      "err",
+      "✕",
+      "Tauri IPC unavailable.",
+      false
+    );
+    return;
+  }
+
+  runPrecheck({ autoEnter: true });
+})();

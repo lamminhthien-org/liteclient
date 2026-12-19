@@ -4,11 +4,310 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Postman Lightweight</title>
+    <link rel="stylesheet" href="styles.css" />
   </head>
-  <body style="font-family: system-ui, sans-serif; background: #1c1c1c; color: #f5f5f5; display: grid; place-items: center; min-height: 100vh; margin: 0;">
-    <div style="text-align: center;">
-      <h1>Postman Lightweight</h1>
-      <p>Loading Postman Web with native Rust localhost proxy bridge…</p>
+  <body>
+    <!-- Welcome / Pre-check Screen -->
+    <div id="welcome-screen" class="welcome-screen">
+      <div class="welcome-card">
+        <div class="welcome-header">
+          <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-name">Postman Lightweight</span>
+          </div>
+          <span class="welcome-pill">Setup Pre-check</span>
+        </div>
+
+        <h1 class="welcome-title">Welcome to Postman Lightweight</h1>
+        <p class="welcome-subtitle">
+          Verifying your local Postman CLI installation and login session before opening your workspaces.
+        </p>
+
+        <div class="check-list">
+          <div class="check-card" id="check-cli">
+            <div class="check-row">
+              <span class="check-icon status-loading" id="check-cli-icon">…</span>
+              <div class="check-info">
+                <div class="check-title">1. Postman CLI Installed</div>
+                <div class="check-detail" id="check-cli-detail">Checking for postman binary...</div>
+              </div>
+            </div>
+            <div class="check-help hidden" id="check-cli-help">
+              <div class="help-label">Install Postman CLI via Homebrew or shell script:</div>
+              <div class="cmd-row">
+                <code>brew install --cask postman-cli</code>
+                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="brew install --cask postman-cli">Copy</button>
+              </div>
+              <div class="cmd-row">
+                <code>curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh</code>
+                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd='curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh'>Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="check-card" id="check-auth">
+            <div class="check-row">
+              <span class="check-icon status-loading" id="check-auth-icon">…</span>
+              <div class="check-info">
+                <div class="check-title">2. Postman CLI Logged In</div>
+                <div class="check-detail" id="check-auth-detail">Waiting for CLI check...</div>
+              </div>
+            </div>
+            <div class="check-help hidden" id="check-auth-help">
+              <div class="help-label">Sign in to Postman from your terminal:</div>
+              <div class="cmd-row">
+                <code>postman login</code>
+                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="postman login">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="welcome-actions">
+          <button id="recheck-btn" class="btn btn-ghost">Re-check Setup</button>
+          <button id="continue-btn" class="btn btn-primary" disabled>Continue to Workspace →</button>
+        </div>
+      </div>
     </div>
+
+    <!-- Main Postman Desktop Layout -->
+    <div id="app" class="app-shell hidden">
+      <!-- Top Header Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-name">Postman Lightweight</span>
+          </div>
+          <div class="workspace-controls">
+            <label for="workspace-select" class="sr-only">Workspace</label>
+            <select id="workspace-select" class="select-input" title="Select Postman Workspace">
+              <option value="">Loading workspaces...</option>
+            </select>
+            <button id="refresh-btn" class="btn btn-ghost btn-sm" title="Refresh workspaces and collections">
+              ↻ Refresh
+            </button>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="env-controls">
+            <label for="env-select" class="sr-only">Environment</label>
+            <select id="env-select" class="select-input select-sm" title="Active Environment">
+              <option value="default">Default Env</option>
+              <option value="local">Local Dev</option>
+              <option value="staging">Staging</option>
+            </select>
+            <button id="env-vars-btn" class="btn btn-ghost btn-sm" title="Inspect & edit environment variables">
+              Vars <span id="env-vars-count" class="badge">0</span>
+            </button>
+          </div>
+          <div class="cli-status" id="cli-status" title="Click to open Setup Pre-check">
+            <span class="status-dot status-loading"></span>
+            <span class="status-text">Checking Postman CLI...</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Environment Variables Drawer / Popover -->
+      <div id="env-popover" class="env-popover hidden">
+        <div class="env-popover-header">
+          <span class="env-popover-title">Environment Variables (<span id="env-popover-name">Default Env</span>)</span>
+          <button id="env-popover-close" class="btn btn-ghost btn-xs">✕</button>
+        </div>
+        <div id="env-vars-list" class="env-vars-list"></div>
+        <div class="env-add-row">
+          <input id="env-add-key" type="text" class="text-input" placeholder="variableName" />
+          <input id="env-add-val" type="text" class="text-input" placeholder="value" />
+          <button id="env-add-btn" class="btn btn-primary btn-xs">Set</button>
+        </div>
+      </div>
+
+      <!-- Workspace Body: Activity Rail + Sidebar + Request/Response Workbench -->
+      <div class="workspace-body">
+        <!-- Far-left Activity Rail (like real Postman) -->
+        <nav class="activity-rail" aria-label="Sidebar views">
+          <button class="rail-btn active" data-rail="collections" title="Collections">
+            <span class="rail-icon">▤</span>
+            <span class="rail-label">Collections</span>
+          </button>
+          <button class="rail-btn" data-rail="history" title="History">
+            <span class="rail-icon">◷</span>
+            <span class="rail-label">History</span>
+          </button>
+        </nav>
+
+        <!-- Explorer Sidebar -->
+        <aside class="sidebar">
+          <div class="sidebar-header">
+            <span id="sidebar-heading" class="sidebar-title">Collections</span>
+            <span id="collection-count" class="badge">0</span>
+          </div>
+          <div class="sidebar-search">
+            <input
+              id="tree-filter"
+              type="search"
+              class="text-input"
+              placeholder="Filter collections & requests..."
+            />
+          </div>
+          <div id="collection-tree" class="tree-container">
+            <div class="empty-state">Select a workspace to browse collections.</div>
+          </div>
+          <div id="history-list" class="tree-container hidden">
+            <div class="empty-state">Requests you send will appear here.</div>
+          </div>
+        </aside>
+
+        <!-- Main Request/Response Workbench -->
+        <main class="main-pane">
+          <!-- Open Request Tabs Bar -->
+          <div class="request-tabs-bar">
+            <div id="open-tabs" class="open-tabs"></div>
+            <button id="new-tab-btn" class="new-tab-btn" title="New Request Tab">+</button>
+          </div>
+
+          <!-- Breadcrumb & Title -->
+          <div class="request-meta" id="request-meta">
+            <span id="active-request-path" class="request-path"></span>
+            <span id="active-request-name" class="request-name">Untitled Request</span>
+          </div>
+
+          <!-- URL & Send Bar -->
+          <section class="request-bar">
+            <div class="url-group">
+              <select id="req-method" class="method-select">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+                <option value="HEAD">HEAD</option>
+                <option value="OPTIONS">OPTIONS</option>
+              </select>
+              <input
+                id="req-url"
+                type="text"
+                class="url-input"
+                placeholder="Enter URL or paste text (e.g. http://127.0.0.1:4321/users)"
+              />
+            </div>
+            <button id="send-btn" class="btn btn-primary send-btn">Send</button>
+          </section>
+
+          <!-- Vertical Split: Request Config (Top) & Response Viewer (Bottom) -->
+          <section class="editor-split">
+            <div class="panel request-panel">
+              <div class="tabs" data-tab-group="request">
+                <button class="tab active" data-tab="params">Params <span class="tab-count" id="params-count"></span></button>
+                <button class="tab" data-tab="headers">Headers <span class="tab-count" id="headers-count"></span></button>
+                <button class="tab" data-tab="body">Body</button>
+                <button class="tab" data-tab="scripts">Scripts <span class="script-dot hidden" id="scripts-dot"></span></button>
+                <button class="tab" data-tab="raw">V3 JSON</button>
+              </div>
+              <div class="tab-panels">
+                <div class="tab-panel active" id="tab-req-params">
+                  <div id="params-table" class="kv-list"></div>
+                </div>
+                <div class="tab-panel" id="tab-req-headers">
+                  <div id="headers-table" class="kv-list"></div>
+                </div>
+                <div class="tab-panel" id="tab-req-body">
+                  <textarea
+                    id="req-body"
+                    class="code-editor"
+                    placeholder='{"name": "Ada Lovelace", "role": "Engineer"}'
+                    spellcheck="false"
+                  ></textarea>
+                </div>
+                <div class="tab-panel" id="tab-req-scripts">
+                  <div class="scripts-layout">
+                    <div class="scripts-subnav">
+                      <button class="script-subtab active" data-script-tab="before">
+                        <span>Before request</span>
+                        <span class="script-dot hidden" id="script-before-dot"></span>
+                      </button>
+                      <button class="script-subtab" data-script-tab="after">
+                        <span>After response</span>
+                        <span class="script-dot hidden" id="script-after-dot"></span>
+                      </button>
+                    </div>
+                    <div class="scripts-editor-pane">
+                      <div class="snippets-bar">
+                        <span class="snippets-label">Snippets:</span>
+                        <button class="snippet-btn" data-snippet="set-env">Set Env Var</button>
+                        <button class="snippet-btn" data-snippet="save-token">Save Token from JSON</button>
+                        <button class="snippet-btn" data-snippet="gen-payload">Generate Payload</button>
+                        <button class="snippet-btn" data-snippet="status-200">Status 200 Test</button>
+                      </div>
+                      <textarea
+                        id="req-script-before"
+                        class="code-editor script-editor"
+                        placeholder="// Runs before the request is sent&#10;// Example: pm.environment.set('timestamp', Date.now());"
+                        spellcheck="false"
+                      ></textarea>
+                      <textarea
+                        id="req-script-after"
+                        class="code-editor script-editor hidden"
+                        placeholder="// Runs after the response is received&#10;// Example: pm.test('Status is 200', () => pm.expect(pm.response.code).to.equal(200));"
+                        spellcheck="false"
+                      ></textarea>
+                    </div>
+                  </div>
+                </div>
+                <div class="tab-panel" id="tab-req-raw">
+                  <pre id="req-raw-json" class="code-view">Select a request from the sidebar to inspect its Postman V3 definition.</pre>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel response-panel">
+              <div class="response-header">
+                <div class="tabs" data-tab-group="response">
+                  <button class="tab active" data-tab="res-body">Body</button>
+                  <button class="tab" data-tab="res-headers">Headers <span class="tab-count" id="res-headers-count"></span></button>
+                  <button class="tab" data-tab="res-tests">Test Results <span class="tab-count" id="res-tests-count"></span></button>
+                  <button class="tab" data-tab="res-console">Console <span class="tab-count" id="res-console-count"></span></button>
+                </div>
+                <div id="response-stats" class="response-stats hidden">
+                  <span id="res-status" class="status-pill"></span>
+                  <span id="res-time" class="stat-item"></span>
+                  <span id="res-size" class="stat-item"></span>
+                </div>
+              </div>
+              <div class="tab-panels">
+                <div class="tab-panel active" id="tab-res-body">
+                  <pre id="res-body" class="code-view empty-code">Enter a URL and click Send to get a response.</pre>
+                </div>
+                <div class="tab-panel" id="tab-res-headers">
+                  <div id="res-headers-table" class="kv-list"></div>
+                </div>
+                <div class="tab-panel" id="tab-res-tests">
+                  <div id="res-tests-list" class="test-results-list">
+                    <div class="empty-state">No test results yet. Add assertions with <code>pm.test(...)</code> in Scripts → After response.</div>
+                  </div>
+                </div>
+                <div class="tab-panel" id="tab-res-console">
+                  <pre id="res-console-log" class="code-view empty-code">Console output from scripts will appear here.</pre>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <!-- Bottom Status Bar (like real Postman) -->
+      <footer class="statusbar">
+        <div class="statusbar-left">
+          <span class="statusbar-item">Engine: Native Rust HTTP</span>
+        </div>
+        <div class="statusbar-right">
+          <button id="status-precheck-btn" class="statusbar-link">CLI Setup Check</button>
+        </div>
+      </footer>
+    </div>
+
+    <script src="scripts-engine.js"></script>
+    <script src="app.js"></script>
   </body>
 </html>

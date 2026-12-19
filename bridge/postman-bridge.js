@@ -560,6 +560,15 @@
       return false;
     }
 
+    // Never intercept Postman Desktop Agent local loopback port (10533)
+    // so Postman Web can communicate directly with the native Desktop Agent.
+    if (
+      parsed.port === '10533' &&
+      (host === 'localhost' || host === '127.0.0.1' || host === '::1')
+    ) {
+      return false;
+    }
+
     if (matchesHostList(host, effectiveConfig.bypassHosts)) {
       return false;
     }
@@ -1084,12 +1093,18 @@
 
       var headersObj = HeadersCtor ? new HeadersCtor() : {};
       var rawHeaders = Array.isArray(proxyRes.headers) ? proxyRes.headers : [];
+      var setCookieValues = [];
       for (var i = 0; i < rawHeaders.length; i++) {
         var pair = rawHeaders[i];
         if (!Array.isArray(pair) || pair.length < 2) continue;
+        var hName = String(pair[0]);
+        var hVal = String(pair[1]);
+        if (hName.toLowerCase() === 'set-cookie') {
+          setCookieValues.push(hVal);
+        }
         if (HeadersCtor && typeof headersObj.append === 'function') {
           try {
-            headersObj.append(String(pair[0]), String(pair[1]));
+            headersObj.append(hName, hVal);
           } catch (_) {
             // Skip invalid header names/values rejected by Fetch Headers
           }
@@ -1107,6 +1122,81 @@
         statusText: statusText,
         headers: headersObj,
       });
+
+      // Browsers strip forbidden response headers like Set-Cookie from
+      // Response.headers per WHATWG Fetch spec. Expose them if stripped.
+      if (
+        setCookieValues.length > 0 &&
+        response.headers &&
+        typeof response.headers.get === 'function' &&
+        response.headers.get('set-cookie') === null
+      ) {
+        var baseHeaders = response.headers;
+        var joinedSetCookie = setCookieValues.join(', ');
+        var wrappedHeaders = Object.create(HeadersCtor ? HeadersCtor.prototype : Object.prototype);
+        wrappedHeaders.get = function (name) {
+          if (String(name || '').toLowerCase() === 'set-cookie') {
+            return joinedSetCookie;
+          }
+          return baseHeaders.get(name);
+        };
+        wrappedHeaders.has = function (name) {
+          if (String(name || '').toLowerCase() === 'set-cookie') {
+            return true;
+          }
+          return baseHeaders.has(name);
+        };
+        wrappedHeaders.getSetCookie = function () {
+          return setCookieValues.slice();
+        };
+        wrappedHeaders.forEach = function (cb, thisArg) {
+          baseHeaders.forEach(cb, thisArg);
+          for (var s = 0; s < setCookieValues.length; s++) {
+            cb.call(thisArg, setCookieValues[s], 'set-cookie', wrappedHeaders);
+          }
+        };
+        wrappedHeaders.entries = function () {
+          var list = [];
+          baseHeaders.forEach(function (v, k) {
+            list.push([k, v]);
+          });
+          for (var s = 0; s < setCookieValues.length; s++) {
+            list.push(['set-cookie', setCookieValues[s]]);
+          }
+          return list[Symbol.iterator]();
+        };
+        wrappedHeaders.keys = function () {
+          var list = [];
+          baseHeaders.forEach(function (_, k) {
+            list.push(k);
+          });
+          for (var s = 0; s < setCookieValues.length; s++) {
+            list.push('set-cookie');
+          }
+          return list[Symbol.iterator]();
+        };
+        wrappedHeaders.values = function () {
+          var list = [];
+          baseHeaders.forEach(function (v) {
+            list.push(v);
+          });
+          for (var s = 0; s < setCookieValues.length; s++) {
+            list.push(setCookieValues[s]);
+          }
+          return list[Symbol.iterator]();
+        };
+        if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+          wrappedHeaders[Symbol.iterator] = wrappedHeaders.entries;
+        }
+        try {
+          Object.defineProperty(response, 'headers', {
+            value: wrappedHeaders,
+            configurable: true,
+          });
+        } catch (_) {
+          // Ignore if runtime forbids redefining headers
+        }
+      }
 
       var finalUrl = proxyRes.url || fallbackUrl || '';
       try {
