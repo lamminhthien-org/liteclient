@@ -18,7 +18,7 @@ Initial release of **Postman Lightweight** — a fast, native desktop API client
   - Displays status badges, timing, size, pretty-printed JSON bodies, and response headers.
   - Dedicated **Cookies** tab that parses `Set-Cookie` headers into a structured table (Name, Value, Domain, Path, Expires, HttpOnly, Secure) with a live count badge.
 - **Scripting Support**: Built-in pre-request and post-response script execution (`pm` API) for environment variables, dynamic payloads, and response tests.
-- **Cross-Platform Builds**: Automated CI/CD builds for macOS, Windows, and Linux on both `arm64` and `amd64`.
+- **Cross-Platform Builds & App Icons**: Automated CI/CD builds for macOS, Windows, and Linux on both `arm64` and `amd64`, bundled with platform-native icons (`.icns`, `.ico`, and multi-resolution PNGs).
 
 ## Supported Platforms & Downloads
 
