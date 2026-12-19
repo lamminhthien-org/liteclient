@@ -2146,7 +2146,10 @@
     setGuideStatus(els.logoutCliStatus, "Signing out of Postman account…");
 
     try {
-      await invoke("logout_postman_cli");
+      const res = await invoke("logout_postman_cli");
+      if (res?.status?.loggedIn) {
+        throw new Error("Session is still active. Please run `postman logout` in Terminal.");
+      }
       clearCloudAccountState();
       state.isLoggedIn = false;
       updateAuthActionButtons();

@@ -942,14 +942,77 @@ pub async fn login_postman_cli() -> Result<CliActionResult, CliError> {
     })
 }
 
-/// Logs out of the current Postman CLI session by deleting the stored API key
-/// so the user can sign in with a different Postman account.
+/// Resolves the path to Postman CLI's `postmanrc` config file (`~/.postman/postmanrc`).
+pub fn postmanrc_path() -> Option<PathBuf> {
+    let home = if cfg!(target_os = "windows") {
+        std::env::var("USERPROFILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| std::env::var("HOME").ok().filter(|s| !s.trim().is_empty()))
+    } else {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                std::env::var("USERPROFILE")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            })
+    }?;
+    Some(PathBuf::from(home).join(".postman").join("postmanrc"))
+}
+
+/// Removes the `"login"` section from a Postman CLI `postmanrc` JSON file while preserving
+/// other CLI settings (`analytics`, `updates`, etc.). Returns `Ok(true)` if a login entry was removed.
+pub fn clear_postmanrc_login_at(path: &Path) -> Result<bool, CliError> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let raw = fs::read_to_string(path)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to read {}: {e}", path.display())))?;
+    let mut json: Value = serde_json::from_str(&raw)
+        .map_err(|e| CliError::ParseFailed(format!("Invalid postmanrc JSON: {e}")))?;
+
+    let removed = match json.as_object_mut() {
+        Some(obj) => obj.remove("login").is_some(),
+        None => false,
+    };
+
+    if removed {
+        let updated = serde_json::to_string_pretty(&json)
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to serialize postmanrc: {e}")))?;
+        fs::write(path, updated).map_err(|e| {
+            CliError::SpawnFailed(format!("Failed to write {}: {e}", path.display()))
+        })?;
+    }
+
+    Ok(removed)
+}
+
+/// Logs out of the current Postman CLI session by clearing stored credentials from
+/// `~/.postman/postmanrc` (since `postman logout` uses an interactive TTY confirmation prompt
+/// that defaults to "No" when stdin is non-interactive), then verifies logout via `whoami`.
 pub async fn logout_postman_cli() -> Result<CliActionResult, CliError> {
-    let stdout = run_postman(&["logout"]).await?;
+    let mut cleared = false;
+    if let Some(rc_path) = postmanrc_path() {
+        cleared = clear_postmanrc_login_at(&rc_path)?;
+    }
+
     let status = get_cli_status().await;
+    if status.logged_in {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "Could not clear Postman CLI session. Run `postman logout` in Terminal or unset POSTMAN_API_KEY.".to_string(),
+        });
+    }
+
     Ok(CliActionResult {
         status,
-        output: if stdout.is_empty() { None } else { Some(stdout) },
+        output: Some(if cleared {
+            "Signed out of Postman CLI.".to_string()
+        } else {
+            "Already signed out.".to_string()
+        }),
     })
 }
 
@@ -983,6 +1046,33 @@ mod tests {
         let p = enriched_path();
         assert!(p.split(':').any(|e| e == "/usr/bin"));
         assert!(p.split(':').any(|e| e == "/usr/local/bin"));
+    }
+
+    #[test]
+    fn clears_login_section_from_postmanrc_and_preserves_other_keys() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("postmanrc-test-{nonce}.json"));
+        fs::write(
+            &path,
+            r#"{"analytics":{"enabled":true},"updates":{"checked":1},"login":{"_profiles":{"default":{"apiKey":"secret"}}}}"#,
+        )
+        .unwrap();
+
+        let removed = clear_postmanrc_login_at(&path).expect("clear login");
+        assert!(removed);
+
+        let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(after.get("login").is_none());
+        assert_eq!(after["analytics"]["enabled"], true);
+        assert_eq!(after["updates"]["checked"], 1);
+
+        // Second call is idempotent
+        assert!(!clear_postmanrc_login_at(&path).expect("idempotent clear"));
+
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
