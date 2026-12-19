@@ -50,8 +50,43 @@ A fast, native desktop API client built with **Tauri v2 + Rust**, powered direct
 # Run in development mode
 npm run dev
 
-# Build optimized release binary (src-tauri/target/release/postman-lightweight)
+# Build installer/bundle for current platform
+npm run build
+
+# Build optimized release binary only (src-tauri/target/release/postman-lightweight)
 npm run build:rust
+```
+
+## Platform Build Commands
+
+```bash
+# macOS
+npm run build:macos:arm64      # Apple Silicon (aarch64-apple-darwin)
+npm run build:macos:amd64      # Intel (x86_64-apple-darwin)
+npm run build:macos:universal  # Universal binary
+
+# Windows
+npm run build:windows:amd64    # x64 (x86_64-pc-windows-msvc)
+npm run build:windows:arm64    # ARM64 (aarch64-pc-windows-msvc)
+
+# Linux
+npm run build:linux:amd64      # x86_64 (x86_64-unknown-linux-gnu)
+npm run build:linux:arm64      # ARM64 (aarch64-unknown-linux-gnu)
+```
+
+## Releases (GitHub Actions & GitHub CLI)
+
+Push a version tag to build all 6 platform/architecture targets (`macos`, `windows`, `linux` × `arm64`, `amd64`) and publish a GitHub Release using `RELEASE_NOTES.md`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Or trigger the workflow manually via GitHub CLI (`gh`):
+
+```bash
+gh workflow run release.yml -f tag=v0.1.0 -f draft=true
 ```
 
 ## Testing
