@@ -1,0 +1,99 @@
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
+
+pub struct AppState {
+    pub engine: ProxyEngine,
+}
+
+impl AppState {
+    pub fn new(config: ProxyConfig) -> Self {
+        Self {
+            engine: ProxyEngine::new(config),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthCheckResponse {
+    pub ok: bool,
+    pub version: String,
+    pub mode: crate::proxy::ProxyMode,
+}
+
+#[tauri::command]
+pub async fn proxy_request(
+    state: State<'_, AppState>,
+    request: ProxyRequest,
+) -> Result<ProxyResponse, String> {
+    tracing::debug!(method = %request.method, url = %request.url, "IPC proxy_request");
+    state
+        .engine
+        .execute(request)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn get_proxy_config(state: State<'_, AppState>) -> Result<ProxyConfig, String> {
+    Ok(state.engine.get_config().await)
+}
+
+#[tauri::command]
+pub async fn update_proxy_config(
+    state: State<'_, AppState>,
+    config: ProxyConfig,
+) -> Result<ProxyConfig, String> {
+    tracing::info!(mode = ?config.mode, "Updating proxy config");
+    Ok(state.engine.update_config(config).await)
+}
+
+#[tauri::command]
+pub async fn get_proxy_stats(state: State<'_, AppState>) -> Result<ProxyStats, String> {
+    Ok(state.engine.get_stats().await)
+}
+
+#[tauri::command]
+pub async fn health_check(state: State<'_, AppState>) -> Result<HealthCheckResponse, String> {
+    let config = state.engine.get_config().await;
+    Ok(HealthCheckResponse {
+        ok: true,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        mode: config.mode,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proxy::ProxyMode;
+
+    #[test]
+    fn health_check_response_serializes_camel_case() {
+        let resp = HealthCheckResponse {
+            ok: true,
+            version: "0.1.0".to_string(),
+            mode: ProxyMode::Localhost,
+        };
+        let json = serde_json::to_value(&resp).expect("serialize health check");
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["version"], "0.1.0");
+        assert_eq!(json["mode"], "localhost");
+    }
+
+    #[tokio::test]
+    async fn app_state_tracks_config_updates() {
+        let state = AppState::new(ProxyConfig::default());
+        assert_eq!(state.engine.get_config().await.mode, ProxyMode::Localhost);
+
+        let updated = ProxyConfig {
+            mode: ProxyMode::All,
+            ..ProxyConfig::default()
+        };
+        let result = state.engine.update_config(updated).await;
+        assert_eq!(result.mode, ProxyMode::All);
+        assert_eq!(state.engine.get_config().await.mode, ProxyMode::All);
+    }
+}
