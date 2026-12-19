@@ -468,15 +468,8 @@ function JourneyStudioInner({ engine, host }) {
     return engine.generateStepPostResponseScript(selectedNode, nextNode);
   }, [selectedNode, activeJourney, engine]);
 
-  // Run the entire journey live
-  const handleRunJourney = useCallback(async () => {
-    if (isRunning) return;
-    setIsRunning(true);
-    setRunStates({});
-    setRunSummary(null);
-    setLiveVars({ ...(activeJourney.variables || {}) });
-
-    const sendRequest = async ({ method, url, headers, body }) => {
+  const sendSingleRequest = useCallback(
+    async ({ method, url, headers, body }) => {
       if (host?.sendRequest) {
         return host.sendRequest({ method, url, headers, body });
       }
@@ -498,7 +491,17 @@ function JourneyStudioInner({ engine, host }) {
         bodyText,
         durationMs: Math.round(performance.now() - start),
       };
-    };
+    },
+    [host]
+  );
+
+  // Run the entire journey live
+  const handleRunJourney = useCallback(async () => {
+    if (isRunning) return;
+    setIsRunning(true);
+    setRunStates({});
+    setRunSummary(null);
+    setLiveVars({ ...(activeJourney.variables || {}) });
 
     try {
       const envVars = host?.getActiveEnvVars ? host.getActiveEnvVars() : {};
@@ -507,12 +510,12 @@ function JourneyStudioInner({ engine, host }) {
         journey: activeJourney,
         initialVars: { ...envVars, ...(activeJourney.variables || {}) },
         stepDelayMs: Math.round(stepDelaySec * 1000),
-        sendRequest,
+        sendRequest: sendSingleRequest,
         onEvent: (evt) => {
           if (evt.type === "step-start") {
             setRunStates((prev) => ({
               ...prev,
-              [evt.nodeId]: { status: "running" },
+              [evt.nodeId]: { status: "running", method: evt.method, resolvedUrl: evt.url },
             }));
           } else if (evt.type === "step-complete" || evt.type === "step-error") {
             const extractedMap = {};
@@ -531,6 +534,8 @@ function JourneyStudioInner({ engine, host }) {
               ...prev,
               [evt.nodeId]: {
                 status: evt.result.passed ? "passed" : "failed",
+                method: evt.result.method,
+                resolvedUrl: evt.result.url,
                 httpStatus: evt.result.response?.status,
                 durationMs: evt.result.durationMs,
                 error: failReason,
@@ -551,7 +556,68 @@ function JourneyStudioInner({ engine, host }) {
     } finally {
       setIsRunning(false);
     }
-  }, [isRunning, activeJourney, engine, host]);
+  }, [isRunning, activeJourney, engine, host, sendSingleRequest]);
+
+  // Run just the currently selected step using current live/journey variables
+  const handleRunSingleStep = useCallback(async () => {
+    if (!selectedNode || isRunning) return;
+    setIsRunning(true);
+    try {
+      const envVars = host?.getActiveEnvVars ? host.getActiveEnvVars() : {};
+      const singleJourney = {
+        ...activeJourney,
+        nodes: [selectedNode],
+        edges: [],
+      };
+      await engine.runJourney({
+        journey: singleJourney,
+        initialVars: { ...envVars, ...(activeJourney.variables || {}), ...liveVars },
+        sendRequest: sendSingleRequest,
+        onEvent: (evt) => {
+          if (evt.type === "step-start") {
+            setRunStates((prev) => ({
+              ...prev,
+              [evt.nodeId]: { status: "running", method: evt.method, resolvedUrl: evt.url },
+            }));
+          } else if (evt.type === "step-complete" || evt.type === "step-error") {
+            const extractedMap = {};
+            for (const ext of evt.result.extractions || []) {
+              if (ext.ok && ext.rule?.variableName) {
+                extractedMap[ext.rule.variableName] = ext.value;
+              }
+            }
+            const failReason =
+              evt.result.error ||
+              evt.result.assertions?.find((a) => !a.passed)?.error ||
+              evt.result.extractions?.find((e) => !e.ok)?.error ||
+              null;
+
+            setRunStates((prev) => ({
+              ...prev,
+              [evt.nodeId]: {
+                status: evt.result.passed ? "passed" : "failed",
+                method: evt.result.method,
+                resolvedUrl: evt.result.url,
+                httpStatus: evt.result.response?.status,
+                durationMs: evt.result.durationMs,
+                error: failReason,
+                extracted: extractedMap,
+                response: evt.result.response,
+                assertions: evt.result.assertions,
+                extractions: evt.result.extractions,
+              },
+            }));
+            if (evt.varsSnapshot) {
+              setLiveVars((prev) => ({ ...prev, ...evt.varsSnapshot }));
+            }
+          }
+        },
+      });
+      setInspectorTab("response");
+    } finally {
+      setIsRunning(false);
+    }
+  }, [selectedNode, isRunning, activeJourney, engine, host, liveVars, sendSingleRequest]);
 
   const handleLoadSocialDemo = useCallback(() => {
     const demo = engine.createSocialDemoJourney("http://127.0.0.1:4010");
@@ -972,7 +1038,12 @@ function JourneyStudioInner({ engine, host }) {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onNodeClick={(_, node) => {
+              setSelectedNodeId(node.id);
+              if (runStates[node.id]?.response || runStates[node.id]?.error) {
+                setInspectorTab("response");
+              }
+            }}
             onPaneClick={() => setSelectedNodeId(null)}
             fitView
             fitViewOptions={{ padding: 0.18 }}
@@ -1002,6 +1073,15 @@ function JourneyStudioInner({ engine, host }) {
               <div className="js-inspector-head-actions">
                 <button
                   type="button"
+                  className="js-btn js-btn-run js-btn-xs"
+                  onClick={handleRunSingleStep}
+                  disabled={isRunning}
+                  title="Run just this API step with current variables"
+                >
+                  ▶ Run Step
+                </button>
+                <button
+                  type="button"
                   className="js-btn js-btn-danger js-btn-xs"
                   onClick={deleteSelectedNode}
                   title="Delete step"
@@ -1022,7 +1102,14 @@ function JourneyStudioInner({ engine, host }) {
               {[
                 { id: "request", label: "Request" },
                 { id: "extract", label: `Extract (${(selectedNode.data?.extractions || []).length})` },
-                { id: "response", label: "Response" },
+                {
+                  id: "response",
+                  label: selectedRunState?.httpStatus
+                    ? `Response · ${selectedRunState.httpStatus}`
+                    : selectedRunState?.status === "failed"
+                    ? "Response · ERR"
+                    : "Response",
+                },
                 { id: "script", label: "Script" },
               ].map((t) => (
                 <button
@@ -1263,18 +1350,58 @@ function JourneyStudioInner({ engine, host }) {
 
               {inspectorTab === "response" && (
                 <div className="js-form">
-                  {!selectedRunState?.response ? (
+                  {!selectedRunState?.response && !selectedRunState?.error ? (
                     <div className="js-help">
-                      Click <strong>▶ Run Journey</strong> to capture a live response here and interactively pick output
-                      properties or random array IDs.
+                      This step hasn&apos;t run yet. Click <strong>▶ Run Step</strong> above or{" "}
+                      <strong>▶ Run Journey</strong> to capture its live HTTP status, assertions, and JSON response.
                     </div>
                   ) : (
                     <>
                       <div className="js-resp-meta">
                         <span className={`js-status-pill ${selectedRunState.status}`}>
-                          HTTP {selectedRunState.httpStatus} · {selectedRunState.durationMs}ms
+                          {selectedRunState.httpStatus
+                            ? `HTTP ${selectedRunState.httpStatus} · ${selectedRunState.durationMs}ms`
+                            : `Error · ${selectedRunState.durationMs ?? 0}ms`}
                         </span>
                       </div>
+
+                      {selectedRunState.resolvedUrl && (
+                        <div className="js-resolved-url" title={selectedRunState.resolvedUrl}>
+                          <span className="js-method-mini">{selectedRunState.method || selectedNode.data?.method}</span>
+                          <code>{selectedRunState.resolvedUrl}</code>
+                        </div>
+                      )}
+
+                      {selectedRunState.error && (
+                        <div className="js-demo-note-err">{selectedRunState.error}</div>
+                      )}
+
+                      {Array.isArray(selectedRunState.assertions) && selectedRunState.assertions.length > 0 && (
+                        <div className="js-picker-section">
+                          <div className="js-label">Assertions</div>
+                          {selectedRunState.assertions.map((a, idx) => (
+                            <div key={idx} className={`js-assert-row ${a.passed ? "passed" : "failed"}`}>
+                              <span>{a.passed ? "✓" : "✕"}</span>
+                              <span>{a.label}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {Array.isArray(selectedRunState.extractions) && selectedRunState.extractions.length > 0 && (
+                        <div className="js-picker-section">
+                          <div className="js-label">Extracted Variables</div>
+                          {selectedRunState.extractions.map((ext, idx) => (
+                            <div key={idx} className={`js-assert-row ${ext.ok ? "passed" : "failed"}`}>
+                              <span>{ext.ok ? "✓" : "✕"}</span>
+                              <code>{`{{${ext.rule?.variableName}}}`}</code>
+                              <span className="js-muted">
+                                {ext.ok ? `= ${String(ext.value).slice(0, 32)}` : ext.error}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {discoveredPaths.arrayItems.length > 0 && (
                         <div className="js-picker-section">
