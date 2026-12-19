@@ -10,6 +10,11 @@ Release **v1.0.5** of **Postman Lightweight** — a fast, native desktop API cli
 - **API Documentation Tab (Markdown Viewer & Editor)**:
   - Added a **Docs** tab for both requests and collections with **Preview**, **Edit**, and **Split** modes plus one-click **Copy Markdown**.
   - Parses Postman V2.1/V3 descriptions and renders Markdown safely with headings, code blocks, tables, lists, links, and inline formatting.
+- **Inline `{{variable}}` Highlighting & Hover Inspect Popover (Body, Params & URL)**:
+  - Extended resolved/unresolved `{{variable}}` highlighting to raw request bodies (JSON, Text, JavaScript, HTML, XML), GraphQL variables, `form-data`, `x-www-form-urlencoded`, and Query Params.
+  - Hovering or clicking any `{{variable}}` token in the URL bar, Body, or Params now opens an anchored popover to inspect or edit its value in place with live highlight updates.
+- **Editable Query Params with Two-Way URL Sync**:
+  - Upgraded the **Params** tab with enable/disable checkboxes, **+ Add param** and remove (`×`) buttons, and live two-way synchronization with the request URL while preserving `{{variable}}` placeholders and disabled parameters.
 - **Reliable Sign Out Without Interactive CLI Prompt**:
   - Fixed sign out to clear `~/.postman/postmanrc` login credentials directly instead of hanging on an interactive `postman logout` CLI prompt.
 

@@ -269,16 +269,6 @@
                   spellcheck="false"
                   placeholder="Enter URL or paste text (e.g. {{HOST}}/api/v1/users)"
                 />
-                <!-- Postman-style Variable Inspect Popover -->
-                <div id="var-inspect-popover" class="var-inspect-popover hidden">
-                  <div class="var-inspect-value-row">
-                    <input id="var-inspect-input" type="text" class="var-inspect-input" placeholder="Unresolved variable" />
-                  </div>
-                  <div class="var-inspect-footer">
-                    <span id="var-inspect-scope" class="var-inspect-scope"></span>
-                    <button id="var-inspect-open-btn" type="button" class="var-inspect-link">Variables in request →</button>
-                  </div>
-                </div>
                 <!-- Variable Autocomplete Dropdown -->
                 <div id="var-autocomplete" class="var-autocomplete hidden" role="listbox"></div>
               </div>
@@ -325,7 +315,10 @@
                   </div>
                 </div>
                 <div class="tab-panel active" id="tab-req-params">
-                  <div id="params-table" class="kv-list"></div>
+                  <div id="params-table" class="body-kv-table"></div>
+                  <div class="body-kv-actions">
+                    <button id="params-add-btn" class="btn btn-ghost btn-xs" type="button">+ Add param</button>
+                  </div>
                 </div>
                 <div class="tab-panel" id="tab-req-auth">
                   <div class="auth-layout">
@@ -671,6 +664,17 @@
           <button id="sync-cancel-btn" class="btn btn-ghost">Cancel</button>
           <button id="sync-confirm-btn" class="btn btn-primary">Create Workspace &amp; Sync</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Global Postman-style Variable Inspect Popover -->
+    <div id="var-inspect-popover" class="var-inspect-popover hidden">
+      <div class="var-inspect-value-row">
+        <input id="var-inspect-input" type="text" class="var-inspect-input" placeholder="Unresolved variable" />
+      </div>
+      <div class="var-inspect-footer">
+        <span id="var-inspect-scope" class="var-inspect-scope"></span>
+        <button id="var-inspect-open-btn" type="button" class="var-inspect-link">Variables in request →</button>
       </div>
     </div>
 

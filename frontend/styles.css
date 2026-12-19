@@ -1432,17 +1432,86 @@ html, body {
   outline: none;
 }
 
-.code-highlight-wrap.is-json .code-highlight-input {
+.code-highlight-wrap.is-json .code-highlight-input,
+.code-highlight-wrap.has-highlight .code-highlight-input {
   color: transparent;
   caret-color: var(--text);
 }
 
-.code-highlight-wrap.is-json .code-highlight-input::placeholder {
+.code-highlight-wrap.is-json .code-highlight-input::placeholder,
+.code-highlight-wrap.has-highlight .code-highlight-input::placeholder {
   color: var(--text-muted);
 }
 
-.code-highlight-wrap:not(.is-json) .code-highlight-backdrop {
+.code-highlight-wrap:not(.is-json):not(.has-highlight) .code-highlight-backdrop {
   display: none;
+}
+
+/* Inline {{variable}} Highlight Wrapper for KV Inputs (Params, Form-Data, URL-Encoded) */
+.var-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.var-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.var-input-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--text);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+}
+
+.var-input-content {
+  display: inline-block;
+  white-space: pre;
+  will-change: transform;
+}
+
+.var-input-wrap .var-input-field {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.var-input-wrap .var-input-field.has-var-highlight {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.var-input-wrap .var-input-field.has-var-highlight::selection {
+  background: rgba(96, 165, 250, 0.28);
+  color: transparent;
+}
+
+.var-input-wrap .var-input-field::placeholder {
+  color: var(--text-muted);
 }
 
 /* JSON Syntax Colors */
@@ -1758,9 +1827,9 @@ html, body {
 
 /* Postman-style Variable Inspect Popover */
 .var-inspect-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 8px;
+  position: fixed;
+  top: 0;
+  left: 0;
   min-width: 300px;
   max-width: 440px;
   background: #1f1f23;
@@ -1768,7 +1837,7 @@ html, body {
   border-radius: 8px;
   padding: 10px 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  z-index: 60;
+  z-index: 200;
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -4,7 +4,10 @@ import bodyEngine from "./body-engine.js";
 
 const {
   createEmptyBodyState,
+  highlightVarsInText,
   highlightJsonHtml,
+  parseQueryParamsFromUrl,
+  buildUrlWithQueryParams,
   parsePostmanBody,
   buildRequestBodyPayload,
 } = bodyEngine;
@@ -165,4 +168,57 @@ test("buildRequestBodyPayload encodes none, raw, urlencoded, form-data, binary, 
     query: "query { user(id: $id) { name } }",
     variables: { id: 42 },
   });
+});
+
+test("highlightVarsInText highlights resolved and unresolved {{variables}} safely", () => {
+  const html = highlightVarsInText("<tag>{{HOST}}/items/{{MISSING}}</tag>", {
+    HOST: { value: "https://api.example.com", scope: "environment" },
+  });
+
+  assert.match(html, /&lt;tag&gt;/);
+  assert.match(
+    html,
+    /<span class="url-var-token resolved" data-var="HOST">\{\{HOST\}\}<\/span>/
+  );
+  assert.match(
+    html,
+    /<span class="url-var-token unresolved" data-var="MISSING">\{\{MISSING\}\}<\/span>/
+  );
+});
+
+test("highlightJsonHtml highlights {{variables}} inside JSON strings and unquoted values", () => {
+  const input = '{"filters": {"correlationId": "{{CORRELATION_ID}}", "limit": {{LIMIT}}}}';
+  const html = highlightJsonHtml(input, {
+    LIMIT: { value: "50", scope: "collection" },
+  });
+
+  assert.match(
+    html,
+    /<span class="url-var-token unresolved" data-var="CORRELATION_ID">\{\{CORRELATION_ID\}\}<\/span>/
+  );
+  assert.match(
+    html,
+    /<span class="url-var-token resolved" data-var="LIMIT">\{\{LIMIT\}\}<\/span>/
+  );
+});
+
+test("parseQueryParamsFromUrl and buildUrlWithQueryParams preserve {{variables}}, disabled rows, and hash", () => {
+  const url = "{{HOST}}/api/v1/items?correlationId={{CORRELATION_ID}}&page=2#top";
+  const parsed = parseQueryParamsFromUrl(url);
+  assert.deepEqual(parsed, [
+    { enabled: true, key: "correlationId", value: "{{CORRELATION_ID}}" },
+    { enabled: true, key: "page", value: "2" },
+  ]);
+
+  const rebuilt = buildUrlWithQueryParams(url, [
+    { enabled: true, key: "correlationId", value: "{{CORRELATION_ID}}" },
+    { enabled: false, key: "page", value: "2" },
+    { enabled: true, key: "active", value: "true" },
+  ]);
+  assert.equal(rebuilt, "{{HOST}}/api/v1/items?correlationId={{CORRELATION_ID}}&active=true#top");
+
+  const cleared = buildUrlWithQueryParams(url, [
+    { enabled: false, key: "page", value: "2" },
+  ]);
+  assert.equal(cleared, "{{HOST}}/api/v1/items#top");
 });

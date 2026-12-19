@@ -187,6 +187,7 @@
     paramsCount: document.getElementById("params-count"),
     headersCount: document.getElementById("headers-count"),
     paramsTable: document.getElementById("params-table"),
+    paramsAddBtn: document.getElementById("params-add-btn"),
     headersTable: document.getElementById("headers-table"),
     reqBody: document.getElementById("req-body"),
     reqBodyWrap: document.getElementById("req-body-wrap"),
@@ -314,11 +315,21 @@
   function updateRawHighlight() {
     const tab = getActiveTab();
     const body = ensureTabBody(tab);
+    const text = els.reqBody.value || "";
     const isJson = body.mode === "raw" && body.rawFormat === "json";
+    const hasVar = /\{\{\s*[^{}\s]+\s*\}\}/.test(text);
     els.reqBodyWrap.classList.toggle("is-json", isJson);
+    els.reqBodyWrap.classList.toggle("has-highlight", isJson || hasVar);
     els.bodyBeautifyBtn.classList.toggle("hidden", !isJson);
+    const { details } = getEffectiveVariables();
     if (isJson) {
-      els.reqBodyHighlight.innerHTML = bodyEngine.highlightJsonHtml(els.reqBody.value);
+      els.reqBodyHighlight.innerHTML = bodyEngine.highlightJsonHtml(text, details);
+      els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
+      els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
+    } else if (hasVar) {
+      let html = bodyEngine.highlightVarsInText(text, details);
+      if (text.endsWith("\n")) html += " ";
+      els.reqBodyHighlight.innerHTML = html;
       els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
       els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
     } else {
@@ -327,9 +338,181 @@
   }
 
   function updateGqlVarsHighlight() {
-    els.bodyGqlVarsHighlight.innerHTML = bodyEngine.highlightJsonHtml(els.bodyGqlVars.value);
+    const { details } = getEffectiveVariables();
+    els.bodyGqlVarsHighlight.innerHTML = bodyEngine.highlightJsonHtml(els.bodyGqlVars.value, details);
     els.bodyGqlVarsBackdrop.scrollTop = els.bodyGqlVars.scrollTop;
     els.bodyGqlVarsBackdrop.scrollLeft = els.bodyGqlVars.scrollLeft;
+  }
+
+  function updateVarInputHighlight(inputEl, contentEl) {
+    if (!inputEl || !contentEl) return;
+    const text = inputEl.value || "";
+    const hasVar = /\{\{\s*[^{}\s]+\s*\}\}/.test(text);
+    inputEl.classList.toggle("has-var-highlight", hasVar);
+    if (!hasVar) {
+      contentEl.innerHTML = "";
+      return;
+    }
+    const { details } = getEffectiveVariables();
+    contentEl.innerHTML = bodyEngine.highlightVarsInText(text, details);
+    contentEl.style.transform = `translateX(${-inputEl.scrollLeft}px)`;
+  }
+
+  function createVarHighlightInput({ placeholder = "", value = "", onInput }) {
+    const wrap = document.createElement("div");
+    wrap.className = "var-input-wrap";
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "var-input-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+
+    const content = document.createElement("span");
+    content.className = "var-input-content";
+    backdrop.appendChild(content);
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "var-input-field";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.placeholder = placeholder;
+    input.value = value || "";
+
+    const refresh = () => updateVarInputHighlight(input, content);
+    input._refreshVarHighlight = refresh;
+
+    input.addEventListener("input", () => {
+      refresh();
+      if (onInput) onInput(input.value);
+    });
+    input.addEventListener("scroll", () => {
+      content.style.transform = `translateX(${-input.scrollLeft}px)`;
+    });
+
+    attachVarTokenHoverAndClick(input, backdrop);
+
+    wrap.appendChild(backdrop);
+    wrap.appendChild(input);
+    refresh();
+    return { wrap, input, backdrop, content, refresh };
+  }
+
+  function ensureTabParams(tab) {
+    if (!tab) return [];
+    if (!Array.isArray(tab.params)) {
+      const fromItem = normalizeKeyValueList(tab.item?.queryParams);
+      if (fromItem.length) {
+        tab.params = fromItem.map((r) => ({
+          enabled: r.disabled ? false : r.enabled !== false,
+          key: String(r.key ?? ""),
+          value: String(r.value ?? ""),
+        }));
+      } else {
+        tab.params = bodyEngine.parseQueryParamsFromUrl(tab.url || "");
+      }
+    }
+    return tab.params;
+  }
+
+  function updateParamsCount(tab) {
+    if (!els.paramsCount) return;
+    const params = ensureTabParams(tab);
+    const activeCount = params.filter(
+      (p) => p.enabled !== false && (String(p.key || "").trim() || String(p.value || "").trim())
+    ).length;
+    els.paramsCount.textContent = activeCount ? `(${activeCount})` : "";
+  }
+
+  let isSyncingParams = false;
+
+  function syncUrlFromParams(tab) {
+    if (!tab || isSyncingParams) return;
+    isSyncingParams = true;
+    try {
+      const params = ensureTabParams(tab);
+      const nextUrl = bodyEngine.buildUrlWithQueryParams(els.reqUrl.value || tab.url || "", params);
+      els.reqUrl.value = nextUrl;
+      tab.url = nextUrl;
+      updateUrlHighlight();
+      updateParamsCount(tab);
+    } finally {
+      isSyncingParams = false;
+    }
+  }
+
+  function syncParamsFromUrl(tab) {
+    if (!tab || isSyncingParams) return;
+    isSyncingParams = true;
+    try {
+      const parsed = bodyEngine.parseQueryParamsFromUrl(els.reqUrl.value || "");
+      const existing = ensureTabParams(tab);
+      const disabledRows = existing.filter((p) => p.enabled === false);
+      const emptyRows = existing.filter(
+        (p) => p.enabled !== false && !String(p.key || "").length && !String(p.value || "").length
+      );
+      tab.params = [...parsed, ...disabledRows, ...(parsed.length || disabledRows.length ? [] : emptyRows)];
+      renderParamsRows(tab);
+    } finally {
+      isSyncingParams = false;
+    }
+  }
+
+  function renderParamsRows(tab) {
+    if (!els.paramsTable) return;
+    const params = ensureTabParams(tab);
+    els.paramsTable.innerHTML = "";
+    if (!params.length) {
+      params.push({ enabled: true, key: "", value: "" });
+    }
+    params.forEach((row, idx) => {
+      const el = document.createElement("div");
+      el.className = "body-kv-row";
+
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "body-kv-check";
+      check.checked = row.enabled !== false;
+      check.addEventListener("change", () => {
+        row.enabled = check.checked;
+        syncUrlFromParams(tab);
+      });
+
+      const keyField = createVarHighlightInput({
+        placeholder: "Key",
+        value: row.key || "",
+        onInput: (val) => {
+          row.key = val;
+          syncUrlFromParams(tab);
+        },
+      });
+
+      const valField = createVarHighlightInput({
+        placeholder: "Value",
+        value: row.value || "",
+        onInput: (val) => {
+          row.value = val;
+          syncUrlFromParams(tab);
+        },
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.title = "Remove param";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", () => {
+        params.splice(idx, 1);
+        renderParamsRows(tab);
+        syncUrlFromParams(tab);
+      });
+
+      el.appendChild(check);
+      el.appendChild(keyField.wrap);
+      el.appendChild(valField.wrap);
+      el.appendChild(delBtn);
+      els.paramsTable.appendChild(el);
+    });
+    updateParamsCount(tab);
   }
 
   function formatBytes(n) {
@@ -354,13 +537,12 @@
         row.enabled = check.checked;
       });
 
-      const keyInput = document.createElement("input");
-      keyInput.type = "text";
-      keyInput.className = "text-input body-kv-input";
-      keyInput.placeholder = "Key";
-      keyInput.value = row.key || "";
-      keyInput.addEventListener("input", () => {
-        row.key = keyInput.value;
+      const keyField = createVarHighlightInput({
+        placeholder: "Key",
+        value: row.key || "",
+        onInput: (val) => {
+          row.key = val;
+        },
       });
 
       const typeSelect = document.createElement("select");
@@ -373,7 +555,7 @@
       });
 
       el.appendChild(check);
-      el.appendChild(keyInput);
+      el.appendChild(keyField.wrap);
       el.appendChild(typeSelect);
 
       if (row.type === "file") {
@@ -414,15 +596,14 @@
         fileWrap.appendChild(fileLabel);
         el.appendChild(fileWrap);
       } else {
-        const valInput = document.createElement("input");
-        valInput.type = "text";
-        valInput.className = "text-input body-kv-input";
-        valInput.placeholder = "Value";
-        valInput.value = row.value || "";
-        valInput.addEventListener("input", () => {
-          row.value = valInput.value;
+        const valField = createVarHighlightInput({
+          placeholder: "Value",
+          value: row.value || "",
+          onInput: (val) => {
+            row.value = val;
+          },
         });
-        el.appendChild(valInput);
+        el.appendChild(valField.wrap);
       }
 
       const delBtn = document.createElement("button");
@@ -457,22 +638,20 @@
         row.enabled = check.checked;
       });
 
-      const keyInput = document.createElement("input");
-      keyInput.type = "text";
-      keyInput.className = "text-input body-kv-input";
-      keyInput.placeholder = "Key";
-      keyInput.value = row.key || "";
-      keyInput.addEventListener("input", () => {
-        row.key = keyInput.value;
+      const keyField = createVarHighlightInput({
+        placeholder: "Key",
+        value: row.key || "",
+        onInput: (val) => {
+          row.key = val;
+        },
       });
 
-      const valInput = document.createElement("input");
-      valInput.type = "text";
-      valInput.className = "text-input body-kv-input";
-      valInput.placeholder = "Value";
-      valInput.value = row.value || "";
-      valInput.addEventListener("input", () => {
-        row.value = valInput.value;
+      const valField = createVarHighlightInput({
+        placeholder: "Value",
+        value: row.value || "",
+        onInput: (val) => {
+          row.value = val;
+        },
       });
 
       const delBtn = document.createElement("button");
@@ -486,8 +665,8 @@
       });
 
       el.appendChild(check);
-      el.appendChild(keyInput);
-      el.appendChild(valInput);
+      el.appendChild(keyField.wrap);
+      el.appendChild(valField.wrap);
       el.appendChild(delBtn);
       els.bodyUrlencodedRows.appendChild(el);
     });
@@ -1048,7 +1227,7 @@
       }
       state.revalidatingIds.delete(collectionId);
       renderTree();
-      updateUrlHighlight();
+      refreshAllVarHighlights();
       const activeTab = getActiveTab();
       if (activeTab && activeTab.kind === "collection" && activeTab.collectionId === collectionId) {
         renderCollectionConfigView(collectionId);
@@ -1442,11 +1621,9 @@
       }
     }
 
-    const params = normalizeKeyValueList(tab.item?.queryParams);
     const headers = normalizeKeyValueList(tab.item?.headers);
-    els.paramsCount.textContent = params.length ? `(${params.length})` : "";
     els.headersCount.textContent = headers.length ? `(${headers.length})` : "";
-    renderKeyValueTable(els.paramsTable, params, "No query parameters.");
+    renderParamsRows(tab);
     renderKeyValueTable(els.headersTable, headers, "No request headers.");
     renderBodyEditor(ensureTabBody(tab));
     renderRequestAuthTab(tab);
@@ -1570,11 +1747,11 @@
         delete env.vars[k];
         persistLocalState();
         renderEnvVars();
-        updateUrlHighlight();
+        refreshAllVarHighlights();
       });
       els.envVarsList.appendChild(row);
     }
-    updateUrlHighlight();
+    refreshAllVarHighlights();
   }
 
   function persistCollectionVarOverrides() {
@@ -1628,7 +1805,7 @@
       renderCollectionDocsPreview(collectionId);
     }
     renderTree();
-    updateUrlHighlight();
+    refreshAllVarHighlights();
   }
 
   function deleteCollectionVar(collectionId, key) {
@@ -1653,7 +1830,7 @@
       renderCollectionDocsPreview(collectionId);
     }
     renderTree();
-    updateUrlHighlight();
+    refreshAllVarHighlights();
   }
 
   function getActiveTabCollectionId() {
@@ -2135,7 +2312,7 @@
     const url = els.reqUrl.value || tab.url || "";
     const colAuth = tab.collectionId ? getCollectionAuth(tab.collectionId) : null;
     const authSummary = getAuthSummaryText(getRequestAuth(tab), colAuth);
-    const params = normalizeKeyValueList(tab.item?.queryParams);
+    const params = ensureTabParams(tab).filter((p) => p.enabled !== false && (p.key || p.value));
     const headers = normalizeKeyValueList(tab.item?.headers);
     const body = ensureTabBody(tab);
 
@@ -2430,17 +2607,62 @@
     return null;
   }
 
+  let varInspectHideTimer = null;
+  let varInspectHovered = false;
+  let lastVarInspectAnchor = null;
+
+  function cancelVarInspectHide() {
+    if (varInspectHideTimer) {
+      clearTimeout(varInspectHideTimer);
+      varInspectHideTimer = null;
+    }
+  }
+
+  function scheduleVarInspectHide(delayMs = 200) {
+    cancelVarInspectHide();
+    varInspectHideTimer = setTimeout(() => {
+      if (varInspectHovered) return;
+      if (els.varInspectInput && document.activeElement === els.varInspectInput) return;
+      hideVarInspectPopover();
+    }, delayMs);
+  }
+
   function hideVarInspectPopover() {
+    cancelVarInspectHide();
     if (!els.varInspectPopover) return;
     els.varInspectPopover.classList.add("hidden");
     state.varInspect = { varName: null, scope: null, collectionId: null };
+    lastVarInspectAnchor = null;
   }
 
-  function showVarInspectPopover(varName, charIndex = 0) {
+  function positionVarInspectPopover(anchorRect) {
+    if (!els.varInspectPopover || !anchorRect) return;
+    const popW = Math.min(340, window.innerWidth - 16);
+    const popH = els.varInspectPopover.offsetHeight || 92;
+    let left = anchorRect.left;
+    if (left + popW > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - popW - 8);
+    }
+    if (left < 8) left = 8;
+
+    let top = anchorRect.bottom + 6;
+    if (top + popH > window.innerHeight - 8 && anchorRect.top - popH - 6 > 8) {
+      top = anchorRect.top - popH - 6;
+    }
+    els.varInspectPopover.style.left = `${Math.round(left)}px`;
+    els.varInspectPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  function showVarInspectPopover(varName, anchorRect = null) {
     if (!els.varInspectPopover || !varName) return;
+    cancelVarInspectHide();
     const collectionId = getActiveTabCollectionId();
     const { details } = getEffectiveVariables(collectionId);
     const info = details[varName];
+
+    const isSameVar =
+      state.varInspect.varName === varName &&
+      !els.varInspectPopover.classList.contains("hidden");
 
     state.varInspect = {
       varName,
@@ -2448,20 +2670,124 @@
       collectionId,
     };
 
-    els.varInspectInput.value = info ? info.value : "";
+    if (!isSameVar || document.activeElement !== els.varInspectInput) {
+      els.varInspectInput.value = info ? info.value : "";
+    }
     els.varInspectInput.placeholder = info ? "" : `Unresolved: set value for ${varName}`;
 
     if (info && info.scope === "collection") {
-      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-collection">C</span><span>Collection</span>`;
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-collection">C</span><span>Collection · ${escapeHtml(varName)}</span>`;
     } else if (info && info.scope === "environment") {
-      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-environment">E</span><span>Environment</span>`;
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-environment">E</span><span>Environment · ${escapeHtml(varName)}</span>`;
     } else {
-      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-unresolved">?</span><span>Unresolved</span>`;
+      els.varInspectScope.innerHTML = `<span class="var-scope-badge var-scope-unresolved">?</span><span>Unresolved · ${escapeHtml(varName)}</span>`;
     }
 
-    const approxLeft = Math.max(8, Math.min(charIndex * 7.8 - (els.reqUrl.scrollLeft || 0), 260));
-    els.varInspectPopover.style.left = `${approxLeft}px`;
+    const rect =
+      anchorRect ||
+      lastVarInspectAnchor ||
+      (els.reqUrl ? els.reqUrl.getBoundingClientRect() : { left: 16, top: 80, bottom: 112 });
+    lastVarInspectAnchor = rect;
+
     els.varInspectPopover.classList.remove("hidden");
+    positionVarInspectPopover(rect);
+  }
+
+  function findHoveredVarToken(backdropEl, clientX, clientY) {
+    if (!backdropEl) return null;
+    const tokens = backdropEl.querySelectorAll(".url-var-token[data-var]");
+    const pad = 2;
+    for (const tok of tokens) {
+      const rect = tok.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (
+        clientX >= rect.left - pad &&
+        clientX <= rect.right + pad &&
+        clientY >= rect.top - pad &&
+        clientY <= rect.bottom + pad
+      ) {
+        return { name: tok.dataset.var, rect };
+      }
+    }
+    return null;
+  }
+
+  function findVarTokenRectAtCursor(backdropEl, text, cursorPos) {
+    const tok = findVarTokenAtIndex(text, cursorPos);
+    if (!tok) return null;
+    if (backdropEl) {
+      // Count which occurrence of {{...}} this is so duplicate variable names anchor accurately
+      const re = /\{\{\s*([^{}\s]+)\s*\}\}/g;
+      let match;
+      let occurrenceIdx = 0;
+      while ((match = re.exec(text)) !== null) {
+        if (match.index === tok.start) break;
+        occurrenceIdx++;
+      }
+      const spans = backdropEl.querySelectorAll(".url-var-token[data-var]");
+      const span = spans[occurrenceIdx];
+      if (span) {
+        const rect = span.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          return { name: tok.name, rect };
+        }
+      }
+    }
+    return { name: tok.name, rect: null };
+  }
+
+  function attachVarTokenHoverAndClick(inputEl, backdropEl) {
+    if (!inputEl || !backdropEl) return;
+
+    inputEl.addEventListener("mousemove", (e) => {
+      const hit = findHoveredVarToken(backdropEl, e.clientX, e.clientY);
+      if (hit) {
+        cancelVarInspectHide();
+        showVarInspectPopover(hit.name, hit.rect);
+      } else if (!els.varInspectPopover.classList.contains("hidden")) {
+        scheduleVarInspectHide(200);
+      }
+    });
+
+    inputEl.addEventListener("mouseleave", () => {
+      if (!els.varInspectPopover.classList.contains("hidden")) {
+        scheduleVarInspectHide(220);
+      }
+    });
+
+    inputEl.addEventListener("click", () => {
+      const pos = inputEl.selectionStart ?? -1;
+      const hit = findVarTokenRectAtCursor(backdropEl, inputEl.value || "", pos);
+      if (hit) {
+        hideVarAutocomplete();
+        showVarInspectPopover(hit.name, hit.rect || inputEl.getBoundingClientRect());
+      } else if (document.activeElement !== els.varInspectInput) {
+        hideVarInspectPopover();
+      }
+    });
+
+    inputEl.addEventListener("keyup", (e) => {
+      if (["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) return;
+      if (inputEl === els.reqUrl && state.varAutocomplete.open) return;
+      const pos = inputEl.selectionStart ?? -1;
+      const hit = findVarTokenRectAtCursor(backdropEl, inputEl.value || "", pos);
+      if (hit) {
+        showVarInspectPopover(hit.name, hit.rect || inputEl.getBoundingClientRect());
+      } else if (document.activeElement !== els.varInspectInput) {
+        hideVarInspectPopover();
+      }
+    });
+  }
+
+  function refreshAllVarHighlights() {
+    updateUrlHighlight();
+    updateRawHighlight();
+    updateGqlVarsHighlight();
+    document.querySelectorAll(".var-input-field").forEach((el) => {
+      if (typeof el._refreshVarHighlight === "function") {
+        el._refreshVarHighlight();
+      }
+    });
   }
 
   function hideVarAutocomplete() {
@@ -3126,7 +3452,7 @@
         method: els.reqMethod.value,
         url: els.reqUrl.value.trim(),
         headers: normalizeKeyValueList(tab.item?.headers),
-        queryParams: normalizeKeyValueList(tab.item?.queryParams),
+        queryParams: ensureTabParams(tab).filter((p) => p.key || p.value),
         body: serializedBody,
         auth: authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : null,
         description: getRequestDocs(tab),
@@ -3266,32 +3592,30 @@
 
   els.sendBtn.addEventListener("click", sendRequest);
   els.reqUrl.addEventListener("input", () => {
+    const tab = getActiveTab();
+    if (tab) {
+      tab.url = els.reqUrl.value;
+      syncParamsFromUrl(tab);
+    }
     updateUrlHighlight();
     updateVarAutocomplete();
   });
   els.reqUrl.addEventListener("scroll", syncUrlHighlightScroll);
-  els.reqUrl.addEventListener("click", () => {
-    const pos = els.reqUrl.selectionStart ?? -1;
-    const tok = findVarTokenAtIndex(els.reqUrl.value, pos);
-    if (tok) {
-      hideVarAutocomplete();
-      showVarInspectPopover(tok.name, tok.start);
-    } else {
-      hideVarInspectPopover();
-    }
-  });
-  els.reqUrl.addEventListener("keyup", (e) => {
-    if (["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) return;
-    if (!state.varAutocomplete.open) {
-      const pos = els.reqUrl.selectionStart ?? -1;
-      const tok = findVarTokenAtIndex(els.reqUrl.value, pos);
-      if (tok) {
-        showVarInspectPopover(tok.name, tok.start);
-      } else {
-        hideVarInspectPopover();
-      }
-    }
-  });
+  attachVarTokenHoverAndClick(els.reqUrl, els.reqUrlBackdrop);
+  attachVarTokenHoverAndClick(els.reqBody, els.reqBodyBackdrop);
+  attachVarTokenHoverAndClick(els.bodyGqlVars, els.bodyGqlVarsBackdrop);
+
+  if (els.paramsAddBtn) {
+    els.paramsAddBtn.addEventListener("click", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind === "collection") return;
+      const params = ensureTabParams(tab);
+      params.push({ enabled: true, key: "", value: "" });
+      renderParamsRows(tab);
+      const lastKeyInput = els.paramsTable?.querySelector(".body-kv-row:last-child .var-input-field");
+      if (lastKeyInput) lastKeyInput.focus();
+    });
+  }
   els.reqUrl.addEventListener("keydown", (e) => {
     if (state.varAutocomplete.open) {
       const ac = state.varAutocomplete;
@@ -3326,18 +3650,40 @@
     if (e.key === "Enter") sendRequest();
   });
 
+  if (els.varInspectPopover) {
+    els.varInspectPopover.addEventListener("mouseenter", () => {
+      varInspectHovered = true;
+      cancelVarInspectHide();
+    });
+    els.varInspectPopover.addEventListener("mouseleave", () => {
+      varInspectHovered = false;
+      scheduleVarInspectHide(180);
+    });
+  }
+
+  function saveVarInspectValue() {
+    const { varName, scope, collectionId } = state.varInspect;
+    if (!varName) return;
+    const nextVal = els.varInspectInput.value;
+    if (scope === "collection" && collectionId) {
+      setCollectionVar(collectionId, varName, nextVal);
+    } else {
+      getActiveEnv().vars[varName] = nextVal;
+      persistLocalState();
+      renderEnvVars();
+    }
+    refreshAllVarHighlights();
+    showVarInspectPopover(varName, lastVarInspectAnchor);
+  }
+
   if (els.varInspectInput) {
-    els.varInspectInput.addEventListener("change", () => {
-      const { varName, scope, collectionId } = state.varInspect;
-      if (!varName) return;
-      if (scope === "collection" && collectionId) {
-        setCollectionVar(collectionId, varName, els.varInspectInput.value);
-      } else {
-        getActiveEnv().vars[varName] = els.varInspectInput.value;
-        persistLocalState();
-        renderEnvVars();
+    els.varInspectInput.addEventListener("input", saveVarInspectValue);
+    els.varInspectInput.addEventListener("change", saveVarInspectValue);
+    els.varInspectInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        hideVarInspectPopover();
       }
-      showVarInspectPopover(varName, 0);
     });
   }
 
@@ -3373,12 +3719,19 @@
   }
 
   document.addEventListener("mousedown", (e) => {
+    if (els.urlInputWrap && !els.urlInputWrap.contains(e.target)) {
+      hideVarAutocomplete();
+    }
     if (
-      els.urlInputWrap &&
-      !els.urlInputWrap.contains(e.target)
+      els.varInspectPopover &&
+      !els.varInspectPopover.classList.contains("hidden") &&
+      !els.varInspectPopover.contains(e.target) &&
+      !(els.urlInputWrap && els.urlInputWrap.contains(e.target)) &&
+      !(els.reqBodyWrap && els.reqBodyWrap.contains(e.target)) &&
+      !(els.bodyGqlVarsWrap && els.bodyGqlVarsWrap.contains(e.target)) &&
+      !(e.target && e.target.closest && e.target.closest(".var-input-wrap"))
     ) {
       hideVarInspectPopover();
-      hideVarAutocomplete();
     }
     if (
       els.reqAuthSelectWrap &&
@@ -3488,7 +3841,7 @@
         url: els.reqUrl.value || tab.url,
         description: getRequestDocs(tab),
         authSummary: getAuthSummaryText(getRequestAuth(tab), colAuth),
-        queryParams: tab.item?.queryParams,
+        queryParams: ensureTabParams(tab).filter((p) => p.enabled !== false && (p.key || p.value)),
         headers: tab.item?.headers,
         body: ensureTabBody(tab),
       });

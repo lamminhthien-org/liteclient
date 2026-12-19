@@ -42,17 +42,52 @@
       .replace(/"/g, "&quot;");
   }
 
+  const VAR_TOKEN_RE = /\{\{\s*([^{}\s]+)\s*\}\}/g;
+
+  /**
+   * Escape plain text and highlight {{variable}} tokens as interactive spans.
+   */
+  function highlightVarsInText(text, varDetails = {}) {
+    const src = String(text ?? "");
+    if (!src) return "";
+    const details = varDetails || {};
+    let out = "";
+    let lastIndex = 0;
+    const re = new RegExp(VAR_TOKEN_RE.source, "g");
+    let match;
+    while ((match = re.exec(src)) !== null) {
+      if (match.index > lastIndex) {
+        out += escapeHtml(src.slice(lastIndex, match.index));
+      }
+      const key = match[1];
+      const cls = details[key] ? "resolved" : "unresolved";
+      out += `<span class="url-var-token ${cls}" data-var="${escapeHtml(key)}">${escapeHtml(match[0])}</span>`;
+      lastIndex = re.lastIndex;
+    }
+    if (lastIndex < src.length) {
+      out += escapeHtml(src.slice(lastIndex));
+    }
+    return out;
+  }
+
   /**
    * Tokenize and syntax-highlight JSON text into safe HTML spans.
    * Works on both valid and partially-typed JSON.
+   * When `varDetails` is provided, also highlights `{{variable}}` tokens inside
+   * strings, keys, and unquoted positions.
    */
-  function highlightJsonHtml(text) {
+  function highlightJsonHtml(text, varDetails = null) {
     const src = String(text ?? "");
     if (!src) return "";
 
-    // Match JSON strings (optionally followed by ':' for keys), booleans, null, numbers, and punctuation
-    const tokenRe =
-      /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?|[{}\[\],:])/g;
+    const renderText = (part) =>
+      varDetails ? highlightVarsInText(part, varDetails) : escapeHtml(part);
+
+    // Match {{var}} (when varDetails is active), JSON strings (optionally followed by ':' for keys),
+    // booleans, null, numbers, and punctuation
+    const tokenRe = varDetails
+      ? /(\{\{\s*[^{}\s]+\s*\}\}|"(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?|[{}\[\],:])/g
+      : /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?|[{}\[\],:])/g;
 
     let out = "";
     let lastIndex = 0;
@@ -60,18 +95,20 @@
 
     while ((match = tokenRe.exec(src)) !== null) {
       if (match.index > lastIndex) {
-        out += escapeHtml(src.slice(lastIndex, match.index));
+        out += renderText(src.slice(lastIndex, match.index));
       }
       const token = match[0];
-      if (token[0] === '"') {
+      if (varDetails && token.startsWith("{{") && token.endsWith("}}")) {
+        out += highlightVarsInText(token, varDetails);
+      } else if (token[0] === '"') {
         if (match[2]) {
           // Object key with trailing whitespace + colon
           const colonIdx = token.lastIndexOf(":");
           const keyPart = token.slice(0, colonIdx);
           const restPart = token.slice(colonIdx);
-          out += `<span class="json-key">${escapeHtml(keyPart)}</span><span class="json-punc">${escapeHtml(restPart)}</span>`;
+          out += `<span class="json-key">${renderText(keyPart)}</span><span class="json-punc">${escapeHtml(restPart)}</span>`;
         } else {
-          out += `<span class="json-string">${escapeHtml(token)}</span>`;
+          out += `<span class="json-string">${renderText(token)}</span>`;
         }
       } else if (token === "true" || token === "false") {
         out += `<span class="json-bool">${token}</span>`;
@@ -86,7 +123,7 @@
     }
 
     if (lastIndex < src.length) {
-      out += escapeHtml(src.slice(lastIndex));
+      out += renderText(src.slice(lastIndex));
     }
 
     // Ensure trailing newline renders properly in <pre> backdrop
@@ -94,6 +131,76 @@
       out += " ";
     }
     return out;
+  }
+
+  function safeDecodeQueryPart(str) {
+    if (!str) return "";
+    // Preserve {{var}} tokens and avoid throwing on malformed % sequences
+    try {
+      return decodeURIComponent(str.replace(/\+/g, " "));
+    } catch (_) {
+      return str;
+    }
+  }
+
+  /**
+   * Parse query parameters from a URL string without breaking {{variable}} placeholders.
+   */
+  function parseQueryParamsFromUrl(url) {
+    const raw = String(url ?? "");
+    const hashIdx = raw.indexOf("#");
+    const withoutHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+    const qIdx = withoutHash.indexOf("?");
+    if (qIdx === -1) return [];
+    const queryStr = withoutHash.slice(qIdx + 1);
+    if (!queryStr) return [];
+    return queryStr
+      .split("&")
+      .filter((seg) => seg.length > 0)
+      .map((seg) => {
+        const eqIdx = seg.indexOf("=");
+        if (eqIdx === -1) {
+          return { enabled: true, key: safeDecodeQueryPart(seg), value: "" };
+        }
+        return {
+          enabled: true,
+          key: safeDecodeQueryPart(seg.slice(0, eqIdx)),
+          value: safeDecodeQueryPart(seg.slice(eqIdx + 1)),
+        };
+      });
+  }
+
+  /**
+   * Rebuild a URL's query string from an array of { enabled, key, value } params,
+   * preserving base URL, hash fragment, and {{variable}} placeholders.
+   */
+  function buildUrlWithQueryParams(url, params) {
+    const raw = String(url ?? "");
+    const hashIdx = raw.indexOf("#");
+    const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+    const withoutHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+    const qIdx = withoutHash.indexOf("?");
+    const base = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+
+    const active = (Array.isArray(params) ? params : []).filter(
+      (p) => p && p.enabled !== false && (String(p.key || "").length > 0 || String(p.value || "").length > 0)
+    );
+    if (!active.length) {
+      return `${base}${hash}`;
+    }
+
+    const encodePart = (str) =>
+      String(str ?? "").replace(/&/g, "%26").replace(/#/g, "%23").replace(/=/g, "%3D");
+
+    const qs = active
+      .map((p) => {
+        const k = encodePart(p.key || "");
+        const v = String(p.value ?? "").replace(/&/g, "%26").replace(/#/g, "%23");
+        return v.length > 0 ? `${k}=${v}` : k;
+      })
+      .join("&");
+
+    return `${base}?${qs}${hash}`;
   }
 
   function uint8ArrayToBase64(bytes) {
@@ -426,7 +533,10 @@
     BODY_MODES,
     RAW_CONTENT_TYPES,
     createEmptyBodyState,
+    highlightVarsInText,
     highlightJsonHtml,
+    parseQueryParamsFromUrl,
+    buildUrlWithQueryParams,
     parsePostmanBody,
     buildRequestBodyPayload,
     uint8ArrayToBase64,
