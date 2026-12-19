@@ -2,6 +2,8 @@
 
 A self-contained, zero-dependency Node.js backend for testing **Postman Lightweight**'s experimental **API Journey (Workflow)** feature end-to-end.
 
+![API Journey Demo Walkthrough](../../docs/screenshots/api-journey-demo.gif)
+
 ## Quick Start
 
 From the repository root:

@@ -12,6 +12,28 @@ A fast, native desktop API client built with **Tauri v2 + Rust**, powered direct
   - Browse your Postman workspaces (`postman workspace list --json`), collections (`postman collection list --workspace <id> --json`), nested folders, and V3 HTTP requests (`postman collection get <id> --json`).
   - Changes made through Postman CLI (`postman collection ...`, `postman environment ...`) are stored directly in your authenticated Postman account.
 - **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, and response headers.
+- **API Journey / Workflow Builder (Experimental — React Flow)**: Visually drag-and-drop API requests onto a React Flow canvas, extract exact fields or random array element IDs (`posts[*].id`) to reuse across downstream requests, execute the entire journey live, and auto-generate Postman collection test scripts (`pm.test`) to save locally, sync to Postman Cloud, or export as Postman v2.1 JSON.
+
+## API Journey Demo (Experimental)
+
+End-to-end visual workflow (`Login → List Posts → Pick Random Post ID → Post Detail → Like → Comment → Share → Logout`) tested against the bundled example backend in [`examples/journey-demo-server/`](examples/journey-demo-server/):
+
+![API Journey Walkthrough Demo](docs/screenshots/api-journey-demo.gif)
+
+### 1. Live Execution & Extracted Variables on React Flow Canvas
+![API Journey Live Run](docs/screenshots/api-journey-run-passed.png)
+
+### 2. Interactive Output Property & Random Array Element Picker
+![API Journey Response Property Picker](docs/screenshots/api-journey-response-picker.png)
+
+### 3. Auto-Generated Postman Test Scripts & Save to Postman
+![API Journey Generate Scripts and Save to Postman](docs/screenshots/api-journey-generate-scripts.png)
+
+> Try it locally with the included example project:
+> ```bash
+> npm run demo:server   # Starts Social Feed demo API on http://127.0.0.1:4010
+> npm run dev           # Launch app → open Journey (EXP) → click ▶ Run Journey
+> ```
 
 ## Screenshots
 
