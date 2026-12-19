@@ -467,8 +467,81 @@ html, body {
 }
 
 .tree-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.cloud-synced-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--green);
+  opacity: 0.78;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease;
+}
+
+.cloud-syncing-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--blue);
+  flex-shrink: 0;
+}
+
+.cloud-syncing-icon svg,
+.sync-loading-state svg {
+  animation: cloud-spin 0.9s linear infinite;
+}
+
+.tree-row .cloud-synced-icon,
+.tree-row .cloud-syncing-icon {
+  margin-left: auto;
+}
+
+.sync-loading-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--blue);
+}
+
+#refresh-btn.is-syncing {
+  color: var(--blue);
+  pointer-events: none;
+}
+
+#refresh-btn.is-syncing svg {
+  animation: cloud-spin 0.9s linear infinite;
+}
+
+@keyframes cloud-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.tree-row:hover .cloud-synced-icon,
+.tree-row.selected .cloud-synced-icon,
+.req-tab:hover .cloud-synced-icon,
+.req-tab.active .cloud-synced-icon {
+  opacity: 1;
+}
+
+.cloud-synced-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--green);
+  background: rgba(61, 220, 132, 0.12);
+  border: 1px solid rgba(61, 220, 132, 0.25);
+  vertical-align: middle;
 }
 
 .tree-children {

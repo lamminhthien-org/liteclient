@@ -13,6 +13,25 @@ A fast, native desktop API client built with **Tauri v2 + Rust**, powered direct
   - Changes made through Postman CLI (`postman collection ...`, `postman environment ...`) are stored directly in your authenticated Postman account.
 - **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, and response headers.
 
+## Screenshots
+
+### Cloud Sync & Syncing Status
+Shows synced collections/APIs (green cloud-check icon) and active syncing state (blue loading spinner):
+
+![Cloud Sync and Syncing Status](docs/screenshots/cloud-sync-status.png)
+
+### GET Request (Params Tab)
+![GET Request with Params Tab](docs/screenshots/api-get-params.png)
+
+### POST Request (Body Tab)
+![POST Request with Body Tab](docs/screenshots/api-post-body.png)
+
+### PUT Request (Body Tab)
+![PUT Request with Body Tab](docs/screenshots/api-put-body.png)
+
+### DELETE Request
+![DELETE Request](docs/screenshots/api-delete.png)
+
 ## Architecture
 
 ```text
@@ -125,7 +144,12 @@ postman-lightweight/
 │   └── app.js                   # Workspace/collection tree, tabs, history, HTTP runner
 ├── docs/
 │   └── screenshots/
-│       └── app-demo.png         # Desktop app screenshot
+│       ├── app-demo.png         # Desktop app screenshot
+│       ├── cloud-sync-status.png # Synced & syncing status icons
+│       ├── api-get-params.png   # GET request with Params tab
+│       ├── api-post-body.png    # POST request with Body tab
+│       ├── api-put-body.png     # PUT request with Body tab
+│       └── api-delete.png       # DELETE request response
 ├── src-tauri/
 │   ├── Cargo.toml
 │   ├── tauri.conf.json

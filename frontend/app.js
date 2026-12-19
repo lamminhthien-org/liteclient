@@ -72,6 +72,7 @@
     sendBtn: document.getElementById("send-btn"),
     activeRequestName: document.getElementById("active-request-name"),
     activeRequestPath: document.getElementById("active-request-path"),
+    activeRequestSync: document.getElementById("active-request-sync"),
     paramsCount: document.getElementById("params-count"),
     headersCount: document.getElementById("headers-count"),
     paramsTable: document.getElementById("params-table"),
@@ -584,7 +585,8 @@
 
     state.collections = [];
     els.collectionCount.textContent = "…";
-    els.collectionTree.innerHTML = `<div class="empty-state">Loading collections...</div>`;
+    if (els.refreshBtn) els.refreshBtn.classList.add("is-syncing");
+    els.collectionTree.innerHTML = `<div class="empty-state sync-loading-state">${CLOUD_SYNCING_SVG}<span>Syncing collections from Postman Cloud...</span></div>`;
 
     try {
       const collections = await invoke("list_collections", { workspaceId });
@@ -601,6 +603,8 @@
     } catch (err) {
       els.collectionCount.textContent = "0";
       els.collectionTree.innerHTML = `<div class="empty-state">Error loading collections: ${escapeHtml(err)}</div>`;
+    } finally {
+      if (els.refreshBtn) els.refreshBtn.classList.remove("is-syncing");
     }
   }
 
@@ -617,6 +621,17 @@
       state.collectionDetails.set(collectionId, { error: String(err) });
       renderTree();
     }
+  }
+
+  const CLOUD_SYNCED_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9"/><path d="m9 15 2 2 4-4"/></svg>`;
+  const CLOUD_SYNCING_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+
+  function renderCloudSyncedIcon(title = "Synced to Postman Cloud") {
+    return `<span class="cloud-synced-icon" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${CLOUD_SYNCED_SVG}</span>`;
+  }
+
+  function renderCloudSyncingIcon(title = "Syncing with Postman Cloud...") {
+    return `<span class="cloud-syncing-icon" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${CLOUD_SYNCING_SVG}</span>`;
   }
 
   function itemMatchesFilter(item, query) {
@@ -663,7 +678,8 @@
         const method = (item.method || "GET").toUpperCase();
         const row = document.createElement("div");
         row.className = `tree-row${state.selectedRequestId === item.id ? " selected" : ""}`;
-        row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>`;
+        const syncIcon = item.id ? renderCloudSyncedIcon("API synced to Postman Cloud") : "";
+        row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>${syncIcon}`;
         row.addEventListener("click", () => {
           selectRequest(item, pathParts);
         });
@@ -700,7 +716,14 @@
 
       const row = document.createElement("div");
       row.className = "tree-row";
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>`;
+      const isSyncing = Boolean(detail && detail.loading);
+      const isSynced = Boolean(col.id) && !isSyncing && !(detail && detail.error);
+      const syncIcon = isSyncing
+        ? renderCloudSyncingIcon("Syncing collection from Postman Cloud...")
+        : isSynced
+          ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
+          : "";
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${syncIcon}`;
       row.addEventListener("click", async () => {
         if (state.expandedIds.has(col.id)) {
           state.expandedIds.delete(col.id);
@@ -717,7 +740,7 @@
         const children = document.createElement("div");
         children.className = "tree-children";
         if (!detail || detail.loading) {
-          children.innerHTML = `<div class="empty-state">Loading collection...</div>`;
+          children.innerHTML = `<div class="empty-state sync-loading-state">${CLOUD_SYNCING_SVG}<span>Syncing collection...</span></div>`;
         } else if (detail.error) {
           children.innerHTML = `<div class="empty-state">Error: ${escapeHtml(detail.error)}</div>`;
         } else if (!detail.items || !detail.items.length) {
@@ -737,7 +760,8 @@
     for (const tab of state.openTabs) {
       const el = document.createElement("div");
       el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}`;
-      el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span><button class="req-tab-close" title="Close tab">×</button>`;
+      const syncIcon = tab.item ? renderCloudSyncedIcon("Synced to Postman Cloud") : "";
+      el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="Close tab">×</button>`;
       el.addEventListener("click", (e) => {
         if (e.target.classList.contains("req-tab-close")) {
           closeTab(tab.id);
@@ -778,6 +802,15 @@
     els.reqUrl.value = tab.url;
     els.activeRequestName.textContent = tab.name;
     els.activeRequestPath.textContent = tab.path ? `${tab.path} / ` : "";
+    if (els.activeRequestSync) {
+      if (tab.item) {
+        els.activeRequestSync.innerHTML = `${CLOUD_SYNCED_SVG}<span>Synced</span>`;
+        els.activeRequestSync.classList.remove("hidden");
+      } else {
+        els.activeRequestSync.innerHTML = "";
+        els.activeRequestSync.classList.add("hidden");
+      }
+    }
 
     const params = normalizeKeyValueList(tab.item?.queryParams);
     const headers = normalizeKeyValueList(tab.item?.headers);
