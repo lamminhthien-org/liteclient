@@ -75,6 +75,8 @@
       headers: Array.isArray(reqInput.headers) ? reqInput.headers : [],
       queryParams: Array.isArray(reqInput.queryParams) ? reqInput.queryParams : [],
       body: reqInput.body || null,
+      auth: reqInput.auth || null,
+      description: reqInput.description ?? null,
     };
 
     const existingIdx = col.items.findIndex((i) => i.id === reqId);
@@ -124,6 +126,8 @@
         }
         return {
           name: col.name,
+          description: col.description ?? null,
+          auth: col.auth ?? null,
           variables,
           items: (col.items || []).map((item) => ({
             id: item.id || "",
@@ -134,6 +138,8 @@
             headers: item.headers || null,
             queryParams: item.queryParams || null,
             body: item.body || null,
+            auth: item.auth || null,
+            description: item.description ?? null,
             items: [],
           })),
         };

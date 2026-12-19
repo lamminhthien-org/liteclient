@@ -110,6 +110,8 @@ pub struct CollectionDetail {
     pub kind: String,
     #[serde(default)]
     pub description: Option<Value>,
+    #[serde(default)]
+    pub auth: Option<Value>,
     #[serde(default, alias = "variable")]
     pub variables: Option<Value>,
     #[serde(default)]
@@ -138,6 +140,10 @@ pub struct EnvironmentDetail {
 #[serde(rename_all = "camelCase")]
 pub struct LocalSyncCollection {
     pub name: String,
+    #[serde(default)]
+    pub description: Option<Value>,
+    #[serde(default)]
+    pub auth: Option<Value>,
     #[serde(default, alias = "variable")]
     pub variables: Option<Value>,
     #[serde(default)]
@@ -539,6 +545,16 @@ pub fn write_local_sync_workspace_files(
         let mut def_obj = serde_json::Map::new();
         def_obj.insert("$kind".to_string(), Value::String("collection".to_string()));
         def_obj.insert("name".to_string(), Value::String(col.name.clone()));
+        if let Some(desc) = &col.description {
+            if !desc.is_null() {
+                def_obj.insert("description".to_string(), desc.clone());
+            }
+        }
+        if let Some(auth) = &col.auth {
+            if !auth.is_null() {
+                def_obj.insert("auth".to_string(), auth.clone());
+            }
+        }
         if let Some(vars) = &col.variables {
             if !vars.is_null() {
                 let normalized_vars = match vars {
@@ -593,6 +609,16 @@ pub fn write_local_sync_workspace_files(
             }
             if let Some(body) = &item.body {
                 req_obj.insert("body".to_string(), body.clone());
+            }
+            if let Some(description) = &item.description {
+                if !description.is_null() {
+                    req_obj.insert("description".to_string(), description.clone());
+                }
+            }
+            if let Some(auth) = &item.auth {
+                if !auth.is_null() {
+                    req_obj.insert("auth".to_string(), auth.clone());
+                }
             }
 
             fs::write(
@@ -1224,6 +1250,8 @@ mod tests {
             visibility: "personal".to_string(),
             collections: vec![LocalSyncCollection {
                 name: "Local API".to_string(),
+                description: None,
+                auth: None,
                 variables: None,
                 items: vec![CollectionItem {
                     id: "local-req-1".to_string(),
@@ -1301,6 +1329,8 @@ mod tests {
             visibility: "personal".to_string(),
             collections: vec![LocalSyncCollection {
                 name: "OIP Breadcrumb".to_string(),
+                description: None,
+                auth: None,
                 variables: Some(serde_json::json!({
                     "HOST": "http://localhost:3000"
                 })),

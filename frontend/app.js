@@ -5,6 +5,8 @@
 
   const engine = window.ScriptsEngine;
   const bodyEngine = window.BodyEngine;
+  const authEngine = window.AuthEngine;
+  const docsEngine = window.DocsEngine;
   const localStore = window.LocalStore;
   const cloudCacheMod = window.CloudCache;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
@@ -57,6 +59,36 @@
         return {};
       }
     })(),
+    collectionAuthOverrides: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("postman_lightweight_col_auth_v1") || "{}");
+      } catch {
+        return {};
+      }
+    })(),
+    requestAuthOverrides: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("postman_lightweight_req_auth_v1") || "{}");
+      } catch {
+        return {};
+      }
+    })(),
+    collectionDocsOverrides: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("postman_lightweight_col_docs_v1") || "{}");
+      } catch {
+        return {};
+      }
+    })(),
+    requestDocsOverrides: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("postman_lightweight_req_docs_v1") || "{}");
+      } catch {
+        return {};
+      }
+    })(),
+    reqDocsMode: "preview",
+    colDocsMode: "preview",
     activeColVarsId: null,
     varInspect: { varName: null, scope: null, collectionId: null },
     varAutocomplete: { open: false, items: [], selectedIndex: 0, startIndex: -1, endIndex: -1 },
@@ -196,6 +228,42 @@
     resTestsList: document.getElementById("res-tests-list"),
     resConsoleCount: document.getElementById("res-console-count"),
     resConsoleLog: document.getElementById("res-console-log"),
+    requestWorkbench: document.getElementById("request-workbench"),
+    collectionConfigView: document.getElementById("collection-config-view"),
+    docsDot: document.getElementById("docs-dot"),
+    authDot: document.getElementById("auth-dot"),
+    reqDocsBody: document.getElementById("req-docs-body"),
+    reqDocsEditor: document.getElementById("req-docs-editor"),
+    reqDocsPreview: document.getElementById("req-docs-preview"),
+    reqDocsCopyMd: document.getElementById("req-docs-copy-md"),
+    reqAuthSelectWrap: document.getElementById("req-auth-select-wrap"),
+    reqAuthTypeBtn: document.getElementById("req-auth-type-btn"),
+    reqAuthTypeIcon: document.getElementById("req-auth-type-icon"),
+    reqAuthTypeLabel: document.getElementById("req-auth-type-label"),
+    reqAuthTypeMenu: document.getElementById("req-auth-type-menu"),
+    reqAuthResetBtn: document.getElementById("req-auth-reset-btn"),
+    reqAuthFields: document.getElementById("req-auth-fields"),
+    colConfigName: document.getElementById("col-config-name"),
+    colConfigSync: document.getElementById("col-config-sync"),
+    colConfigEndpointCount: document.getElementById("col-config-endpoint-count"),
+    colDocsDot: document.getElementById("col-docs-dot"),
+    colAuthDot: document.getElementById("col-auth-dot"),
+    colVarsTabCount: document.getElementById("col-vars-tab-count"),
+    colDocsBody: document.getElementById("col-docs-body"),
+    colDocsEditor: document.getElementById("col-docs-editor"),
+    colDocsPreview: document.getElementById("col-docs-preview"),
+    colDocsCopyMd: document.getElementById("col-docs-copy-md"),
+    colAuthSelectWrap: document.getElementById("col-auth-select-wrap"),
+    colAuthTypeBtn: document.getElementById("col-auth-type-btn"),
+    colAuthTypeIcon: document.getElementById("col-auth-type-icon"),
+    colAuthTypeLabel: document.getElementById("col-auth-type-label"),
+    colAuthTypeMenu: document.getElementById("col-auth-type-menu"),
+    colAuthResetBtn: document.getElementById("col-auth-reset-btn"),
+    colAuthFields: document.getElementById("col-auth-fields"),
+    colVarsTabList: document.getElementById("col-vars-tab-list"),
+    colVarsTabAddKey: document.getElementById("col-vars-tab-add-key"),
+    colVarsTabAddVal: document.getElementById("col-vars-tab-add-val"),
+    colVarsTabAddBtn: document.getElementById("col-vars-tab-add-btn"),
   };
 
   function setCliStatus(kind, text) {
@@ -981,6 +1049,13 @@
       state.revalidatingIds.delete(collectionId);
       renderTree();
       updateUrlHighlight();
+      const activeTab = getActiveTab();
+      if (activeTab && activeTab.kind === "collection" && activeTab.collectionId === collectionId) {
+        renderCollectionConfigView(collectionId);
+      } else if (activeTab && activeTab.collectionId === collectionId) {
+        updateRequestAuthIndicator(activeTab);
+        renderRequestAuthTab(activeTab);
+      }
     } catch (err) {
       state.revalidatingIds.delete(collectionId);
       if (!hasValidData && !background) {
@@ -1225,9 +1300,18 @@
             ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
             : "";
       const colVarCount = Object.keys(getCollectionVars(col.id)).length;
+      const colHasAuth = authEngine ? authEngine.hasActiveAuth(getCollectionAuth(col.id), null) : false;
+      const configBtnHtml = `<button type="button" class="tree-vars-btn tree-config-btn" title="Collection Config (Docs, Auth, Variables)">Config${colHasAuth ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
       const varsBtnHtml = `<button type="button" class="tree-vars-btn" title="Collection Variables (${colVarCount})">Vars${colVarCount ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${varsBtnHtml}${syncIcon}`;
-      const varsBtn = row.querySelector(".tree-vars-btn");
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${syncIcon}`;
+      const configBtn = row.querySelector(".tree-config-btn");
+      if (configBtn) {
+        configBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await openCollectionConfigTab(col.id);
+        });
+      }
+      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn)");
       if (varsBtn) {
         varsBtn.addEventListener("click", async (e) => {
           e.stopPropagation();
@@ -1281,8 +1365,12 @@
     for (const tab of state.openTabs) {
       const el = document.createElement("div");
       el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}`;
-      const syncIcon = tab.item ? renderCloudSyncedIcon("Synced to Postman Cloud") : "";
-      el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="Close tab">×</button>`;
+      if (tab.kind === "collection") {
+        el.innerHTML = `<span class="req-tab-col-icon" title="Collection Config">C</span><span class="req-tab-name">${escapeHtml(tab.name)}</span><button class="req-tab-close" title="Close tab">×</button>`;
+      } else {
+        const syncIcon = tab.item ? renderCloudSyncedIcon("Synced to Postman Cloud") : "";
+        el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="Close tab">×</button>`;
+      }
       el.addEventListener("click", (e) => {
         if (e.target.classList.contains("req-tab-close")) {
           closeTab(tab.id);
@@ -1314,6 +1402,21 @@
     const tab = state.openTabs.find((t) => t.id === tabId);
     if (!tab) return;
     state.activeTabId = tab.id;
+    closeAuthDropdowns();
+
+    if (tab.kind === "collection") {
+      state.selectedRequestId = null;
+      state.activeRequest = null;
+      els.requestWorkbench.classList.add("hidden");
+      els.collectionConfigView.classList.remove("hidden");
+      renderOpenTabs();
+      renderTree();
+      renderCollectionConfigView(tab.collectionId);
+      return;
+    }
+
+    els.collectionConfigView.classList.add("hidden");
+    els.requestWorkbench.classList.remove("hidden");
     state.selectedRequestId = tab.item?.id || null;
     state.activeRequest = tab.item || null;
     renderOpenTabs();
@@ -1346,6 +1449,8 @@
     renderKeyValueTable(els.paramsTable, params, "No query parameters.");
     renderKeyValueTable(els.headersTable, headers, "No request headers.");
     renderBodyEditor(ensureTabBody(tab));
+    renderRequestAuthTab(tab);
+    renderRequestDocsTab(tab);
     if (tab.item) {
       els.reqRawJson.innerHTML = bodyEngine.highlightJsonHtml(JSON.stringify(tab.item, null, 2));
     } else {
@@ -1362,12 +1467,15 @@
     const id = `scratch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     state.openTabs.push({
       id,
+      kind: "request",
       name: "Untitled Request",
       method: "GET",
       url: "",
       path: "",
       item: null,
       body: bodyEngine.createEmptyBodyState(),
+      auth: authEngine ? authEngine.createEmptyAuthState("noauth") : { type: "noauth", config: {} },
+      description: "",
       scripts: { beforeRequest: "", afterResponse: "" },
     });
     activateTab(id);
@@ -1400,8 +1508,23 @@
     }
     const scripts = engine ? engine.extractScriptsFromItem(item) : { beforeRequest: "", afterResponse: "" };
     const body = bodyEngine.parsePostmanBody(item.body, item.headers);
+    const overrideAuth = item.id && state.requestAuthOverrides[item.id];
+    const auth = overrideAuth
+      ? { type: overrideAuth.type, config: { ...(overrideAuth.config || {}) } }
+      : authEngine
+        ? authEngine.parsePostmanAuth(item.auth, collectionId ? "inherit" : "noauth")
+        : { type: "noauth", config: {} };
+    const overrideDesc = item.id && state.requestDocsOverrides[item.id] !== undefined
+      ? state.requestDocsOverrides[item.id]
+      : null;
+    const description = overrideDesc !== null
+      ? overrideDesc
+      : docsEngine
+        ? docsEngine.extractDescription(item.description)
+        : "";
     state.openTabs.push({
       id: item.id,
+      kind: "request",
       name: item.name || "Untitled Request",
       method: (item.method || "GET").toUpperCase(),
       url: item.url || "",
@@ -1409,6 +1532,8 @@
       collectionId,
       item,
       body,
+      auth,
+      description,
       scripts,
     });
     activateTab(item.id);
@@ -1497,6 +1622,11 @@
     if (state.activeColVarsId === collectionId) {
       renderCollectionVarsPopover(collectionId);
     }
+    const activeTab = getActiveTab();
+    if (activeTab && activeTab.kind === "collection" && activeTab.collectionId === collectionId) {
+      renderCollectionVarsTab(collectionId);
+      renderCollectionDocsPreview(collectionId);
+    }
     renderTree();
     updateUrlHighlight();
   }
@@ -1516,6 +1646,11 @@
     }
     if (state.activeColVarsId === collectionId) {
       renderCollectionVarsPopover(collectionId);
+    }
+    const activeTab = getActiveTab();
+    if (activeTab && activeTab.kind === "collection" && activeTab.collectionId === collectionId) {
+      renderCollectionVarsTab(collectionId);
+      renderCollectionDocsPreview(collectionId);
     }
     renderTree();
     updateUrlHighlight();
@@ -1582,6 +1717,665 @@
       await ensureCollectionLoaded(collectionId);
       if (state.activeColVarsId === collectionId) {
         renderCollectionVarsPopover(collectionId);
+      }
+    }
+  }
+
+  // ==========================================================================
+  // Authorization & Docs State Helpers + Collection Config View
+  // ==========================================================================
+  function persistAuthAndDocsOverrides() {
+    try {
+      localStorage.setItem("postman_lightweight_col_auth_v1", JSON.stringify(state.collectionAuthOverrides));
+      localStorage.setItem("postman_lightweight_req_auth_v1", JSON.stringify(state.requestAuthOverrides));
+      localStorage.setItem("postman_lightweight_col_docs_v1", JSON.stringify(state.collectionDocsOverrides));
+      localStorage.setItem("postman_lightweight_req_docs_v1", JSON.stringify(state.requestDocsOverrides));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function getAuthIconSvg(iconName) {
+    switch (iconName) {
+      case "inherit":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 5V3.5A1.5 1.5 0 0 1 5.5 2h5A1.5 1.5 0 0 1 12 3.5V5"/><path d="M8 5v8"/><path d="M5.5 10.5L8 13l2.5-2.5"/></svg>`;
+      case "key":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.8 8.2L13.5 2.5"/><path d="M11 5l2 2"/></svg>`;
+      case "basic":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.5"/><circle cx="5.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="10.5" cy="8" r="1" fill="currentColor"/></svg>`;
+      case "bearer":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><text x="8" y="11" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" stroke="none">B</text></svg>`;
+      case "lock":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
+      case "hawk":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><text x="8" y="11" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" stroke="none">H</text></svg>`;
+      case "jwt":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M12.2 3.8l-2.1 2.1M5.9 10.1l-2.1 2.1"/></svg>`;
+      case "oauth1":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="5.5"/><text x="8" y="10.8" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">A1</text></svg>`;
+      case "oauth2":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="5.5"/><text x="8" y="10.8" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">A2</text></svg>`;
+      case "edgegrid":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="#38bdf8" stroke-width="1.5"><path d="M11.5 5.2A4.5 4.5 0 1 0 11.5 11"/><path d="M10 6.8a2.5 2.5 0 1 0 0 2.8"/></svg>`;
+      case "asap":
+        return `<svg viewBox="0 0 16 16" fill="#2684ff"><path d="M8 2.5L2.5 13h3.2L8 8.3 10.3 13h3.2L8 2.5z"/></svg>`;
+      case "aws":
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="#f59e0b" stroke-width="1.4"><path d="M3 10.5c2.8 2 7.2 2 10 0"/><path d="M11.5 9.5l1.8 1-1.2 1.7"/><text x="8" y="8" text-anchor="middle" font-size="6.5" font-weight="700" fill="#e6eaf2" stroke="none">AWS</text></svg>`;
+      case "ntlm":
+        return `<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="5" height="5" fill="#f25022"/><rect x="8.5" y="2.5" width="5" height="5" fill="#7fba00"/><rect x="2.5" y="8.5" width="5" height="5" fill="#00a4ef"/><rect x="8.5" y="8.5" width="5" height="5" fill="#ffb900"/></svg>`;
+      case "noauth":
+      default:
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.5 8.5L13 3"/><path d="M3 3l10 10"/></svg>`;
+    }
+  }
+
+  function getCollectionAuth(collectionId) {
+    if (!authEngine) return { type: "noauth", config: {} };
+    if (!collectionId) return authEngine.createEmptyAuthState("noauth");
+    const override = state.collectionAuthOverrides[collectionId];
+    if (override && override.type) {
+      return { type: override.type, config: { ...(override.config || {}) } };
+    }
+    const detail = state.collectionDetails.get(collectionId);
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    const rawAuth = detail?.auth ?? localCol?.auth ?? null;
+    return authEngine.parsePostmanAuth(rawAuth, "noauth");
+  }
+
+  function setCollectionAuth(collectionId, authState) {
+    if (!collectionId || !authEngine) return;
+    const normalized = {
+      type: authState?.type || "noauth",
+      config: { ...(authState?.config || {}) },
+    };
+    state.collectionAuthOverrides[collectionId] = normalized;
+    persistAuthAndDocsOverrides();
+
+    const serialized = authEngine.serializePostmanAuth(normalized);
+    const detail = state.collectionDetails.get(collectionId);
+    if (detail) {
+      detail.auth = serialized;
+    }
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    if (localCol) {
+      localCol.auth = serialized;
+      persistLocalState();
+    }
+    updateCollectionAuthIndicator(collectionId);
+    renderTree();
+  }
+
+  function getCollectionDocs(collectionId) {
+    if (!collectionId) return "";
+    if (state.collectionDocsOverrides[collectionId] !== undefined) {
+      return state.collectionDocsOverrides[collectionId];
+    }
+    const detail = state.collectionDetails.get(collectionId);
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    const rawDesc = detail?.description ?? localCol?.description ?? "";
+    return docsEngine ? docsEngine.extractDescription(rawDesc) : String(rawDesc || "");
+  }
+
+  function setCollectionDocs(collectionId, markdown) {
+    if (!collectionId) return;
+    const text = String(markdown ?? "");
+    state.collectionDocsOverrides[collectionId] = text;
+    persistAuthAndDocsOverrides();
+
+    const detail = state.collectionDetails.get(collectionId);
+    if (detail) detail.description = text;
+    const localCol = state.localData.collections.find((c) => c.id === collectionId);
+    if (localCol) {
+      localCol.description = text;
+      persistLocalState();
+    }
+    if (els.colDocsDot) {
+      els.colDocsDot.classList.toggle("hidden", !text.trim());
+    }
+  }
+
+  function getRequestAuth(tab) {
+    if (!authEngine) return { type: "noauth", config: {} };
+    if (!tab) return authEngine.createEmptyAuthState("noauth");
+    if (!tab.auth) {
+      tab.auth = authEngine.parsePostmanAuth(tab.item?.auth, tab.collectionId ? "inherit" : "noauth");
+    }
+    return tab.auth;
+  }
+
+  function setRequestAuth(tab, authState) {
+    if (!tab || !authEngine) return;
+    const normalized = {
+      type: authState?.type || (tab.collectionId ? "inherit" : "noauth"),
+      config: { ...(authState?.config || {}) },
+    };
+    tab.auth = normalized;
+    if (tab.item?.id) {
+      state.requestAuthOverrides[tab.item.id] = normalized;
+      persistAuthAndDocsOverrides();
+      if (tab.item.isLocal) {
+        tab.item.auth = authEngine.serializePostmanAuth(normalized);
+        persistLocalState();
+      }
+    }
+    updateRequestAuthIndicator(tab);
+    renderRequestDocsPreview(tab);
+  }
+
+  function getRequestDocs(tab) {
+    if (!tab) return "";
+    if (typeof tab.description === "string") return tab.description;
+    const raw = tab.item?.description ?? "";
+    return docsEngine ? docsEngine.extractDescription(raw) : String(raw || "");
+  }
+
+  function setRequestDocs(tab, markdown) {
+    if (!tab) return;
+    const text = String(markdown ?? "");
+    tab.description = text;
+    if (tab.item?.id) {
+      state.requestDocsOverrides[tab.item.id] = text;
+      persistAuthAndDocsOverrides();
+      if (tab.item.isLocal) {
+        tab.item.description = text;
+        persistLocalState();
+      }
+    }
+    if (els.docsDot) {
+      els.docsDot.classList.toggle("hidden", !text.trim());
+    }
+  }
+
+  function updateRequestAuthIndicator(tab) {
+    if (!els.authDot || !authEngine || !tab) return;
+    const reqAuth = getRequestAuth(tab);
+    const colAuth = tab.collectionId ? getCollectionAuth(tab.collectionId) : null;
+    const active = authEngine.hasActiveAuth(reqAuth, colAuth);
+    els.authDot.classList.toggle("hidden", !active);
+  }
+
+  function updateCollectionAuthIndicator(collectionId) {
+    if (!els.colAuthDot || !authEngine) return;
+    const colAuth = getCollectionAuth(collectionId);
+    const active = authEngine.hasActiveAuth(colAuth, null);
+    els.colAuthDot.classList.toggle("hidden", !active);
+  }
+
+  function closeAuthDropdowns() {
+    if (els.reqAuthTypeMenu) {
+      els.reqAuthTypeMenu.classList.add("hidden");
+      els.reqAuthTypeBtn?.setAttribute("aria-expanded", "false");
+    }
+    if (els.colAuthTypeMenu) {
+      els.colAuthTypeMenu.classList.add("hidden");
+      els.colAuthTypeBtn?.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function renderAuthEditor({
+    typeBtn,
+    typeIcon,
+    typeLabel,
+    typeMenu,
+    fieldsContainer,
+    authState,
+    includeInherit = false,
+    parentCollectionId = null,
+    onChange,
+  }) {
+    if (!authEngine || !typeBtn || !typeMenu || !fieldsContainer) return;
+
+    const currentType = authState?.type || (includeInherit ? "inherit" : "noauth");
+    const meta = authEngine.getAuthTypeMeta(currentType);
+
+    typeIcon.innerHTML = getAuthIconSvg(meta.icon);
+    typeLabel.textContent = meta.label;
+
+    // Build custom grouped dropdown menu
+    typeMenu.innerHTML = "";
+    const availableTypes = authEngine.AUTH_TYPES.filter((t) => includeInherit || !t.requestOnly);
+    let lastGroup = null;
+    for (const t of availableTypes) {
+      if (lastGroup !== null && t.group !== lastGroup) {
+        const div = document.createElement("div");
+        div.className = "auth-dropdown-divider";
+        typeMenu.appendChild(div);
+      }
+      lastGroup = t.group;
+
+      const itemBtn = document.createElement("button");
+      itemBtn.type = "button";
+      itemBtn.className = `auth-dropdown-item${t.id === currentType ? " selected" : ""}`;
+      itemBtn.setAttribute("role", "option");
+      itemBtn.setAttribute("aria-selected", t.id === currentType ? "true" : "false");
+      itemBtn.innerHTML = `<span class="auth-dropdown-check">${t.id === currentType ? "✓" : ""}</span><span class="auth-type-icon">${getAuthIconSvg(t.icon)}</span><span>${escapeHtml(t.label)}</span>`;
+      itemBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const nextConfig = {};
+        for (const f of t.fields) {
+          if (authState?.config?.[f.key] !== undefined) {
+            nextConfig[f.key] = authState.config[f.key];
+          } else if (f.defaultValue !== undefined) {
+            nextConfig[f.key] = f.defaultValue;
+          }
+        }
+        closeAuthDropdowns();
+        onChange({ type: t.id, config: nextConfig }, true);
+      });
+      typeMenu.appendChild(itemBtn);
+    }
+
+    // Build right-side fields pane
+    fieldsContainer.innerHTML = "";
+    const titleEl = document.createElement("h3");
+    titleEl.className = "auth-config-title";
+    titleEl.textContent = meta.label;
+    fieldsContainer.appendChild(titleEl);
+
+    const descEl = document.createElement("p");
+    descEl.className = "auth-config-desc";
+    descEl.textContent = meta.description;
+    fieldsContainer.appendChild(descEl);
+
+    if (currentType === "inherit") {
+      const banner = document.createElement("div");
+      banner.className = "auth-inherited-banner";
+      if (parentCollectionId) {
+        const colSummary = state.collections.find((c) => c.id === parentCollectionId);
+        const colDetail = state.collectionDetails.get(parentCollectionId);
+        const colName = colDetail?.name || colSummary?.name || "Parent Collection";
+        const colAuth = getCollectionAuth(parentCollectionId);
+        const colMeta = authEngine.getAuthTypeMeta(colAuth.type);
+        banner.innerHTML = `<div class="auth-inherited-summary">Inheriting <strong>${escapeHtml(colMeta.label)}</strong> from collection <strong>${escapeHtml(colName)}</strong>.</div>`;
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "auth-inherited-link";
+        openBtn.textContent = "Configure collection authorization →";
+        openBtn.addEventListener("click", () => {
+          openCollectionConfigTab(parentCollectionId, "col-auth");
+        });
+        banner.appendChild(openBtn);
+      } else {
+        banner.innerHTML = `<div class="auth-inherited-summary">This scratch request does not belong to a collection. Choose an Auth type on the left or save it into a collection.</div>`;
+      }
+      fieldsContainer.appendChild(banner);
+      return;
+    }
+
+    if (!meta.fields.length) {
+      return;
+    }
+
+    const form = document.createElement("div");
+    form.className = "auth-fields-form";
+
+    for (const field of meta.fields) {
+      const row = document.createElement("div");
+      row.className = `auth-field-row${field.type === "textarea" ? " align-top" : ""}`;
+
+      const label = document.createElement("label");
+      label.className = "auth-field-label";
+      label.textContent = field.label;
+      row.appendChild(label);
+
+      const currentVal = authState?.config?.[field.key] ?? field.defaultValue ?? "";
+
+      if (field.type === "select") {
+        const wrap = document.createElement("div");
+        wrap.className = "auth-field-input-wrap";
+        const sel = document.createElement("select");
+        sel.className = "select-input";
+        for (const opt of field.options || []) {
+          const o = document.createElement("option");
+          o.value = opt.value;
+          o.textContent = opt.label;
+          sel.appendChild(o);
+        }
+        sel.value = currentVal;
+        sel.addEventListener("change", () => {
+          const next = {
+            type: currentType,
+            config: { ...(authState?.config || {}), [field.key]: sel.value },
+          };
+          authState.config = next.config;
+          onChange(next, false);
+        });
+        wrap.appendChild(sel);
+        row.appendChild(wrap);
+      } else if (field.type === "textarea") {
+        const ta = document.createElement("textarea");
+        ta.className = "auth-field-textarea";
+        ta.placeholder = field.placeholder || "";
+        ta.value = currentVal;
+        ta.spellcheck = false;
+        ta.addEventListener("input", () => {
+          const next = {
+            type: currentType,
+            config: { ...(authState?.config || {}), [field.key]: ta.value },
+          };
+          authState.config = next.config;
+          onChange(next, false);
+        });
+        row.appendChild(ta);
+      } else {
+        const wrap = document.createElement("div");
+        wrap.className = "auth-field-input-wrap";
+        const input = document.createElement("input");
+        input.type = field.type === "password" ? "password" : "text";
+        input.className = "text-input";
+        input.placeholder = field.placeholder || "";
+        input.value = currentVal;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.addEventListener("input", () => {
+          const next = {
+            type: currentType,
+            config: { ...(authState?.config || {}), [field.key]: input.value },
+          };
+          authState.config = next.config;
+          onChange(next, false);
+        });
+        wrap.appendChild(input);
+
+        if (field.type === "password") {
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = "btn btn-ghost btn-xs";
+          toggleBtn.textContent = "Show";
+          toggleBtn.addEventListener("click", () => {
+            const isHidden = input.type === "password";
+            input.type = isHidden ? "text" : "password";
+            toggleBtn.textContent = isHidden ? "Hide" : "Show";
+          });
+          wrap.appendChild(toggleBtn);
+        }
+
+        row.appendChild(wrap);
+      }
+
+      form.appendChild(row);
+    }
+
+    fieldsContainer.appendChild(form);
+  }
+
+  function renderRequestAuthTab(tab) {
+    if (!tab || !authEngine) return;
+    const authState = getRequestAuth(tab);
+    updateRequestAuthIndicator(tab);
+    renderAuthEditor({
+      typeBtn: els.reqAuthTypeBtn,
+      typeIcon: els.reqAuthTypeIcon,
+      typeLabel: els.reqAuthTypeLabel,
+      typeMenu: els.reqAuthTypeMenu,
+      fieldsContainer: els.reqAuthFields,
+      authState,
+      includeInherit: true,
+      parentCollectionId: tab.collectionId || null,
+      onChange: (nextAuth, rerender) => {
+        setRequestAuth(tab, nextAuth);
+        if (rerender) {
+          renderRequestAuthTab(tab);
+        }
+      },
+    });
+  }
+
+  function getAuthSummaryText(authState, collectionAuth = null) {
+    if (!authEngine) return "No Auth";
+    const resolved = authEngine.resolveEffectiveAuth(authState, collectionAuth);
+    const meta = authEngine.getAuthTypeMeta(resolved.type);
+    return resolved.inherited ? `${meta.label} (inherited from collection)` : meta.label;
+  }
+
+  function renderRequestDocsPreview(tab) {
+    if (!els.reqDocsPreview || !docsEngine || !tab) return;
+    const md = getRequestDocs(tab);
+    const method = (els.reqMethod.value || tab.method || "GET").toUpperCase();
+    const url = els.reqUrl.value || tab.url || "";
+    const colAuth = tab.collectionId ? getCollectionAuth(tab.collectionId) : null;
+    const authSummary = getAuthSummaryText(getRequestAuth(tab), colAuth);
+    const params = normalizeKeyValueList(tab.item?.queryParams);
+    const headers = normalizeKeyValueList(tab.item?.headers);
+    const body = ensureTabBody(tab);
+
+    let specHtml = `<div class="docs-spec-section">
+      <div class="docs-spec-heading">Request Summary</div>
+      <div class="docs-spec-endpoint-bar">
+        <span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span>
+        <span>${escapeHtml(url || "(No URL set)")}</span>
+      </div>
+      <div class="docs-spec-meta-row"><strong>Authorization:</strong> ${escapeHtml(authSummary)}</div>`;
+
+    if (params.length) {
+      specHtml += `<div class="docs-spec-meta-row"><strong>Query Parameters (${params.length}):</strong> ${params.map((p) => `<code>${escapeHtml(p.key)}</code>`).join(", ")}</div>`;
+    }
+    if (headers.length) {
+      specHtml += `<div class="docs-spec-meta-row"><strong>Headers (${headers.length}):</strong> ${headers.map((h) => `<code>${escapeHtml(h.key)}</code>`).join(", ")}</div>`;
+    }
+    if (body && body.mode && body.mode !== "none") {
+      specHtml += `<div class="docs-spec-meta-row"><strong>Body:</strong> <code>${escapeHtml(body.mode)}</code>${body.mode === "raw" ? ` (${escapeHtml(body.rawFormat || "json")})` : ""}</div>`;
+    }
+    specHtml += `</div>`;
+
+    els.reqDocsPreview.innerHTML = `<div class="docs-md">${docsEngine.renderMarkdownHtml(md)}</div>${specHtml}`;
+  }
+
+  function renderRequestDocsTab(tab) {
+    if (!tab || !els.reqDocsEditor) return;
+    const md = getRequestDocs(tab);
+    els.reqDocsEditor.value = md;
+    if (els.docsDot) {
+      els.docsDot.classList.toggle("hidden", !md.trim());
+    }
+    renderRequestDocsPreview(tab);
+  }
+
+  function setDocsViewMode(target, mode) {
+    if (target === "req") {
+      state.reqDocsMode = mode;
+      if (els.reqDocsBody) {
+        els.reqDocsBody.classList.remove("mode-preview", "mode-edit", "mode-split");
+        els.reqDocsBody.classList.add(`mode-${mode}`);
+      }
+      if (mode !== "edit") {
+        const tab = getActiveTab();
+        if (tab && tab.kind !== "collection") renderRequestDocsPreview(tab);
+      }
+    } else if (target === "col") {
+      state.colDocsMode = mode;
+      if (els.colDocsBody) {
+        els.colDocsBody.classList.remove("mode-preview", "mode-edit", "mode-split");
+        els.colDocsBody.classList.add(`mode-${mode}`);
+      }
+      if (mode !== "edit") {
+        const tab = getActiveTab();
+        if (tab && tab.kind === "collection") renderCollectionDocsPreview(tab.collectionId);
+      }
+    }
+    document.querySelectorAll(`.docs-mode-group[data-docs-target="${target}"] .docs-mode-btn`).forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.docsMode === mode);
+    });
+  }
+
+  function renderCollectionAuthTab(collectionId) {
+    if (!collectionId || !authEngine) return;
+    const authState = getCollectionAuth(collectionId);
+    updateCollectionAuthIndicator(collectionId);
+    renderAuthEditor({
+      typeBtn: els.colAuthTypeBtn,
+      typeIcon: els.colAuthTypeIcon,
+      typeLabel: els.colAuthTypeLabel,
+      typeMenu: els.colAuthTypeMenu,
+      fieldsContainer: els.colAuthFields,
+      authState,
+      includeInherit: false,
+      parentCollectionId: null,
+      onChange: (nextAuth, rerender) => {
+        setCollectionAuth(collectionId, nextAuth);
+        if (rerender) {
+          renderCollectionAuthTab(collectionId);
+        }
+        renderCollectionDocsPreview(collectionId);
+      },
+    });
+  }
+
+  function renderCollectionDocsPreview(collectionId) {
+    if (!els.colDocsPreview || !docsEngine || !collectionId) return;
+    const md = getCollectionDocs(collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    const colSummary = state.collections.find((c) => c.id === collectionId);
+    const colName = detail?.name || colSummary?.name || "Collection";
+    const items = detail?.items || [];
+    const flat = docsEngine.flattenCollectionRequests(items);
+    const authSummary = getAuthSummaryText(getCollectionAuth(collectionId), null);
+
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = `<div class="docs-md">${docsEngine.renderMarkdownHtml(md)}</div>`;
+
+    const spec = document.createElement("div");
+    spec.className = "docs-spec-section";
+    spec.innerHTML = `<div class="docs-spec-heading">Collection Overview</div>
+      <div class="docs-spec-meta-row"><strong>Authorization:</strong> ${escapeHtml(authSummary)}</div>
+      <div class="docs-spec-meta-row"><strong>Endpoints (${flat.length}):</strong></div>`;
+
+    if (flat.length) {
+      const list = document.createElement("div");
+      list.className = "docs-endpoints-list";
+      for (const { item, folderPath } of flat) {
+        const method = (item.method || "GET").toUpperCase();
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "docs-endpoint-card";
+        const reqDesc =
+          (item.id && state.requestDocsOverrides[item.id] !== undefined
+            ? state.requestDocsOverrides[item.id]
+            : docsEngine.extractDescription(item.description)) || "";
+        const firstLine = reqDesc.split("\n").find((l) => l.trim()) || "";
+        const fullName = folderPath.length ? `${folderPath.join(" / ")} / ${item.name || "Untitled"}` : (item.name || "Untitled");
+        card.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span>
+          <div class="docs-endpoint-info">
+            <div class="docs-endpoint-name">${escapeHtml(fullName)}</div>
+            <div class="docs-endpoint-url">${escapeHtml(item.url || "(No URL)")}</div>
+            ${firstLine ? `<div class="docs-endpoint-desc">${escapeHtml(firstLine)}</div>` : ""}
+          </div>`;
+        card.addEventListener("click", () => {
+          selectRequest(item, [colName, ...folderPath], collectionId);
+        });
+        list.appendChild(card);
+      }
+      spec.appendChild(list);
+    } else {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = detail && detail.loading ? "Loading collection endpoints..." : "No endpoints in this collection yet.";
+      spec.appendChild(empty);
+    }
+
+    wrapper.appendChild(spec);
+    els.colDocsPreview.innerHTML = "";
+    els.colDocsPreview.appendChild(wrapper);
+  }
+
+  function renderCollectionVarsTab(collectionId) {
+    if (!els.colVarsTabList || !collectionId) return;
+    const vars = getCollectionVars(collectionId);
+    const entries = Object.entries(vars);
+    if (els.colVarsTabCount) {
+      els.colVarsTabCount.textContent = entries.length ? `(${entries.length})` : "";
+    }
+    if (!entries.length) {
+      els.colVarsTabList.innerHTML = `<div class="empty-state">No collection variables yet. Add one below (e.g. <code>HOST</code>).</div>`;
+      return;
+    }
+    els.colVarsTabList.innerHTML = "";
+    for (const [k, v] of entries) {
+      const row = document.createElement("div");
+      row.className = "env-var-row";
+      row.innerHTML = `<span class="kv-key">${escapeHtml(k)}</span><input type="text" class="col-var-val-input" value="${escapeHtml(String(v))}" /><button class="btn btn-ghost btn-xs" title="Delete variable">×</button>`;
+      const valInput = row.querySelector(".col-var-val-input");
+      valInput.addEventListener("change", () => {
+        setCollectionVar(collectionId, k, valInput.value);
+      });
+      row.querySelector("button").addEventListener("click", () => {
+        deleteCollectionVar(collectionId, k);
+      });
+      els.colVarsTabList.appendChild(row);
+    }
+  }
+
+  function renderCollectionConfigView(collectionId) {
+    if (!collectionId) return;
+    const colSummary = state.collections.find((c) => c.id === collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    const colName = detail?.name || colSummary?.name || "Collection";
+    els.colConfigName.textContent = colName;
+
+    if (els.colConfigSync) {
+      if (colSummary?.isLocal) {
+        els.colConfigSync.innerHTML = `<span>Local</span>`;
+        els.colConfigSync.classList.remove("hidden");
+      } else {
+        els.colConfigSync.innerHTML = `${CLOUD_SYNCED_SVG}<span>Synced</span>`;
+        els.colConfigSync.classList.remove("hidden");
+      }
+    }
+
+    const flatCount = docsEngine && detail?.items ? docsEngine.flattenCollectionRequests(detail.items).length : 0;
+    if (els.colConfigEndpointCount) {
+      els.colConfigEndpointCount.textContent = `${flatCount} endpoint${flatCount === 1 ? "" : "s"}`;
+    }
+
+    const md = getCollectionDocs(collectionId);
+    if (els.colDocsEditor) els.colDocsEditor.value = md;
+    if (els.colDocsDot) els.colDocsDot.classList.toggle("hidden", !md.trim());
+
+    renderCollectionDocsPreview(collectionId);
+    renderCollectionAuthTab(collectionId);
+    renderCollectionVarsTab(collectionId);
+  }
+
+  function switchCollectionSubTab(tabName) {
+    const colPanel = els.collectionConfigView?.querySelector(".col-config-panel");
+    if (!colPanel) return;
+    colPanel.querySelectorAll('.tabs[data-tab-group="collection"] .tab').forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === tabName);
+    });
+    colPanel.querySelectorAll(".tab-panel").forEach((p) => {
+      p.classList.toggle("active", p.id === `tab-${tabName}`);
+    });
+  }
+
+  async function openCollectionConfigTab(collectionId, initialSubTab = null) {
+    if (!collectionId) return;
+    const tabId = `col-config:${collectionId}`;
+    const colSummary = state.collections.find((c) => c.id === collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    const name = detail?.name || colSummary?.name || "Collection";
+
+    let existing = state.openTabs.find((t) => t.id === tabId);
+    if (!existing) {
+      existing = {
+        id: tabId,
+        kind: "collection",
+        collectionId,
+        name,
+      };
+      state.openTabs.push(existing);
+    } else {
+      existing.name = name;
+    }
+
+    activateTab(tabId);
+    if (initialSubTab) {
+      switchCollectionSubTab(initialSubTab);
+    }
+
+    if (!state.collectionDetails.has(collectionId)) {
+      await ensureCollectionLoaded(collectionId);
+      if (state.activeTabId === tabId) {
+        renderCollectionConfigView(collectionId);
       }
     }
   }
@@ -1891,6 +2685,27 @@
         interpolatedHeaders[interpolateFn(k, effectiveVars)] = interpolateFn(String(v), effectiveVars);
       }
       reqHeadersObj = interpolatedHeaders;
+    }
+
+    // 2b. Apply Authorization (request auth or inherited collection auth)
+    if (authEngine && activeTab) {
+      const reqAuth = getRequestAuth(activeTab);
+      const colAuth = activeCollectionId ? getCollectionAuth(activeCollectionId) : null;
+      const authRes = await authEngine.applyAuthToRequest({
+        url: reqUrl,
+        headers: reqHeadersObj,
+        auth: reqAuth,
+        collectionAuth: colAuth,
+        vars: effectiveVars,
+        interpolate: interpolateFn,
+      });
+      reqUrl = authRes.url;
+      reqHeadersObj = authRes.headers;
+      if (authRes.notes && authRes.notes.length) {
+        for (const note of authRes.notes) {
+          allLogs.push(`[auth] ${note}`);
+        }
+      }
     }
 
     let payload;
@@ -2313,6 +3128,8 @@
         headers: normalizeKeyValueList(tab.item?.headers),
         queryParams: normalizeKeyValueList(tab.item?.queryParams),
         body: serializedBody,
+        auth: authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : null,
+        description: getRequestDocs(tab),
       });
 
       if (saved) {
@@ -2563,7 +3380,173 @@
       hideVarInspectPopover();
       hideVarAutocomplete();
     }
+    if (
+      els.reqAuthSelectWrap &&
+      !els.reqAuthSelectWrap.contains(e.target) &&
+      els.reqAuthTypeMenu &&
+      !els.reqAuthTypeMenu.classList.contains("hidden")
+    ) {
+      els.reqAuthTypeMenu.classList.add("hidden");
+      els.reqAuthTypeBtn?.setAttribute("aria-expanded", "false");
+    }
+    if (
+      els.colAuthSelectWrap &&
+      !els.colAuthSelectWrap.contains(e.target) &&
+      els.colAuthTypeMenu &&
+      !els.colAuthTypeMenu.classList.contains("hidden")
+    ) {
+      els.colAuthTypeMenu.classList.add("hidden");
+      els.colAuthTypeBtn?.setAttribute("aria-expanded", "false");
+    }
   });
+
+  // Authorization dropdown & reset listeners (Request & Collection)
+  if (els.reqAuthTypeBtn && els.reqAuthTypeMenu) {
+    els.reqAuthTypeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = els.reqAuthTypeMenu.classList.contains("hidden");
+      closeAuthDropdowns();
+      if (willOpen) {
+        els.reqAuthTypeMenu.classList.remove("hidden");
+        els.reqAuthTypeBtn.setAttribute("aria-expanded", "true");
+      }
+    });
+  }
+
+  if (els.reqAuthResetBtn) {
+    els.reqAuthResetBtn.addEventListener("click", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind === "collection" || !authEngine) return;
+      const defaultType = tab.collectionId ? "inherit" : "noauth";
+      setRequestAuth(tab, authEngine.createEmptyAuthState(defaultType));
+      renderRequestAuthTab(tab);
+    });
+  }
+
+  if (els.colAuthTypeBtn && els.colAuthTypeMenu) {
+    els.colAuthTypeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = els.colAuthTypeMenu.classList.contains("hidden");
+      closeAuthDropdowns();
+      if (willOpen) {
+        els.colAuthTypeMenu.classList.remove("hidden");
+        els.colAuthTypeBtn.setAttribute("aria-expanded", "true");
+      }
+    });
+  }
+
+  if (els.colAuthResetBtn) {
+    els.colAuthResetBtn.addEventListener("click", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind !== "collection" || !authEngine) return;
+      setCollectionAuth(tab.collectionId, authEngine.createEmptyAuthState("noauth"));
+      renderCollectionAuthTab(tab.collectionId);
+      renderCollectionDocsPreview(tab.collectionId);
+    });
+  }
+
+  // Docs mode toggle, editors & Copy Markdown listeners
+  document.querySelectorAll(".docs-mode-group").forEach((group) => {
+    const target = group.dataset.docsTarget;
+    group.querySelectorAll(".docs-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setDocsViewMode(target, btn.dataset.docsMode);
+      });
+    });
+  });
+
+  if (els.reqDocsEditor) {
+    els.reqDocsEditor.addEventListener("input", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind === "collection") return;
+      setRequestDocs(tab, els.reqDocsEditor.value);
+      if (state.reqDocsMode !== "edit") {
+        renderRequestDocsPreview(tab);
+      }
+    });
+  }
+
+  if (els.colDocsEditor) {
+    els.colDocsEditor.addEventListener("input", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind !== "collection") return;
+      setCollectionDocs(tab.collectionId, els.colDocsEditor.value);
+      if (state.colDocsMode !== "edit") {
+        renderCollectionDocsPreview(tab.collectionId);
+      }
+    });
+  }
+
+  if (els.reqDocsCopyMd) {
+    els.reqDocsCopyMd.addEventListener("click", async () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind === "collection" || !docsEngine) return;
+      const colAuth = tab.collectionId ? getCollectionAuth(tab.collectionId) : null;
+      const md = docsEngine.generateRequestMarkdown({
+        name: tab.name,
+        method: els.reqMethod.value || tab.method,
+        url: els.reqUrl.value || tab.url,
+        description: getRequestDocs(tab),
+        authSummary: getAuthSummaryText(getRequestAuth(tab), colAuth),
+        queryParams: tab.item?.queryParams,
+        headers: tab.item?.headers,
+        body: ensureTabBody(tab),
+      });
+      try {
+        await navigator.clipboard.writeText(md);
+        const orig = els.reqDocsCopyMd.textContent;
+        els.reqDocsCopyMd.textContent = "Copied!";
+        setTimeout(() => {
+          els.reqDocsCopyMd.textContent = orig;
+        }, 1500);
+      } catch {
+        // Clipboard unavailable
+      }
+    });
+  }
+
+  if (els.colDocsCopyMd) {
+    els.colDocsCopyMd.addEventListener("click", async () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind !== "collection" || !docsEngine) return;
+      const colId = tab.collectionId;
+      const detail = state.collectionDetails.get(colId);
+      const colSummary = state.collections.find((c) => c.id === colId);
+      const md = docsEngine.generateCollectionMarkdown({
+        name: detail?.name || colSummary?.name || "Collection",
+        description: getCollectionDocs(colId),
+        authSummary: getAuthSummaryText(getCollectionAuth(colId), null),
+        variables: getCollectionVars(colId),
+        items: detail?.items || [],
+        getRequestDescription: (item) =>
+          item.id && state.requestDocsOverrides[item.id] !== undefined
+            ? state.requestDocsOverrides[item.id]
+            : docsEngine.extractDescription(item.description),
+      });
+      try {
+        await navigator.clipboard.writeText(md);
+        const orig = els.colDocsCopyMd.textContent;
+        els.colDocsCopyMd.textContent = "Copied!";
+        setTimeout(() => {
+          els.colDocsCopyMd.textContent = orig;
+        }, 1500);
+      } catch {
+        // Clipboard unavailable
+      }
+    });
+  }
+
+  if (els.colVarsTabAddBtn) {
+    els.colVarsTabAddBtn.addEventListener("click", () => {
+      const tab = getActiveTab();
+      if (!tab || tab.kind !== "collection") return;
+      const k = els.colVarsTabAddKey.value.trim();
+      if (!k) return;
+      setCollectionVar(tab.collectionId, k, els.colVarsTabAddVal.value);
+      els.colVarsTabAddKey.value = "";
+      els.colVarsTabAddVal.value = "";
+    });
+  }
 
   // Environment selector & popover listeners
   els.envSelect.addEventListener("change", async (e) => {
