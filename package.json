@@ -27,6 +27,10 @@
     "build:rust:windows:amd64": "cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc",
     "build:rust:windows:arm64": "cargo build --release --manifest-path src-tauri/Cargo.toml --target aarch64-pc-windows-msvc",
     "build:rust:linux:amd64": "cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-unknown-linux-gnu",
-    "build:rust:linux:arm64": "cargo build --release --manifest-path src-tauri/Cargo.toml --target aarch64-unknown-linux-gnu"
+    "build:rust:linux:arm64": "cargo build --release --manifest-path src-tauri/Cargo.toml --target aarch64-unknown-linux-gnu",
+    "version:bump": "node scripts/bump-version.mjs",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major"
   }
 }
