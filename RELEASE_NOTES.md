@@ -6,10 +6,18 @@ Initial release of **Postman Lightweight** — a fast, native desktop API client
 
 - **Native Tauri v2 Desktop App**: Lightweight native WebView + Rust backend (`reqwest`) with a familiar Postman desktop layout (activity rail, collections explorer, request tabs, method/URL bar, split request/response workbench, and status bar).
 - **Welcome & Postman CLI Pre-check**: Verifies `postman` CLI installation and authentication (`postman --version` & `postman whoami --json`) on startup, with copyable setup commands if anything is missing.
-- **Postman Cloud Sync via Postman CLI**:
+- **Postman Cloud Sync with Lazy Loading & Caching**:
   - Browse Postman workspaces, collections, nested folders, and V3 HTTP requests.
+  - Lazy-loads collection trees on demand and caches them in memory for faster workspace startup and switching.
   - Changes stay synced with your authenticated Postman account.
-- **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, and response headers.
+- **Full Request Body Editor**:
+  - Choose between `none`, `form-data` (text & file fields), `x-www-form-urlencoded`, `raw` (`JSON`, `Text`, `JavaScript`, `HTML`, `XML`), `binary` file upload, and `GraphQL` (query + variables).
+  - Live JSON syntax highlighting and one-click **Beautify** for JSON bodies and GraphQL variables.
+- **Response Viewer & Cookies Inspector**:
+  - Native Rust HTTP engine supporting `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` without CORS or Mixed Content restrictions.
+  - Displays status badges, timing, size, pretty-printed JSON bodies, and response headers.
+  - Dedicated **Cookies** tab that parses `Set-Cookie` headers into a structured table (Name, Value, Domain, Path, Expires, HttpOnly, Secure) with a live count badge.
+- **Scripting Support**: Built-in pre-request and post-response script execution (`pm` API) for environment variables, dynamic payloads, and response tests.
 - **Cross-Platform Builds**: Automated CI/CD builds for macOS, Windows, and Linux on both `arm64` and `amd64`.
 
 ## Supported Platforms & Downloads

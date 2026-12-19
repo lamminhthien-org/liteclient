@@ -17,7 +17,7 @@ A fast, native desktop API client built with **Tauri v2 + Rust**, powered direct
 
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
-│  Tauri v2 Native Desktop UI (dist/index.html, styles.css, app.js)  │
+│  Tauri v2 Native Desktop UI (frontend/index.html, styles.css, app.js) │
 │   ├── Welcome / Pre-check (CLI installed + logged-in check)        │
 │   ├── Postman Desktop Layout (Activity Rail, Collections, Tabs)    │
 │   └── Request Editor & Response Viewer                             │
@@ -103,7 +103,7 @@ cargo test --manifest-path src-tauri/Cargo.toml live_demo_workspace_roundtrip --
 
 ```text
 postman-lightweight/
-├── dist/
+├── frontend/
 │   ├── index.html               # Native desktop UI + Welcome pre-check screen
 │   ├── styles.css               # Postman-inspired dark desktop theme
 │   └── app.js                   # Workspace/collection tree, tabs, history, HTTP runner
