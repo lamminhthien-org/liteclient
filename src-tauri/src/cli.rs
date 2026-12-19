@@ -98,6 +98,8 @@ pub struct CollectionItem {
     #[serde(default)]
     pub auth: Option<Value>,
     #[serde(default)]
+    pub scripts: Option<Value>,
+    #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
 
@@ -618,6 +620,11 @@ pub fn write_local_sync_workspace_files(
             if let Some(auth) = &item.auth {
                 if !auth.is_null() {
                     req_obj.insert("auth".to_string(), auth.clone());
+                }
+            }
+            if let Some(scripts) = &item.scripts {
+                if !scripts.is_null() {
+                    req_obj.insert("scripts".to_string(), scripts.clone());
                 }
             }
 
@@ -1264,6 +1271,7 @@ mod tests {
                     query_params: None,
                     body: None,
                     auth: None,
+                    scripts: Some(serde_json::json!({ "postResponse": "pm.test('ok', () => {});" })),
                     items: vec![],
                 }],
             }],

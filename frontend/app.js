@@ -3360,11 +3360,136 @@
 
   els.newTabBtn.addEventListener("click", openNewScratchTab);
 
+  const sidebarEl = document.querySelector(".sidebar");
+  const mainPaneEl = document.querySelector(".main-pane");
+  const journeyStudioViewEl = document.getElementById("journey-studio-view");
+  let journeyMounted = false;
+
+  function createJourneyHost() {
+    return {
+      getWorkspaceCollections() {
+        const list = [];
+        const seen = new Set();
+        for (const col of state.localData?.collections || []) {
+          if (col && !seen.has(col.id)) {
+            seen.add(col.id);
+            list.push(col);
+          }
+        }
+        if (state.collectionDetails && typeof state.collectionDetails.values === "function") {
+          for (const col of state.collectionDetails.values()) {
+            if (col && !seen.has(col.id)) {
+              seen.add(col.id);
+              list.push(col);
+            }
+          }
+        }
+        return list;
+      },
+      getActiveEnvVars() {
+        const env = state.environments?.[state.activeEnvKey];
+        return env && env.vars ? { ...env.vars } : {};
+      },
+      async sendRequest({ method, url, headers = {}, body = null }) {
+        const start = performance.now();
+        const tauriInvoke = window.__TAURI__?.core?.invoke;
+        if (typeof tauriInvoke === "function") {
+          let bodyBase64 = null;
+          if (body !== null && body !== undefined && String(body).length > 0 && method !== "GET" && method !== "HEAD") {
+            const bytes = new TextEncoder().encode(String(body));
+            let binary = "";
+            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            bodyBase64 = btoa(binary);
+          }
+          const resp = await tauriInvoke("proxy_request", {
+            request: {
+              url,
+              method,
+              headers: Object.entries(headers || {}),
+              bodyBase64,
+              timeoutMs: 30000,
+              followRedirects: true,
+            },
+          });
+          const rawBytes = resp.bodyBase64
+            ? Uint8Array.from(atob(resp.bodyBase64), (c) => c.charCodeAt(0))
+            : new Uint8Array();
+          const bodyText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
+          return {
+            status: resp.status,
+            statusText: resp.statusText || "",
+            headers: resp.headers || {},
+            bodyText,
+            durationMs: resp.durationMs ?? Math.round(performance.now() - start),
+          };
+        }
+
+        const resp = await fetch(url, {
+          method,
+          headers,
+          body: method === "GET" || method === "HEAD" || !body ? undefined : String(body),
+        });
+        const bodyText = await resp.text();
+        const respHeaders = {};
+        resp.headers.forEach((v, k) => {
+          respHeaders[k] = v;
+        });
+        return {
+          status: resp.status,
+          statusText: resp.statusText || "",
+          headers: respHeaders,
+          bodyText,
+          durationMs: Math.round(performance.now() - start),
+        };
+      },
+      saveGeneratedCollection(generatedCol) {
+        if (!generatedCol || !state.localData) return null;
+        if (!Array.isArray(state.localData.collections)) {
+          state.localData.collections = [];
+        }
+        const existingIdx = state.localData.collections.findIndex(
+          (c) => c.name === generatedCol.name && c.isLocal
+        );
+        if (existingIdx >= 0) {
+          generatedCol.id = state.localData.collections[existingIdx].id;
+          state.localData.collections[existingIdx] = generatedCol;
+        } else {
+          state.localData.collections.push(generatedCol);
+        }
+        state.expandedIds.add(generatedCol.id);
+        persistLocalState();
+        if (state.activeWorkspaceId === LOCAL_WORKSPACE_ID) {
+          loadCollections(LOCAL_WORKSPACE_ID);
+        }
+        return generatedCol;
+      },
+      saveAndSyncToPostman(generatedCol) {
+        const saved = this.saveGeneratedCollection(generatedCol);
+        openSyncModal();
+        return saved;
+      },
+    };
+  }
+
   document.querySelectorAll(".rail-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const view = btn.dataset.rail;
+      const isJourney = view === "journey";
+
+      if (sidebarEl) sidebarEl.classList.toggle("hidden", isJourney);
+      if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isJourney);
+      if (journeyStudioViewEl) journeyStudioViewEl.classList.toggle("hidden", !isJourney);
+
+      if (isJourney) {
+        if (!journeyMounted && window.JourneyStudio && journeyStudioViewEl) {
+          window.JourneyStudio.mount(journeyStudioViewEl, createJourneyHost());
+          journeyMounted = true;
+        }
+        return;
+      }
+
       const isHistory = view === "history";
       els.sidebarHeading.textContent = isHistory ? "History" : "Collections";
       els.collectionTree.classList.toggle("hidden", isHistory);

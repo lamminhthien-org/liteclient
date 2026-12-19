@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Postman Lightweight</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="journey-studio.bundle.css" />
   </head>
   <body>
     <!-- Welcome / Pre-check Screen -->
@@ -199,6 +200,11 @@
           <button class="rail-btn" data-rail="history" title="History">
             <span class="rail-icon">◷</span>
             <span class="rail-label">History</span>
+          </button>
+          <button class="rail-btn" data-rail="journey" title="API Journey (Experimental Workflow Builder)">
+            <span class="rail-icon">⛓</span>
+            <span class="rail-label">Journey</span>
+            <span class="rail-exp-pill">EXP</span>
           </button>
         </nav>
 
@@ -609,6 +615,9 @@
             </div>
           </div>
         </main>
+
+        <!-- Experimental API Journey (React Flow) Studio -->
+        <section id="journey-studio-view" class="journey-studio-view hidden" aria-label="API Journey Workflow Studio"></section>
       </div>
 
       <!-- Bottom Status Bar (like real Postman) -->
@@ -685,6 +694,8 @@
     <script src="docs-engine.js"></script>
     <script src="local-store.js"></script>
     <script src="cloud-cache.js"></script>
+    <script src="journey-engine.js"></script>
+    <script src="journey-studio.bundle.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

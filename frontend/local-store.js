@@ -77,6 +77,7 @@
       body: reqInput.body || null,
       auth: reqInput.auth || null,
       description: reqInput.description ?? null,
+      scripts: reqInput.scripts ?? null,
     };
 
     const existingIdx = col.items.findIndex((i) => i.id === reqId);
@@ -140,6 +141,7 @@
             body: item.body || null,
             auth: item.auth || null,
             description: item.description ?? null,
+            scripts: item.scripts ?? null,
             items: [],
           })),
         };

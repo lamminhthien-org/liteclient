@@ -1,22 +1,19 @@
-# Postman Lightweight v1.0.5 Release Notes
+# Postman Lightweight v1.1.0 Release Notes
 
-Release **v1.0.5** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.1.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
 
-## What's New in v1.0.5
+## What's New in v1.1.0
 
-- **Multiple Authorization Types & Collection Auth Inheritance**:
-  - Added full **Authorization** tab support for requests and collections, including **Inherit auth from parent**, **No Auth**, **API Key**, **Basic Auth**, **Bearer Token**, **Digest Auth**, **Hawk Authentication**, **JWT Bearer**, **OAuth 1.0**, **OAuth 2.0**, **Akamai EdgeGrid**, **ASAP (Atlassian)**, **AWS Signature**, and **NTLM Authentication**.
-  - Supports variable interpolation (`{{variable}}`), automatic authorization header/query parameter generation on send, and per-request auth overrides with one-click reset to parent inheritance.
-- **API Documentation Tab (Markdown Viewer & Editor)**:
-  - Added a **Docs** tab for both requests and collections with **Preview**, **Edit**, and **Split** modes plus one-click **Copy Markdown**.
-  - Parses Postman V2.1/V3 descriptions and renders Markdown safely with headings, code blocks, tables, lists, links, and inline formatting.
-- **Inline `{{variable}}` Highlighting & Hover Inspect Popover (Body, Params & URL)**:
-  - Extended resolved/unresolved `{{variable}}` highlighting to raw request bodies (JSON, Text, JavaScript, HTML, XML), GraphQL variables, `form-data`, `x-www-form-urlencoded`, and Query Params.
-  - Hovering or clicking any `{{variable}}` token in the URL bar, Body, or Params now opens an anchored popover to inspect or edit its value in place with live highlight updates.
-- **Editable Query Params with Two-Way URL Sync**:
-  - Upgraded the **Params** tab with enable/disable checkboxes, **+ Add param** and remove (`×`) buttons, and live two-way synchronization with the request URL while preserving `{{variable}}` placeholders and disabled parameters.
-- **Reliable Sign Out Without Interactive CLI Prompt**:
-  - Fixed sign out to clear `~/.postman/postmanrc` login credentials directly instead of hanging on an interactive `postman logout` CLI prompt.
+- **API Journey / Workflow Builder (Experimental — React Flow)**:
+  - Added a new **Journey (`EXP`)** view in the left activity rail powered by **React Flow** (`@xyflow/react`) for visually designing end-to-end API flows.
+  - **Drag-and-Drop Canvas**: Drag requests from your workspace collections (or blank HTTP steps) onto the canvas and connect them with animated data-flow edges.
+  - **Visual Output Property Extraction & Random Array Picking**: Inspect live JSON responses from any step and bind exact fields (e.g. `token`, `user.id`) or **random / first / last / indexed array items** (e.g. `posts[random].id`) into reusable `{{variables}}` for downstream steps.
+  - **Live Journey Runner**: Execute entire multi-step workflows directly on the canvas with real-time step status indicators, timing, assertions, and live extracted variable chips.
+- **Postman Collection Test Script Generation & Cloud Storage**:
+  - Automatically compiles visual journeys into ordered Postman collections with collection-level and per-step `pm.test(...)` assertions, data extraction scripts (including `Math.random()` array item selection), and `postman.setNextRequest(...)` chaining.
+  - Supports **Save to Local Collection**, **Store in Postman Cloud** (with request `scripts` now preserved in LocalStore and Postman Cloud sync), and **Export Postman v2.1 JSON** (`.postman_collection.json`).
+- **Built-In Social Feed Demo Journey & Example Backend**:
+  - Added a zero-dependency example backend (`npm run demo:server`) and a one-click **Load Social Demo** journey (`Login → List Posts → Pick Random Post ID → Post Detail → Like → Comment → Share → Logout`) for immediate end-to-end testing.
 
 ## Highlights
 
