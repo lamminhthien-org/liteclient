@@ -1,6 +1,16 @@
-# Postman Lightweight v0.1.0 Release Notes
+# Postman Lightweight v1.0.3 Release Notes
 
-Initial release of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.0.3** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+
+## What's New in v1.0.3
+
+- **Cloud Sync Status & Icon Indicators**:
+  - Added green cloud-check sync icons next to synced collections, API requests, open request tabs, and a **Synced** badge in the active request header.
+  - Added blue spinning sync indicators while loading collections from Postman Cloud and on the refresh button.
+- **Documentation & Screenshots**:
+  - Updated `README.md` with screenshots showcasing Cloud Sync status indicators and `GET`, `POST`, `PUT`, and `DELETE` request workflows.
+- **CI / Homebrew Tap Fix**:
+  - Fixed Linux `.AppImage` URL normalization (replacing spaces with dots) when publishing to the Homebrew tap.
 
 ## Highlights
 
