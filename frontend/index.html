@@ -65,7 +65,10 @@
 
         <div class="welcome-actions">
           <button id="recheck-btn" class="btn btn-ghost">Re-check Setup</button>
-          <button id="continue-btn" class="btn btn-primary" disabled>Continue to Workspace →</button>
+          <div class="welcome-actions-right">
+            <button id="continue-offline-btn" class="btn btn-ghost">Use without Login</button>
+            <button id="continue-btn" class="btn btn-primary" disabled>Continue to Workspace →</button>
+          </div>
         </div>
       </div>
     </div>
@@ -86,6 +89,9 @@
             </select>
             <button id="refresh-btn" class="btn btn-ghost btn-sm" title="Refresh workspaces and collections">
               ↻ Refresh
+            </button>
+            <button id="sync-local-btn" class="btn btn-primary btn-sm hidden" title="Sync local collections & environments to a new Postman Cloud workspace">
+              ☁ Sync Local → Cloud
             </button>
           </div>
         </div>
@@ -141,7 +147,10 @@
         <aside class="sidebar">
           <div class="sidebar-header">
             <span id="sidebar-heading" class="sidebar-title">Collections</span>
-            <span id="collection-count" class="badge">0</span>
+            <div class="sidebar-header-actions">
+              <button id="new-local-col-btn" class="btn btn-ghost btn-xs hidden" title="Create a new local collection">+ New</button>
+              <span id="collection-count" class="badge">0</span>
+            </div>
           </div>
           <div class="sidebar-search">
             <input
@@ -172,6 +181,7 @@
             <span id="active-request-path" class="request-path"></span>
             <span id="active-request-name" class="request-name">Untitled Request</span>
             <span id="active-request-sync" class="cloud-synced-badge hidden" title="Synced to Postman Cloud"></span>
+            <button id="save-local-btn" class="btn btn-ghost btn-xs save-local-btn" title="Save this request to a local collection">Save Local</button>
           </div>
 
           <!-- URL & Send Bar -->
@@ -411,9 +421,55 @@
       </footer>
     </div>
 
+    <!-- Sync Local Data to Postman Cloud Modal -->
+    <div id="sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="sync-modal-title" class="modal-title">Sync Local Data to New Workspace</h2>
+          <button id="sync-modal-close" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-subtitle">
+          Choose which local collections and environments to push into a brand-new workspace in your authorized Postman account.
+        </p>
+
+        <div class="modal-field-row">
+          <div class="modal-field" style="flex: 2;">
+            <label for="sync-ws-name" class="modal-label">New Workspace Name</label>
+            <input id="sync-ws-name" type="text" class="text-input" value="Local Sync Workspace" placeholder="e.g. My API Workspace" />
+          </div>
+          <div class="modal-field" style="flex: 1;">
+            <label for="sync-ws-visibility" class="modal-label">Visibility</label>
+            <select id="sync-ws-visibility" class="select-input">
+              <option value="personal">Personal</option>
+              <option value="private">Private</option>
+              <option value="team">Team</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <div class="modal-label">Local Collections</div>
+          <div id="sync-collections-list" class="sync-checklist"></div>
+        </div>
+
+        <div class="modal-section">
+          <div class="modal-label">Local Environments</div>
+          <div id="sync-envs-list" class="sync-checklist"></div>
+        </div>
+
+        <div id="sync-status-msg" class="sync-status-msg hidden"></div>
+
+        <div class="modal-actions">
+          <button id="sync-cancel-btn" class="btn btn-ghost">Cancel</button>
+          <button id="sync-confirm-btn" class="btn btn-primary">Create Workspace &amp; Sync</button>
+        </div>
+      </div>
+    </div>
+
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
     <script src="body-engine.js"></script>
+    <script src="local-store.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

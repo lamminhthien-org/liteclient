@@ -1,5 +1,7 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -109,6 +111,48 @@ pub struct CollectionDetail {
     pub items: Vec<CollectionItem>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSyncCollection {
+    pub name: String,
+    #[serde(default)]
+    pub items: Vec<CollectionItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSyncEnvironment {
+    pub name: String,
+    #[serde(default)]
+    pub vars: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSyncPayload {
+    pub workspace_name: String,
+    #[serde(default = "default_visibility")]
+    pub visibility: String,
+    #[serde(default)]
+    pub collections: Vec<LocalSyncCollection>,
+    #[serde(default)]
+    pub environments: Vec<LocalSyncEnvironment>,
+}
+
+fn default_visibility() -> String {
+    "personal".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncResult {
+    pub workspace_id: String,
+    pub workspace_name: String,
+    pub collections_synced: usize,
+    pub environments_synced: usize,
+    pub push_output: Option<String>,
+}
+
 /// Resolves the `postman` CLI executable path.
 pub fn find_postman_binary() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("POSTMAN_CLI_PATH") {
@@ -149,15 +193,25 @@ pub fn find_postman_binary() -> Option<PathBuf> {
 }
 
 async fn run_postman(args: &[&str]) -> Result<String, CliError> {
-    let bin = find_postman_binary().ok_or(CliError::BinaryNotFound)?;
-    tracing::debug!(bin = %bin.display(), ?args, "Executing postman CLI");
+    run_postman_in_dir(args, None).await
+}
 
-    let output = Command::new(&bin)
-        .args(args)
+async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String, CliError> {
+    let bin = find_postman_binary().ok_or(CliError::BinaryNotFound)?;
+    tracing::debug!(bin = %bin.display(), ?args, ?dir, "Executing postman CLI");
+
+    let mut cmd = Command::new(&bin);
+    cmd.args(args)
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    if let Some(cwd) = dir {
+        cmd.current_dir(cwd);
+    }
+
+    let output = cmd
         .output()
         .await
         .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
@@ -287,6 +341,209 @@ pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, Cli
     parse_collection_detail_json(&stdout)
 }
 
+pub fn sanitize_fs_name(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(|c| c == '.' || c == ' ' || c == '-');
+    if trimmed.is_empty() {
+        "untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn parse_created_workspace_json(raw: &str) -> Result<(String, String), CliError> {
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    let ws = val.get("workspace").unwrap_or(&val);
+    let id = ws
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| CliError::ParseFailed("Missing workspace id in CLI response".to_string()))?;
+    let name = ws
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("New Workspace")
+        .to_string();
+    Ok((id, name))
+}
+
+pub fn write_local_sync_workspace_files(
+    dir: &Path,
+    payload: &LocalSyncPayload,
+) -> Result<(), CliError> {
+    let collections_root = dir.join("postman").join("collections");
+    if !payload.collections.is_empty() {
+        fs::create_dir_all(&collections_root)
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to create collections dir: {e}")))?;
+    }
+
+    for (col_idx, col) in payload.collections.iter().enumerate() {
+        let base_name = sanitize_fs_name(&col.name);
+        let col_dir = collections_root.join(if col_idx == 0 {
+            base_name.clone()
+        } else {
+            format!("{base_name}-{col_idx}")
+        });
+        let resources_dir = col_dir.join(".resources");
+        fs::create_dir_all(&resources_dir)
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to create collection dir: {e}")))?;
+
+        let def_json = serde_json::json!({
+            "$kind": "collection",
+            "name": col.name,
+        });
+        fs::write(
+            resources_dir.join("definition.yaml"),
+            serde_json::to_string_pretty(&def_json).unwrap_or_default(),
+        )
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write definition.yaml: {e}")))?;
+
+        for (req_idx, item) in col.items.iter().enumerate() {
+            let req_base = sanitize_fs_name(&item.name);
+            let req_filename = format!("{req_base}-{req_idx}.request.yaml");
+            let mut req_obj = serde_json::Map::new();
+            req_obj.insert("$kind".to_string(), Value::String("http-request".to_string()));
+            req_obj.insert("name".to_string(), Value::String(item.name.clone()));
+            req_obj.insert(
+                "method".to_string(),
+                Value::String(item.method.clone().unwrap_or_else(|| "GET".to_string())),
+            );
+            req_obj.insert(
+                "url".to_string(),
+                Value::String(item.url.clone().unwrap_or_default()),
+            );
+            if let Some(headers) = &item.headers {
+                req_obj.insert("headers".to_string(), headers.clone());
+            }
+            if let Some(query_params) = &item.query_params {
+                req_obj.insert("queryParams".to_string(), query_params.clone());
+            }
+            if let Some(body) = &item.body {
+                req_obj.insert("body".to_string(), body.clone());
+            }
+
+            fs::write(
+                col_dir.join(req_filename),
+                serde_json::to_string_pretty(&Value::Object(req_obj)).unwrap_or_default(),
+            )
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to write request file: {e}")))?;
+        }
+    }
+
+    if !payload.environments.is_empty() {
+        let envs_root = dir.join("postman").join("environments");
+        fs::create_dir_all(&envs_root)
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to create environments dir: {e}")))?;
+
+        for (env_idx, env) in payload.environments.iter().enumerate() {
+            let env_base = sanitize_fs_name(&env.name);
+            let env_filename = format!("{env_base}-{env_idx}.environment.yaml");
+            let values: Vec<Value> = env
+                .vars
+                .iter()
+                .map(|(k, v)| {
+                    serde_json::json!({
+                        "key": k,
+                        "value": v,
+                        "enabled": true
+                    })
+                })
+                .collect();
+            let env_json = serde_json::json!({
+                "$kind": "environment",
+                "name": env.name,
+                "values": values
+            });
+            fs::write(
+                envs_root.join(env_filename),
+                serde_json::to_string_pretty(&env_json).unwrap_or_default(),
+            )
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to write environment file: {e}")))?;
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn sync_local_to_new_workspace(
+    payload: LocalSyncPayload,
+) -> Result<SyncResult, CliError> {
+    let ws_name = payload.workspace_name.trim();
+    if ws_name.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "Workspace name must not be empty".to_string(),
+        });
+    }
+
+    let visibility = match payload.visibility.trim().to_ascii_lowercase().as_str() {
+        "personal" | "private" | "team" | "public" | "partner" => {
+            payload.visibility.trim().to_ascii_lowercase()
+        }
+        _ => "personal".to_string(),
+    };
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staging_dir = std::env::temp_dir().join(format!("postman-lightweight-sync-{nonce}"));
+    fs::create_dir_all(&staging_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+
+    let result = async {
+        let staging_str = staging_dir.to_string_lossy().to_string();
+        let create_out = run_postman(&[
+            "workspace",
+            "create",
+            "--visibility",
+            &visibility,
+            "--name",
+            ws_name,
+            "--path",
+            &staging_str,
+            "--json",
+        ])
+        .await?;
+
+        let (workspace_id, created_name) = parse_created_workspace_json(&create_out)?;
+
+        let has_entities = !payload.collections.is_empty() || !payload.environments.is_empty();
+        let mut push_output = None;
+
+        if has_entities {
+            write_local_sync_workspace_files(&staging_dir, &payload)?;
+            let out = run_postman_in_dir(
+                &["workspace", "push", "--yes", "--json"],
+                Some(&staging_dir),
+            )
+            .await?;
+            push_output = Some(out);
+        }
+
+        Ok(SyncResult {
+            workspace_id,
+            workspace_name: created_name,
+            collections_synced: payload.collections.len(),
+            environments_synced: payload.environments.len(),
+            push_output,
+        })
+    }
+    .await;
+
+    let _ = fs::remove_dir_all(&staging_dir);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +642,73 @@ mod tests {
         assert!(!guest_logged_in);
         assert!(guest_user.is_none());
         assert_eq!(guest_status.as_deref(), Some("guest"));
+    }
+
+    #[test]
+    fn sanitizes_fs_names_and_parses_created_workspace() {
+        assert_eq!(sanitize_fs_name("My / API: v1?"), "My - API- v1");
+        assert_eq!(sanitize_fs_name("   ...  "), "untitled");
+
+        let nested = r#"{"workspace":{"id":"ws-123","name":"Local Sync"}}"#;
+        let (id, name) = parse_created_workspace_json(nested).expect("parse nested");
+        assert_eq!(id, "ws-123");
+        assert_eq!(name, "Local Sync");
+
+        let flat = r#"{"id":"ws-456","name":"Flat WS"}"#;
+        let (id2, name2) = parse_created_workspace_json(flat).expect("parse flat");
+        assert_eq!(id2, "ws-456");
+        assert_eq!(name2, "Flat WS");
+    }
+
+    #[test]
+    fn writes_local_sync_workspace_files_to_staging_dir() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("postman-lw-test-{nonce}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert("baseUrl".to_string(), "http://localhost:3000".to_string());
+
+        let payload = LocalSyncPayload {
+            workspace_name: "Synced Workspace".to_string(),
+            visibility: "personal".to_string(),
+            collections: vec![LocalSyncCollection {
+                name: "Local API".to_string(),
+                items: vec![CollectionItem {
+                    id: "local-req-1".to_string(),
+                    name: "Get Health".to_string(),
+                    kind: "http-request".to_string(),
+                    method: Some("GET".to_string()),
+                    url: Some("http://localhost:3000/health".to_string()),
+                    description: None,
+                    headers: None,
+                    query_params: None,
+                    body: None,
+                    auth: None,
+                    items: vec![],
+                }],
+            }],
+            environments: vec![LocalSyncEnvironment {
+                name: "Local Dev".to_string(),
+                vars,
+            }],
+        };
+
+        write_local_sync_workspace_files(&dir, &payload).expect("write staging files");
+        assert!(dir
+            .join("postman/collections/Local API/.resources/definition.yaml")
+            .is_file());
+        assert!(dir
+            .join("postman/collections/Local API/Get Health-0.request.yaml")
+            .is_file());
+        assert!(dir
+            .join("postman/environments/Local Dev-0.environment.yaml")
+            .is_file());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

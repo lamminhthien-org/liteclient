@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::cli::{self, CliStatus, CollectionDetail, CollectionSummary, WorkspaceSummary};
+use crate::cli::{
+    self, CliStatus, CollectionDetail, CollectionSummary, LocalSyncPayload, SyncResult,
+    WorkspaceSummary,
+};
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
 pub struct AppState {
@@ -86,6 +89,13 @@ pub async fn list_collections(workspace_id: String) -> Result<Vec<CollectionSumm
 #[tauri::command]
 pub async fn get_collection(collection_id: String) -> Result<CollectionDetail, String> {
     cli::get_collection(&collection_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn sync_local_to_new_workspace(payload: LocalSyncPayload) -> Result<SyncResult, String> {
+    cli::sync_local_to_new_workspace(payload)
         .await
         .map_err(|err| err.to_string())
 }

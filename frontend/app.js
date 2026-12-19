@@ -5,6 +5,9 @@
 
   const engine = window.ScriptsEngine;
   const bodyEngine = window.BodyEngine;
+  const localStore = window.LocalStore;
+  const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
+  const persistedLocal = localStore ? localStore.loadLocalData() : { collections: [], environments: null, preferOffline: false };
 
   const SNIPPETS = {
     "set-env": `pm.environment.set("variable_key", "variable_value");`,
@@ -14,6 +17,9 @@
   };
 
   const state = {
+    isLoggedIn: false,
+    isOfflineMode: Boolean(persistedLocal.preferOffline),
+    localData: persistedLocal,
     workspaces: [],
     selectedWorkspaceId: null,
     collections: [],
@@ -25,7 +31,7 @@
     openTabs: [], // { id, name, method, url, path, item, scripts: { beforeRequest, afterResponse } }
     activeTabId: null,
     activeScriptSubtab: "before", // "before" | "after"
-    environments: {
+    environments: persistedLocal.environments || {
       default: { name: "Default Env", vars: {} },
       local: { name: "Local Dev", vars: { baseUrl: "http://127.0.0.1:4321" } },
       staging: { name: "Staging", vars: { baseUrl: "https://staging.example.com" } },
@@ -45,9 +51,22 @@
     checkAuthDetail: document.getElementById("check-auth-detail"),
     checkAuthHelp: document.getElementById("check-auth-help"),
     recheckBtn: document.getElementById("recheck-btn"),
+    continueOfflineBtn: document.getElementById("continue-offline-btn"),
     continueBtn: document.getElementById("continue-btn"),
     workspaceSelect: document.getElementById("workspace-select"),
     refreshBtn: document.getElementById("refresh-btn"),
+    syncLocalBtn: document.getElementById("sync-local-btn"),
+    newLocalColBtn: document.getElementById("new-local-col-btn"),
+    saveLocalBtn: document.getElementById("save-local-btn"),
+    syncModal: document.getElementById("sync-modal"),
+    syncModalClose: document.getElementById("sync-modal-close"),
+    syncWsName: document.getElementById("sync-ws-name"),
+    syncWsVisibility: document.getElementById("sync-ws-visibility"),
+    syncCollectionsList: document.getElementById("sync-collections-list"),
+    syncEnvsList: document.getElementById("sync-envs-list"),
+    syncStatusMsg: document.getElementById("sync-status-msg"),
+    syncCancelBtn: document.getElementById("sync-cancel-btn"),
+    syncConfirmBtn: document.getElementById("sync-confirm-btn"),
     envSelect: document.getElementById("env-select"),
     envVarsBtn: document.getElementById("env-vars-btn"),
     envVarsCount: document.getElementById("env-vars-count"),
@@ -448,6 +467,49 @@
     els.appShell.classList.add("hidden");
   }
 
+  function persistLocalState() {
+    if (!localStore) return;
+    state.localData.environments = state.environments;
+    state.localData.preferOffline = state.isOfflineMode;
+    localStore.saveLocalData(state.localData);
+    updateSyncButtonVisibility();
+  }
+
+  function updateSyncButtonVisibility() {
+    if (!els.syncLocalBtn) return;
+    const hasLocal = localStore
+      ? localStore.hasSyncableLocalData(state.localData, state.environments)
+      : false;
+    els.syncLocalBtn.classList.toggle("hidden", !(state.isLoggedIn && hasLocal));
+  }
+
+  function updateLocalWorkspaceUi() {
+    const isLocalWs = state.selectedWorkspaceId === LOCAL_WORKSPACE_ID;
+    if (els.newLocalColBtn) {
+      els.newLocalColBtn.classList.toggle("hidden", !isLocalWs);
+    }
+  }
+
+  function enterOfflineMode() {
+    state.isOfflineMode = true;
+    persistLocalState();
+    showAppScreen();
+    if (!state.isLoggedIn) {
+      setCliStatus("ok", "Local Mode (Offline)");
+    }
+    loadLocalWorkspace();
+  }
+
+  function loadLocalWorkspace() {
+    state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
+    if (!state.isLoggedIn) {
+      els.workspaceSelect.innerHTML = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
+    }
+    els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+    updateLocalWorkspaceUi();
+    loadCollections(LOCAL_WORKSPACE_ID);
+  }
+
   function showAppScreen() {
     els.welcomeScreen.classList.add("hidden");
     els.appShell.classList.remove("hidden");
@@ -464,6 +526,8 @@
       const status = await invoke("cli_status");
 
       if (!status.installed) {
+        state.isLoggedIn = false;
+        updateSyncButtonVisibility();
         setCliStatus("err", "Postman CLI not found");
         setCheckState(
           els.checkCliIcon,
@@ -480,9 +544,12 @@
           els.checkAuthHelp,
           "err",
           "✕",
-          "Install Postman CLI first, then run `postman login`.",
+          "Install Postman CLI first, then run `postman login` — or use Local Mode without login.",
           true
         );
+        if (autoEnter && state.isOfflineMode) {
+          enterOfflineMode();
+        }
         return false;
       }
 
@@ -499,14 +566,22 @@
       );
 
       if (!status.loggedIn) {
+        state.isLoggedIn = false;
+        updateSyncButtonVisibility();
         setCliStatus("err", `postman ${ver} · Not logged in`);
         const detail = status.authError
           ? `Not logged in (${status.authError})`
           : "Postman CLI is installed, but no active login session was found.";
         setCheckState(els.checkAuthIcon, els.checkAuthDetail, els.checkAuthHelp, "err", "✕", detail, true);
+        if (autoEnter && state.isOfflineMode) {
+          enterOfflineMode();
+        }
         return false;
       }
 
+      state.isLoggedIn = true;
+      state.isOfflineMode = false;
+      persistLocalState();
       const userLabel = status.username || "Authenticated";
       setCliStatus("ok", `postman ${ver} · ${userLabel}`);
       setCheckState(
@@ -526,9 +601,14 @@
       }
       return true;
     } catch (err) {
+      state.isLoggedIn = false;
+      updateSyncButtonVisibility();
       setCliStatus("err", `CLI error: ${err}`);
       setCheckState(els.checkCliIcon, els.checkCliDetail, els.checkCliHelp, "err", "✕", `Pre-check failed: ${err}`, true);
       setCheckState(els.checkAuthIcon, els.checkAuthDetail, els.checkAuthHelp, "err", "✕", "Unable to verify login status.", false);
+      if (autoEnter && state.isOfflineMode) {
+        enterOfflineMode();
+      }
       return false;
     } finally {
       els.recheckBtn.disabled = false;
@@ -536,6 +616,10 @@
   }
 
   async function loadWorkspaces({ forceRefresh = false } = {}) {
+    if (!state.isLoggedIn) {
+      loadLocalWorkspace();
+      return;
+    }
     if (forceRefresh) {
       state.collectionsByWorkspace.clear();
       state.collectionDetails.clear();
@@ -546,18 +630,30 @@
       const workspaces = await invoke("list_workspaces");
       state.workspaces = workspaces;
 
-      if (!workspaces.length) {
-        els.workspaceSelect.innerHTML = `<option value="">No workspaces found</option>`;
-        els.collectionTree.innerHTML = `<div class="empty-state">No Postman workspaces found. Run <code>postman login</code> in your terminal.</div>`;
-        return;
-      }
-
-      els.workspaceSelect.innerHTML = workspaces
+      const localOption = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
+      const cloudOptions = workspaces
         .map((ws) => {
           const typeLabel = ws.visibilityStatus ? ` (${ws.visibilityStatus})` : "";
           return `<option value="${escapeHtml(ws.id)}">${escapeHtml(ws.name)}${escapeHtml(typeLabel)}</option>`;
         })
         .join("");
+
+      els.workspaceSelect.innerHTML = localOption + cloudOptions;
+
+      if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+        els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+        updateLocalWorkspaceUi();
+        await loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
+        return;
+      }
+
+      if (!workspaces.length) {
+        state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
+        els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+        updateLocalWorkspaceUi();
+        await loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
+        return;
+      }
 
       // Prefer previously selected workspace, else "Demo workspace", else first.
       const preferred =
@@ -567,14 +663,32 @@
 
       state.selectedWorkspaceId = preferred.id;
       els.workspaceSelect.value = preferred.id;
+      updateLocalWorkspaceUi();
       await loadCollections(preferred.id, { forceRefresh });
     } catch (err) {
-      els.workspaceSelect.innerHTML = `<option value="">Failed to load workspaces</option>`;
-      els.collectionTree.innerHTML = `<div class="empty-state">Error loading workspaces: ${escapeHtml(err)}</div>`;
+      els.workspaceSelect.innerHTML = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
+      state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
+      updateLocalWorkspaceUi();
+      await loadCollections(LOCAL_WORKSPACE_ID);
     }
   }
 
   async function loadCollections(workspaceId, { forceRefresh = false } = {}) {
+    if (workspaceId === LOCAL_WORKSPACE_ID) {
+      const localCols = state.localData.collections || [];
+      state.collections = localCols;
+      for (const col of localCols) {
+        state.collectionDetails.set(col.id, col);
+      }
+      els.collectionCount.textContent = String(localCols.length);
+      if (!localCols.length) {
+        els.collectionTree.innerHTML = `<div class="empty-state">No local collections yet. Click <strong>+ New</strong> or <strong>Save Local</strong> to save requests offline.</div>`;
+        return;
+      }
+      renderTree();
+      return;
+    }
+
     if (!forceRefresh && state.collectionsByWorkspace.has(workspaceId)) {
       const cached = state.collectionsByWorkspace.get(workspaceId);
       state.collections = cached;
@@ -678,7 +792,11 @@
         const method = (item.method || "GET").toUpperCase();
         const row = document.createElement("div");
         row.className = `tree-row${state.selectedRequestId === item.id ? " selected" : ""}`;
-        const syncIcon = item.id ? renderCloudSyncedIcon("API synced to Postman Cloud") : "";
+        const syncIcon = item.isLocal
+          ? `<span class="local-badge" title="Stored locally">Local</span>`
+          : item.id
+            ? renderCloudSyncedIcon("API synced to Postman Cloud")
+            : "";
         row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>${syncIcon}`;
         row.addEventListener("click", () => {
           selectRequest(item, pathParts);
@@ -717,12 +835,14 @@
       const row = document.createElement("div");
       row.className = "tree-row";
       const isSyncing = Boolean(detail && detail.loading);
-      const isSynced = Boolean(col.id) && !isSyncing && !(detail && detail.error);
-      const syncIcon = isSyncing
-        ? renderCloudSyncingIcon("Syncing collection from Postman Cloud...")
-        : isSynced
-          ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
-          : "";
+      const isSynced = Boolean(col.id) && !col.isLocal && !isSyncing && !(detail && detail.error);
+      const syncIcon = col.isLocal
+        ? `<span class="local-badge" title="Stored locally">Local</span>`
+        : isSyncing
+          ? renderCloudSyncingIcon("Syncing collection from Postman Cloud...")
+          : isSynced
+            ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
+            : "";
       row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${syncIcon}`;
       row.addEventListener("click", async () => {
         if (state.expandedIds.has(col.id)) {
@@ -803,7 +923,10 @@
     els.activeRequestName.textContent = tab.name;
     els.activeRequestPath.textContent = tab.path ? `${tab.path} / ` : "";
     if (els.activeRequestSync) {
-      if (tab.item) {
+      if (tab.item && tab.item.isLocal) {
+        els.activeRequestSync.innerHTML = `<span>Local</span>`;
+        els.activeRequestSync.classList.remove("hidden");
+      } else if (tab.item) {
         els.activeRequestSync.innerHTML = `${CLOUD_SYNCED_SVG}<span>Synced</span>`;
         els.activeRequestSync.classList.remove("hidden");
       } else {
@@ -907,6 +1030,7 @@
       row.innerHTML = `<span class="kv-key">${escapeHtml(k)}</span><span class="kv-val">${escapeHtml(String(v))}</span><button class="btn btn-ghost btn-xs" title="Delete variable">×</button>`;
       row.querySelector("button").addEventListener("click", () => {
         delete env.vars[k];
+        persistLocalState();
         renderEnvVars();
       });
       els.envVarsList.appendChild(row);
@@ -1193,6 +1317,7 @@
     const id = e.target.value;
     if (!id) return;
     state.selectedWorkspaceId = id;
+    updateLocalWorkspaceUi();
     loadCollections(id);
   });
 
@@ -1243,11 +1368,182 @@
   });
 
   els.continueBtn.addEventListener("click", async () => {
+    state.isOfflineMode = false;
+    persistLocalState();
     showAppScreen();
     if (!state.workspaces.length) {
       await loadWorkspaces();
     }
   });
+
+  if (els.continueOfflineBtn) {
+    els.continueOfflineBtn.addEventListener("click", () => {
+      enterOfflineMode();
+    });
+  }
+
+  if (els.newLocalColBtn) {
+    els.newLocalColBtn.addEventListener("click", () => {
+      const name = window.prompt("New local collection name:", "My Local API");
+      if (!name || !name.trim() || !localStore) return;
+      const col = localStore.createLocalCollection(state.localData, name.trim());
+      if (col) {
+        state.expandedIds.add(col.id);
+        persistLocalState();
+        loadCollections(LOCAL_WORKSPACE_ID);
+      }
+    });
+  }
+
+  if (els.saveLocalBtn) {
+    els.saveLocalBtn.addEventListener("click", () => {
+      const tab = getActiveTab();
+      if (!tab || !localStore) return;
+
+      let targetCol = state.localData.collections[0];
+      if (!targetCol) {
+        targetCol = localStore.createLocalCollection(state.localData, "My Local Collection");
+      } else if (state.localData.collections.length > 1) {
+        const names = state.localData.collections.map((c, i) => `${i + 1}. ${c.name}`).join("\n");
+        const choice = window.prompt(`Choose collection number to save into:\n${names}`, "1");
+        const idx = Number.parseInt(choice || "", 10) - 1;
+        if (Number.isInteger(idx) && state.localData.collections[idx]) {
+          targetCol = state.localData.collections[idx];
+        } else if (choice === null) {
+          return;
+        }
+      }
+
+      const defaultName = tab.name && tab.name !== "Untitled Request" ? tab.name : (els.reqUrl.value.trim() || "Untitled Request");
+      const reqName = window.prompt("Request name:", defaultName);
+      if (reqName === null) return;
+
+      const bodyState = ensureTabBody(tab);
+      let serializedBody = null;
+      if (bodyState.mode === "raw" && bodyState.raw) {
+        serializedBody = { type: "text", content: bodyState.raw };
+      }
+
+      const saved = localStore.saveRequestToLocalCollection(state.localData, targetCol.id, {
+        id: tab.item?.isLocal ? tab.item.id : undefined,
+        name: reqName.trim() || "Untitled Request",
+        method: els.reqMethod.value,
+        url: els.reqUrl.value.trim(),
+        headers: normalizeKeyValueList(tab.item?.headers),
+        queryParams: normalizeKeyValueList(tab.item?.queryParams),
+        body: serializedBody,
+      });
+
+      if (saved) {
+        tab.name = saved.name;
+        tab.item = saved;
+        tab.path = targetCol.name;
+        state.expandedIds.add(targetCol.id);
+        persistLocalState();
+        activateTab(tab.id);
+        if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+          loadCollections(LOCAL_WORKSPACE_ID);
+        }
+      }
+    });
+  }
+
+  function openSyncModal() {
+    if (!els.syncModal) return;
+    els.syncStatusMsg.classList.add("hidden");
+    els.syncStatusMsg.className = "sync-status-msg hidden";
+    els.syncStatusMsg.textContent = "";
+    els.syncConfirmBtn.disabled = false;
+    els.syncConfirmBtn.textContent = "Create Workspace & Sync";
+
+    const cols = state.localData.collections || [];
+    if (!cols.length) {
+      els.syncCollectionsList.innerHTML = `<div class="empty-state">No local collections.</div>`;
+    } else {
+      els.syncCollectionsList.innerHTML = cols
+        .map(
+          (col) =>
+            `<label class="sync-check-item"><input type="checkbox" class="sync-col-cb" value="${escapeHtml(col.id)}" checked /><span>${escapeHtml(col.name)}</span><span class="sync-check-meta">${(col.items || []).length} req(s)</span></label>`
+        )
+        .join("");
+    }
+
+    const envEntries = Object.entries(state.environments || {}).filter(
+      ([, env]) => env && env.vars && Object.keys(env.vars).length > 0
+    );
+    if (!envEntries.length) {
+      els.syncEnvsList.innerHTML = `<div class="empty-state">No environments with variables.</div>`;
+    } else {
+      els.syncEnvsList.innerHTML = envEntries
+        .map(
+          ([key, env]) =>
+            `<label class="sync-check-item"><input type="checkbox" class="sync-env-cb" value="${escapeHtml(key)}" checked /><span>${escapeHtml(env.name)}</span><span class="sync-check-meta">${Object.keys(env.vars).length} var(s)</span></label>`
+        )
+        .join("");
+    }
+
+    els.syncModal.classList.remove("hidden");
+  }
+
+  function closeSyncModal() {
+    if (els.syncModal) els.syncModal.classList.add("hidden");
+  }
+
+  if (els.syncLocalBtn) {
+    els.syncLocalBtn.addEventListener("click", openSyncModal);
+  }
+  if (els.syncModalClose) {
+    els.syncModalClose.addEventListener("click", closeSyncModal);
+  }
+  if (els.syncCancelBtn) {
+    els.syncCancelBtn.addEventListener("click", closeSyncModal);
+  }
+  if (els.syncConfirmBtn) {
+    els.syncConfirmBtn.addEventListener("click", async () => {
+      if (!localStore || !invoke) return;
+      const wsName = els.syncWsName.value.trim();
+      if (!wsName) {
+        els.syncStatusMsg.className = "sync-status-msg is-error";
+        els.syncStatusMsg.textContent = "Please enter a name for the new workspace.";
+        return;
+      }
+
+      const selectedCollectionIds = Array.from(
+        els.syncCollectionsList.querySelectorAll(".sync-col-cb:checked")
+      ).map((el) => el.value);
+      const selectedEnvKeys = Array.from(
+        els.syncEnvsList.querySelectorAll(".sync-env-cb:checked")
+      ).map((el) => el.value);
+
+      const payload = localStore.buildSyncPayload({
+        workspaceName: wsName,
+        visibility: els.syncWsVisibility.value,
+        collections: state.localData.collections || [],
+        selectedCollectionIds,
+        environments: state.environments,
+        selectedEnvKeys,
+      });
+
+      els.syncConfirmBtn.disabled = true;
+      els.syncConfirmBtn.textContent = "Syncing...";
+      els.syncStatusMsg.className = "sync-status-msg";
+      els.syncStatusMsg.textContent = "Creating new Postman workspace and pushing selected local data...";
+
+      try {
+        const result = await invoke("sync_local_to_new_workspace", { payload });
+        els.syncStatusMsg.className = "sync-status-msg is-success";
+        els.syncStatusMsg.textContent = `Synced ${result.collectionsSynced} collection(s) and ${result.environmentsSynced} environment(s) to "${result.workspaceName}".`;
+        state.selectedWorkspaceId = result.workspaceId;
+        await loadWorkspaces({ forceRefresh: true });
+        setTimeout(closeSyncModal, 1200);
+      } catch (err) {
+        els.syncStatusMsg.className = "sync-status-msg is-error";
+        els.syncStatusMsg.textContent = `Sync failed: ${err}`;
+        els.syncConfirmBtn.disabled = false;
+        els.syncConfirmBtn.textContent = "Create Workspace & Sync";
+      }
+    });
+  }
 
   document.querySelectorAll(".copy-cmd").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -1296,6 +1592,7 @@
     getActiveEnv().vars[k] = els.envAddVal.value;
     els.envAddKey.value = "";
     els.envAddVal.value = "";
+    persistLocalState();
     renderEnvVars();
   });
 
