@@ -1,16 +1,21 @@
-# Postman Lightweight v1.0.3 Release Notes
+# Postman Lightweight v1.0.4 Release Notes
 
-Release **v1.0.3** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.0.4** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
 
-## What's New in v1.0.3
+## What's New in v1.0.4
 
-- **Cloud Sync Status & Icon Indicators**:
-  - Added green cloud-check sync icons next to synced collections, API requests, open request tabs, and a **Synced** badge in the active request header.
-  - Added blue spinning sync indicators while loading collections from Postman Cloud and on the refresh button.
-- **Documentation & Screenshots**:
-  - Updated `README.md` with screenshots showcasing Cloud Sync status indicators and `GET`, `POST`, `PUT`, and `DELETE` request workflows.
-- **CI / Homebrew Tap Fix**:
-  - Fixed Linux `.AppImage` URL normalization (replacing spaces with dots) when publishing to the Homebrew tap.
+- **One-Click Postman CLI Setup, Update & Account Switching**:
+  - Added automated cross-platform Postman CLI installation (macOS, Linux, and Windows) and one-click browser sign-in (`postman login`) — no Terminal required.
+  - Added an **Update CLI** button (`postman update` with official installer fallback) and full Windows `postman.exe` binary path detection.
+  - Added **Sign Out** in the top bar and Setup Pre-check screen to switch Postman accounts cleanly while clearing previous account cloud cache and preserving offline local collections.
+- **Fast Stale-While-Revalidate (SWR) Cloud Caching**:
+  - Added persistent `localStorage` caching (`CloudCache`) for workspaces, collection lists, collection requests, and cloud environments so reopening or switching workspaces renders immediately.
+  - Added singleflight in-flight request deduplication, bounded background prefetching, hover-prefetch on collections, and a 45s CLI execution timeout.
+- **Local Mode & Cloud Sync Migration**:
+  - Added **Use without Login** (Local Workspace) to create local collections and save requests offline.
+  - Added **Sync Local → Cloud** modal to selectively push local collections and environments to a new Postman Cloud workspace once signed in.
+- **Collection & Cloud Environment Variables**:
+  - Added Postman Cloud environments support, collection-level variables (`pm.collectionVariables`), inline `{{variable}}` highlighting/inspection, and autocomplete in the URL bar.
 
 ## Highlights
 
@@ -43,7 +48,9 @@ Release **v1.0.3** of **Postman Lightweight** — a fast, native desktop API cli
 
 ## Prerequisites
 
-Make sure **Postman CLI** is installed and logged in before launching:
+**No manual setup required** — Postman Lightweight can automatically install **Postman CLI** (a standalone binary; no Node.js required) and sign in via your browser on macOS, Windows, and Linux directly from the welcome screen, or you can use **Local Mode** without logging in.
+
+If you prefer manual Terminal setup:
 
 ```bash
 # macOS (Homebrew)
