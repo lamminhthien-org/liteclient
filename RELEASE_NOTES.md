@@ -1,30 +1,24 @@
-# Postman Lightweight v1.0.4 Release Notes
+# Postman Lightweight v1.0.5 Release Notes
 
-Release **v1.0.4** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.0.5** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
 
-## What's New in v1.0.4
+## What's New in v1.0.5
 
-- **One-Click Postman CLI Setup, Update & Account Switching**:
-  - Added automated cross-platform Postman CLI installation (macOS, Linux, and Windows) and one-click browser sign-in (`postman login`) — no Terminal required.
-  - Added an **Update CLI** button (`postman update` with official installer fallback) and full Windows `postman.exe` binary path detection.
-  - Added **Sign Out** in the top bar and Setup Pre-check screen to switch Postman accounts cleanly while clearing previous account cloud cache and preserving offline local collections.
-- **Fast Stale-While-Revalidate (SWR) Cloud Caching**:
-  - Added persistent `localStorage` caching (`CloudCache`) for workspaces, collection lists, collection requests, and cloud environments so reopening or switching workspaces renders immediately.
-  - Added singleflight in-flight request deduplication, bounded background prefetching, hover-prefetch on collections, and a 45s CLI execution timeout.
-- **Local Mode & Cloud Sync Migration**:
-  - Added **Use without Login** (Local Workspace) to create local collections and save requests offline.
-  - Added **Sync Local → Cloud** modal to selectively push local collections and environments to a new Postman Cloud workspace once signed in.
-- **Collection & Cloud Environment Variables**:
-  - Added Postman Cloud environments support, collection-level variables (`pm.collectionVariables`), inline `{{variable}}` highlighting/inspection, and autocomplete in the URL bar.
+- **Multiple Authorization Types & Collection Auth Inheritance**:
+  - Added full **Authorization** tab support for requests and collections, including **Inherit auth from parent**, **No Auth**, **API Key**, **Basic Auth**, **Bearer Token**, **Digest Auth**, **Hawk Authentication**, **JWT Bearer**, **OAuth 1.0**, **OAuth 2.0**, **Akamai EdgeGrid**, **ASAP (Atlassian)**, **AWS Signature**, and **NTLM Authentication**.
+  - Supports variable interpolation (`{{variable}}`), automatic authorization header/query parameter generation on send, and per-request auth overrides with one-click reset to parent inheritance.
+- **API Documentation Tab (Markdown Viewer & Editor)**:
+  - Added a **Docs** tab for both requests and collections with **Preview**, **Edit**, and **Split** modes plus one-click **Copy Markdown**.
+  - Parses Postman V2.1/V3 descriptions and renders Markdown safely with headings, code blocks, tables, lists, links, and inline formatting.
+- **Reliable Sign Out Without Interactive CLI Prompt**:
+  - Fixed sign out to clear `~/.postman/postmanrc` login credentials directly instead of hanging on an interactive `postman logout` CLI prompt.
 
 ## Highlights
 
 - **Native Tauri v2 Desktop App**: Lightweight native WebView + Rust backend (`reqwest`) with a familiar Postman desktop layout (activity rail, collections explorer, request tabs, method/URL bar, split request/response workbench, and status bar).
-- **Welcome & Postman CLI Pre-check**: Verifies `postman` CLI installation and authentication (`postman --version` & `postman whoami --json`) on startup, with copyable setup commands if anything is missing.
-- **Postman Cloud Sync with Lazy Loading & Caching**:
-  - Browse Postman workspaces, collections, nested folders, and V3 HTTP requests.
-  - Lazy-loads collection trees on demand and caches them in memory for faster workspace startup and switching.
-  - Changes stay synced with your authenticated Postman account.
+- **One-Click Postman CLI Setup, Update & Account Switching**: Automated cross-platform Postman CLI installation (macOS, Linux, Windows), browser sign-in (`postman login`), CLI update button, and clean account sign-out while preserving offline local collections.
+- **Fast Stale-While-Revalidate (SWR) Cloud Caching & Local Mode**: Persistent `localStorage` caching (`CloudCache`), singleflight request deduplication, hover-prefetching, offline **Local Workspace** mode, and **Sync Local → Cloud** migration.
+- **Collection & Cloud Environment Variables**: Supports Postman Cloud environments, collection-level variables (`pm.collectionVariables`), inline `{{variable}}` highlighting/inspection, and autocomplete in the URL bar.
 - **Full Request Body Editor**:
   - Choose between `none`, `form-data` (text & file fields), `x-www-form-urlencoded`, `raw` (`JSON`, `Text`, `JavaScript`, `HTML`, `XML`), `binary` file upload, and `GraphQL` (query + variables).
   - Live JSON syntax highlighting and one-click **Beautify** for JSON bodies and GraphQL variables.
