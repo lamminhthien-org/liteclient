@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 #[derive(Debug, Error)]
@@ -151,6 +152,13 @@ pub struct SyncResult {
     pub collections_synced: usize,
     pub environments_synced: usize,
     pub push_output: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CliActionResult {
+    pub status: CliStatus,
+    pub output: Option<String>,
 }
 
 /// Resolves the `postman` CLI executable path.
@@ -544,9 +552,230 @@ pub async fn sync_local_to_new_workspace(
     result
 }
 
+/// Returns an enriched PATH string so GUI-launched child processes can find system tools
+/// (e.g. `/usr/bin/open`, `curl`, `tar`, `brew`) and user-local binaries (`~/.local/bin`).
+pub fn enriched_path() -> String {
+    let mut entries: Vec<String> = Vec::new();
+    if let Ok(existing) = std::env::var("PATH") {
+        for part in existing.split(':').filter(|s| !s.is_empty()) {
+            entries.push(part.to_string());
+        }
+    }
+    let mut extras = vec![
+        "/opt/homebrew/bin".to_string(),
+        "/usr/local/bin".to_string(),
+        "/usr/bin".to_string(),
+        "/bin".to_string(),
+        "/usr/sbin".to_string(),
+        "/sbin".to_string(),
+    ];
+    if let Ok(home) = std::env::var("HOME") {
+        extras.insert(0, format!("{home}/.local/bin"));
+    }
+    for extra in extras {
+        if !entries.iter().any(|e| e == &extra) {
+            entries.push(extra);
+        }
+    }
+    entries.join(":")
+}
+
+/// Returns the official Postman CLI installer script URL for the given OS and CPU architecture.
+pub fn installer_url_for(os: &str, arch: &str) -> Result<&'static str, CliError> {
+    match (os, arch) {
+        ("macos", "aarch64") => Ok("https://dl-cli.pstmn.io/install/osx_arm64.sh"),
+        ("macos", "x86_64") => Ok("https://dl-cli.pstmn.io/install/osx_64.sh"),
+        ("linux", "aarch64") => Ok("https://dl-cli.pstmn.io/install/linux_arm64.sh"),
+        ("linux", "x86_64") => Ok("https://dl-cli.pstmn.io/install/linux64.sh"),
+        ("windows", _) => Ok("https://dl-cli.pstmn.io/install/win64.ps1"),
+        _ => Err(CliError::SpawnFailed(format!(
+            "Automatic Postman CLI install is not supported on {os}/{arch}."
+        ))),
+    }
+}
+
+/// Downloads and runs the official Postman CLI installer non-interactively (no terminal needed).
+/// On macOS/Linux, the official installer installs into `/usr/local/bin` if writable without sudo,
+/// otherwise into `$HOME/.local/bin` automatically.
+pub async fn install_postman_cli() -> Result<CliActionResult, CliError> {
+    let url = installer_url_for(std::env::consts::OS, std::env::consts::ARCH)?;
+    tracing::info!(url = %url, "Downloading official Postman CLI installer");
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create HTTP client: {e}")))?;
+
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to download installer: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Err(CliError::SpawnFailed(format!(
+            "Installer download failed with HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let script = resp
+        .text()
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to read installer script: {e}")))?;
+
+    let output = if cfg!(target_os = "windows") {
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ])
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+        tokio::time::timeout(Duration::from_secs(180), cmd.output())
+            .await
+            .map_err(|_| {
+                CliError::SpawnFailed("Postman CLI installation timed out after 3 minutes.".into())
+            })?
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to run PowerShell installer: {e}")))?
+    } else {
+        let mut child = Command::new("/bin/sh")
+            .arg("-s")
+            .env("PATH", enriched_path())
+            .env("POSTMAN_CLI_YES", "1")
+            .env("POSTMAN_CLI_INSTALL_SOURCE", "postman_lightweight")
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to start installer shell: {e}")))?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(script.as_bytes())
+                .await
+                .map_err(|e| CliError::SpawnFailed(format!("Failed to pipe installer script: {e}")))?;
+            let _ = stdin.shutdown().await;
+        }
+
+        tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
+            .await
+            .map_err(|_| {
+                CliError::SpawnFailed("Postman CLI installation timed out after 3 minutes.".into())
+            })?
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to finish installer: {e}")))?
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if !output.status.success() {
+        let code = output.status.code().unwrap_or(-1);
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(CliError::CommandFailed {
+            status: code,
+            stderr: msg,
+        });
+    }
+
+    let status = get_cli_status().await;
+    if !status.installed {
+        return Err(CliError::SpawnFailed(
+            "Installer finished, but the `postman` binary could not be located.".to_string(),
+        ));
+    }
+
+    Ok(CliActionResult {
+        status,
+        output: if stdout.is_empty() { None } else { Some(stdout) },
+    })
+}
+
+/// Triggers `postman login` which automatically opens the user's default browser
+/// (Chrome, Safari, Firefox, Edge, etc.) to sign in to their Postman account.
+pub async fn login_postman_cli() -> Result<CliActionResult, CliError> {
+    let bin = find_postman_binary().ok_or(CliError::BinaryNotFound)?;
+    tracing::info!(bin = %bin.display(), "Launching `postman login` browser sign-in flow");
+
+    let mut cmd = Command::new(&bin);
+    cmd.arg("login")
+        .env("PATH", enriched_path())
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let child = cmd
+        .spawn()
+        .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
+
+    let output = tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
+        .await
+        .map_err(|_| {
+            CliError::SpawnFailed(
+                "Sign-in timed out after 3 minutes. Please complete login in your browser and try again."
+                    .to_string(),
+            )
+        })?
+        .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if !output.status.success() {
+        let code = output.status.code().unwrap_or(-1);
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(CliError::CommandFailed {
+            status: code,
+            stderr: msg,
+        });
+    }
+
+    let status = get_cli_status().await;
+    Ok(CliActionResult {
+        status,
+        output: if stdout.is_empty() { None } else { Some(stdout) },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selects_correct_installer_url_per_platform() {
+        assert_eq!(
+            installer_url_for("macos", "aarch64").unwrap(),
+            "https://dl-cli.pstmn.io/install/osx_arm64.sh"
+        );
+        assert_eq!(
+            installer_url_for("macos", "x86_64").unwrap(),
+            "https://dl-cli.pstmn.io/install/osx_64.sh"
+        );
+        assert_eq!(
+            installer_url_for("linux", "x86_64").unwrap(),
+            "https://dl-cli.pstmn.io/install/linux64.sh"
+        );
+        assert_eq!(
+            installer_url_for("windows", "x86_64").unwrap(),
+            "https://dl-cli.pstmn.io/install/win64.ps1"
+        );
+        assert!(installer_url_for("freebsd", "x86_64").is_err());
+    }
+
+    #[test]
+    fn enriched_path_includes_standard_system_dirs() {
+        let p = enriched_path();
+        assert!(p.split(':').any(|e| e == "/usr/bin"));
+        assert!(p.split(':').any(|e| e == "/usr/local/bin"));
+    }
 
     #[test]
     fn parses_workspace_list_json() {

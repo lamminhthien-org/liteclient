@@ -33,15 +33,29 @@
               </div>
             </div>
             <div class="check-help hidden" id="check-cli-help">
-              <div class="help-label">Install Postman CLI via Homebrew or shell script:</div>
-              <div class="cmd-row">
-                <code>brew install --cask postman-cli</code>
-                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="brew install --cask postman-cli">Copy</button>
+              <div class="guide-box">
+                <p class="guide-desc">
+                  <strong>Why is this needed?</strong> Postman CLI connects this app to your Postman Cloud workspaces and collections.
+                  You can install it right here with one click — <strong>no Terminal required</strong> — or click <em>Use without Login</em> below for Local Mode.
+                </p>
+                <div class="guide-actions">
+                  <button id="install-cli-btn" class="btn btn-primary btn-sm">Install Postman CLI Automatically</button>
+                  <span id="install-cli-status" class="guide-status hidden"></span>
+                </div>
               </div>
-              <div class="cmd-row">
-                <code>curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh</code>
-                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd='curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh'>Copy</button>
-              </div>
+              <details class="manual-cmds">
+                <summary>Prefer Terminal? Show manual install commands</summary>
+                <div class="manual-cmds-body">
+                  <div class="cmd-row">
+                    <code>brew install --cask postman-cli</code>
+                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="brew install --cask postman-cli">Copy</button>
+                  </div>
+                  <div class="cmd-row">
+                    <code>curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh</code>
+                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd='curl -o- "https://dl-cli.pstmn.io/install/osx_arm64.sh" | sh'>Copy</button>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -49,16 +63,29 @@
             <div class="check-row">
               <span class="check-icon status-loading" id="check-auth-icon">…</span>
               <div class="check-info">
-                <div class="check-title">2. Postman CLI Logged In</div>
+                <div class="check-title">2. Sign in to Postman Account</div>
                 <div class="check-detail" id="check-auth-detail">Waiting for CLI check...</div>
               </div>
             </div>
             <div class="check-help hidden" id="check-auth-help">
-              <div class="help-label">Sign in to Postman from your terminal:</div>
-              <div class="cmd-row">
-                <code>postman login</code>
-                <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="postman login">Copy</button>
+              <div class="guide-box">
+                <p class="guide-desc">
+                  Click below to sign in with your Postman account. Your default browser (Chrome, Safari, Firefox, etc.) will open automatically — once you approve, this app will detect your account and continue.
+                </p>
+                <div class="guide-actions">
+                  <button id="login-cli-btn" class="btn btn-primary btn-sm">Sign in via Browser</button>
+                  <span id="login-cli-status" class="guide-status hidden"></span>
+                </div>
               </div>
+              <details class="manual-cmds">
+                <summary>Prefer Terminal? Show manual login command</summary>
+                <div class="manual-cmds-body">
+                  <div class="cmd-row">
+                    <code>postman login</code>
+                    <button class="btn btn-ghost btn-xs copy-cmd" data-cmd="postman login">Copy</button>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         </div>

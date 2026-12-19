@@ -47,9 +47,13 @@
     checkCliIcon: document.getElementById("check-cli-icon"),
     checkCliDetail: document.getElementById("check-cli-detail"),
     checkCliHelp: document.getElementById("check-cli-help"),
+    installCliBtn: document.getElementById("install-cli-btn"),
+    installCliStatus: document.getElementById("install-cli-status"),
     checkAuthIcon: document.getElementById("check-auth-icon"),
     checkAuthDetail: document.getElementById("check-auth-detail"),
     checkAuthHelp: document.getElementById("check-auth-help"),
+    loginCliBtn: document.getElementById("login-cli-btn"),
+    loginCliStatus: document.getElementById("login-cli-status"),
     recheckBtn: document.getElementById("recheck-btn"),
     continueOfflineBtn: document.getElementById("continue-offline-btn"),
     continueBtn: document.getElementById("continue-btn"),
@@ -528,6 +532,7 @@
       if (!status.installed) {
         state.isLoggedIn = false;
         updateSyncButtonVisibility();
+        if (els.loginCliBtn) els.loginCliBtn.disabled = true;
         setCliStatus("err", "Postman CLI not found");
         setCheckState(
           els.checkCliIcon,
@@ -535,7 +540,7 @@
           els.checkCliHelp,
           "err",
           "✕",
-          "Postman CLI was not found on this machine.",
+          "Postman CLI is not installed yet.",
           true
         );
         setCheckState(
@@ -544,14 +549,16 @@
           els.checkAuthHelp,
           "err",
           "✕",
-          "Install Postman CLI first, then run `postman login` — or use Local Mode without login.",
-          true
+          "Install Postman CLI above first, then sign in via browser — or use Local Mode without login.",
+          false
         );
         if (autoEnter && state.isOfflineMode) {
           enterOfflineMode();
         }
         return false;
       }
+
+      if (els.loginCliBtn) els.loginCliBtn.disabled = false;
 
       const ver = status.version ? `v${status.version}` : "installed";
       const pathNote = status.binaryPath ? ` (${status.binaryPath})` : "";
@@ -1335,6 +1342,80 @@
     showWelcomeScreen();
     runPrecheck({ autoEnter: false });
   });
+
+  function setGuideStatus(el, text, kind = "") {
+    if (!el) return;
+    if (!text) {
+      el.textContent = "";
+      el.className = "guide-status hidden";
+      return;
+    }
+    el.textContent = text;
+    el.className = `guide-status${kind ? ` is-${kind}` : ""}`;
+  }
+
+  if (els.installCliBtn) {
+    els.installCliBtn.addEventListener("click", async () => {
+      const origLabel = els.installCliBtn.textContent;
+      els.installCliBtn.disabled = true;
+      els.recheckBtn.disabled = true;
+      els.installCliBtn.textContent = "Installing Postman CLI…";
+      setGuideStatus(els.installCliStatus, "Downloading and installing official Postman CLI…");
+
+      try {
+        await invoke("install_postman_cli");
+        setGuideStatus(els.installCliStatus, "Postman CLI installed! Checking status…", "ok");
+        await runPrecheck({ autoEnter: false });
+      } catch (err) {
+        setGuideStatus(
+          els.installCliStatus,
+          `Auto-install failed: ${err}. You can retry or use the manual commands below.`,
+          "error"
+        );
+      } finally {
+        els.installCliBtn.disabled = false;
+        els.installCliBtn.textContent = origLabel;
+        els.recheckBtn.disabled = false;
+      }
+    });
+  }
+
+  if (els.loginCliBtn) {
+    els.loginCliBtn.addEventListener("click", async () => {
+      const origLabel = els.loginCliBtn.textContent;
+      els.loginCliBtn.disabled = true;
+      els.recheckBtn.disabled = true;
+      els.loginCliBtn.textContent = "Waiting for Browser Sign-in…";
+      setGuideStatus(
+        els.loginCliStatus,
+        "Opening your default browser (Chrome, Safari, etc.) — complete sign-in there and return here."
+      );
+
+      try {
+        const res = await invoke("login_postman_cli");
+        if (res?.status?.loggedIn) {
+          setGuideStatus(
+            els.loginCliStatus,
+            `Signed in as ${res.status.username || "Postman user"}!`,
+            "ok"
+          );
+          await runPrecheck({ autoEnter: false });
+        } else {
+          setGuideStatus(
+            els.loginCliStatus,
+            "Browser sign-in finished, but no active session was detected. Click Re-check Setup.",
+            "error"
+          );
+        }
+      } catch (err) {
+        setGuideStatus(els.loginCliStatus, `Sign-in failed: ${err}`, "error");
+      } finally {
+        els.loginCliBtn.disabled = false;
+        els.loginCliBtn.textContent = origLabel;
+        els.recheckBtn.disabled = false;
+      }
+    });
+  }
 
   els.newTabBtn.addEventListener("click", openNewScratchTab);
 

@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::cli::{
-    self, CliStatus, CollectionDetail, CollectionSummary, LocalSyncPayload, SyncResult,
-    WorkspaceSummary,
+    self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, LocalSyncPayload,
+    SyncResult, WorkspaceSummary,
 };
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
@@ -96,6 +96,20 @@ pub async fn get_collection(collection_id: String) -> Result<CollectionDetail, S
 #[tauri::command]
 pub async fn sync_local_to_new_workspace(payload: LocalSyncPayload) -> Result<SyncResult, String> {
     cli::sync_local_to_new_workspace(payload)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn install_postman_cli() -> Result<CliActionResult, String> {
+    cli::install_postman_cli()
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn login_postman_cli() -> Result<CliActionResult, String> {
+    cli::login_postman_cli()
         .await
         .map_err(|err| err.to_string())
 }

@@ -37,6 +37,8 @@ pub fn run() {
             commands::list_collections,
             commands::get_collection,
             commands::sync_local_to_new_workspace,
+            commands::install_postman_cli,
+            commands::login_postman_cli,
         ])
         .setup(move |app| {
             tracing::info!("Opening Postman Lightweight native CLI UI");
