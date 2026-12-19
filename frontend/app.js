@@ -92,6 +92,9 @@
     checkAuthHelp: document.getElementById("check-auth-help"),
     loginCliBtn: document.getElementById("login-cli-btn"),
     loginCliStatus: document.getElementById("login-cli-status"),
+    logoutCliBtn: document.getElementById("logout-cli-btn"),
+    logoutCliStatus: document.getElementById("logout-cli-status"),
+    topbarLogoutBtn: document.getElementById("topbar-logout-btn"),
     recheckBtn: document.getElementById("recheck-btn"),
     continueOfflineBtn: document.getElementById("continue-offline-btn"),
     continueBtn: document.getElementById("continue-btn"),
@@ -567,9 +570,54 @@
     loadCollections(LOCAL_WORKSPACE_ID);
   }
 
+  function updateAuthActionButtons() {
+    if (els.logoutCliBtn) {
+      els.logoutCliBtn.classList.toggle("hidden", !state.isLoggedIn);
+    }
+    if (els.topbarLogoutBtn) {
+      els.topbarLogoutBtn.classList.toggle("hidden", !state.isLoggedIn);
+    }
+  }
+
+  function clearCloudAccountState() {
+    if (cloudCacheMod) {
+      const empty = cloudCacheMod.clearCache();
+      cloudCache.workspaces = empty.workspaces;
+      cloudCache.collectionsByWorkspace = empty.collectionsByWorkspace;
+      cloudCache.collectionDetails = empty.collectionDetails;
+      cloudCache.envsByWorkspace = empty.envsByWorkspace;
+      cloudCache.envDetails = empty.envDetails;
+    } else {
+      cloudCache.workspaces = null;
+      cloudCache.collectionsByWorkspace = {};
+      cloudCache.collectionDetails = {};
+      cloudCache.envsByWorkspace = {};
+      cloudCache.envDetails = {};
+    }
+    prefetchQueue.clear();
+    state.workspaces = [];
+    state.selectedWorkspaceId = null;
+    state.collections = [];
+    state.collectionsByWorkspace.clear();
+    state.collectionDetails.clear();
+    state.cloudEnvironments = [];
+    state.cloudEnvsByWorkspace.clear();
+    state.cloudEnvDetails.clear();
+    state.expandedIds.clear();
+    state.revalidatingIds.clear();
+    if (state.activeEnvKey.startsWith("cloud:")) {
+      state.activeEnvKey = "default";
+    }
+  }
+
   function showAppScreen() {
     els.welcomeScreen.classList.add("hidden");
     els.appShell.classList.remove("hidden");
+  }
+
+  function showWelcomeScreen() {
+    els.appShell.classList.add("hidden");
+    els.welcomeScreen.classList.remove("hidden");
   }
 
   async function runPrecheck({ autoEnter = false } = {}) {
@@ -584,6 +632,7 @@
 
       if (!status.installed) {
         state.isLoggedIn = false;
+        updateAuthActionButtons();
         updateSyncButtonVisibility();
         if (els.loginCliBtn) els.loginCliBtn.disabled = true;
         if (els.updateCliBtn) els.updateCliBtn.classList.add("hidden");
@@ -629,6 +678,7 @@
 
       if (!status.loggedIn) {
         state.isLoggedIn = false;
+        updateAuthActionButtons();
         updateSyncButtonVisibility();
         setCliStatus("err", `postman ${ver} · Not logged in`);
         const detail = status.authError
@@ -643,6 +693,7 @@
 
       state.isLoggedIn = true;
       state.isOfflineMode = false;
+      updateAuthActionButtons();
       persistLocalState();
       const userLabel = status.username || "Authenticated";
       setCliStatus("ok", `postman ${ver} · ${userLabel}`);
@@ -664,6 +715,7 @@
       return true;
     } catch (err) {
       state.isLoggedIn = false;
+      updateAuthActionButtons();
       updateSyncButtonVisibility();
       setCliStatus("err", `CLI error: ${err}`);
       setCheckState(els.checkCliIcon, els.checkCliDetail, els.checkCliHelp, "err", "✕", `Pre-check failed: ${err}`, true);
@@ -2083,6 +2135,46 @@
         els.recheckBtn.disabled = false;
       }
     });
+  }
+
+  async function handleSignOut(triggerBtn) {
+    const origLabel = triggerBtn ? triggerBtn.textContent : "Sign Out";
+    if (els.logoutCliBtn) els.logoutCliBtn.disabled = true;
+    if (els.topbarLogoutBtn) els.topbarLogoutBtn.disabled = true;
+    if (els.recheckBtn) els.recheckBtn.disabled = true;
+    if (triggerBtn) triggerBtn.textContent = "Signing out…";
+    setGuideStatus(els.logoutCliStatus, "Signing out of Postman account…");
+
+    try {
+      await invoke("logout_postman_cli");
+      clearCloudAccountState();
+      state.isLoggedIn = false;
+      updateAuthActionButtons();
+      updateSyncButtonVisibility();
+      showWelcomeScreen();
+      setGuideStatus(
+        els.logoutCliStatus,
+        "Signed out. Click 'Sign in via Browser' below to switch accounts.",
+        "ok"
+      );
+      await runPrecheck({ autoEnter: false });
+    } catch (err) {
+      showWelcomeScreen();
+      setGuideStatus(els.logoutCliStatus, `Sign out failed: ${err}`, "error");
+    } finally {
+      if (els.logoutCliBtn) els.logoutCliBtn.disabled = false;
+      if (els.topbarLogoutBtn) els.topbarLogoutBtn.disabled = false;
+      if (els.recheckBtn) els.recheckBtn.disabled = false;
+      if (triggerBtn) triggerBtn.textContent = origLabel;
+    }
+  }
+
+  if (els.logoutCliBtn) {
+    els.logoutCliBtn.addEventListener("click", () => handleSignOut(els.logoutCliBtn));
+  }
+
+  if (els.topbarLogoutBtn) {
+    els.topbarLogoutBtn.addEventListener("click", () => handleSignOut(els.topbarLogoutBtn));
   }
 
   if (els.loginCliBtn) {

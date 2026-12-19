@@ -31,6 +31,10 @@ test("saves and reloads cloud cache with bounded LRU eviction", () => {
   assert.deepEqual(loaded.workspaces.data, [{ id: "ws-1", name: "Demo" }]);
   assert.deepEqual(loaded.collectionsByWorkspace["ws-1"].data, [{ id: "c1", name: "Col 1" }]);
   assert.ok(loaded.collectionDetails.c3);
+
+  const cleared = CloudCache.clearCache(storage);
+  assert.equal(cleared.workspaces, null);
+  assert.equal(storage.getItem(CloudCache.STORAGE_KEY), null);
 });
 
 test("isFresh checks TTL accurately", () => {

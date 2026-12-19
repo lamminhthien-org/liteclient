@@ -73,6 +73,10 @@
               <div class="check-info">
                 <div class="check-title">2. Sign in to Postman Account</div>
                 <div class="check-detail" id="check-auth-detail">Waiting for CLI check...</div>
+                <div id="logout-cli-status" class="guide-status check-update-status hidden"></div>
+              </div>
+              <div class="check-row-actions">
+                <button id="logout-cli-btn" class="btn btn-ghost btn-xs hidden" title="Sign out and switch to another Postman account">Sign Out</button>
               </div>
             </div>
             <div class="check-help hidden" id="check-auth-help">
@@ -147,6 +151,9 @@
             <span class="status-dot status-loading"></span>
             <span class="status-text">Checking Postman CLI...</span>
           </div>
+          <button id="topbar-logout-btn" class="btn btn-ghost btn-xs hidden" title="Sign out to switch Postman account">
+            Sign Out
+          </button>
         </div>
       </header>
 

@@ -84,6 +84,15 @@
     }
   }
 
+  function clearCache(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    if (storage) {
+      try {
+        storage.removeItem(STORAGE_KEY);
+      } catch (_) {}
+    }
+    return createEmptyCache();
+  }
+
   function isFresh(entry, ttlMs = DEFAULT_FRESH_TTL_MS, now = Date.now()) {
     if (!entry || typeof entry.updatedAt !== "number") return false;
     return now - entry.updatedAt < ttlMs;
@@ -180,6 +189,7 @@
     createEmptyCache,
     loadCache,
     saveCache,
+    clearCache,
     isFresh,
     setEntry,
     pruneOldestEntries,

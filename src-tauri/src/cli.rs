@@ -942,6 +942,17 @@ pub async fn login_postman_cli() -> Result<CliActionResult, CliError> {
     })
 }
 
+/// Logs out of the current Postman CLI session by deleting the stored API key
+/// so the user can sign in with a different Postman account.
+pub async fn logout_postman_cli() -> Result<CliActionResult, CliError> {
+    let stdout = run_postman(&["logout"]).await?;
+    let status = get_cli_status().await;
+    Ok(CliActionResult {
+        status,
+        output: if stdout.is_empty() { None } else { Some(stdout) },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -135,6 +135,13 @@ pub async fn login_postman_cli() -> Result<CliActionResult, String> {
         .map_err(|err| err.to_string())
 }
 
+#[tauri::command]
+pub async fn logout_postman_cli() -> Result<CliActionResult, String> {
+    cli::logout_postman_cli()
+        .await
+        .map_err(|err| err.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
