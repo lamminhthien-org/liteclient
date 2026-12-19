@@ -846,3 +846,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.js-delay-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted, #939db2);
+  background: var(--bg-panel, #1b1f28);
+  border: 1px solid var(--border, #282e3d);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.js-delay-input {
+  width: 48px;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: 11.5px;
+}

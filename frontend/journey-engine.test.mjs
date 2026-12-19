@@ -194,3 +194,43 @@ test("Generated Postman collection and scripts execute cleanly through ScriptsEn
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("orderJourneyNodes skips unconnected scratch nodes when edges exist and runJourney honors stepDelayMs", async () => {
+  const journey = {
+    name: "Chain with scratch nodes",
+    nodes: [
+      { id: "n1", position: { x: 40, y: 100 }, data: { name: "Step 1", method: "GET", url: "http://mock/1" } },
+      { id: "n2", position: { x: 350, y: 100 }, data: { name: "Step 2", method: "GET", url: "http://mock/2" } },
+      { id: "scratch-404", position: { x: 60, y: 400 }, data: { name: "Unconnected 404", method: "GET", url: "http://mock/404" } },
+    ],
+    edges: [{ id: "e1", source: "n1", target: "n2" }],
+  };
+
+  const ordered = JourneyEngine.orderJourneyNodes(journey.nodes, journey.edges);
+  assert.deepEqual(
+    ordered.map((n) => n.id),
+    ["n1", "n2"]
+  );
+
+  const delayEvents = [];
+  const start = Date.now();
+  const summary = await JourneyEngine.runJourney({
+    journey,
+    stepDelayMs: 40,
+    sendRequest: async ({ url }) => ({
+      status: url.endsWith("/404") ? 404 : 200,
+      headers: {},
+      bodyText: '{"ok":true}',
+    }),
+    onEvent: (evt) => {
+      if (evt.type === "step-delay") delayEvents.push(evt);
+    },
+  });
+  const elapsed = Date.now() - start;
+
+  assert.equal(summary.ok, true);
+  assert.equal(summary.executedSteps, 2);
+  assert.equal(delayEvents.length, 1);
+  assert.equal(delayEvents[0].delayMs, 40);
+  assert.ok(elapsed >= 35, `Expected delay >= 35ms, got ${elapsed}ms`);
+});

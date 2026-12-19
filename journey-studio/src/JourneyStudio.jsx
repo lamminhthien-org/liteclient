@@ -502,9 +502,11 @@ function JourneyStudioInner({ engine, host }) {
 
     try {
       const envVars = host?.getActiveEnvVars ? host.getActiveEnvVars() : {};
+      const stepDelaySec = Math.max(0, Number(activeJourney.stepDelaySeconds ?? 1) || 0);
       const summary = await engine.runJourney({
         journey: activeJourney,
         initialVars: { ...envVars, ...(activeJourney.variables || {}) },
+        stepDelayMs: Math.round(stepDelaySec * 1000),
         sendRequest,
         onEvent: (evt) => {
           if (evt.type === "step-start") {
@@ -681,6 +683,23 @@ function JourneyStudioInner({ engine, host }) {
           >
             Vars ({Object.keys(activeJourney.variables || {}).length})
           </button>
+          <label className="js-delay-control" title="Delay in seconds between each API step">
+            <span>Delay</span>
+            <input
+              type="number"
+              min="0"
+              max="30"
+              step="0.5"
+              className="js-input js-delay-input"
+              value={activeJourney.stepDelaySeconds ?? 1}
+              onChange={(e) =>
+                updateActiveJourney({
+                  stepDelaySeconds: Math.max(0, Number(e.target.value) || 0),
+                })
+              }
+            />
+            <span>s</span>
+          </label>
           <button
             type="button"
             className="js-btn js-btn-run"

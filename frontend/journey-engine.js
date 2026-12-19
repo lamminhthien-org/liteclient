@@ -228,12 +228,16 @@
 
   /**
    * Topologically sort journey nodes according to directed edges.
-   * Ties are broken by canvas position (left-to-right, then top-to-bottom).
+   * When edges exist, only connected workflow nodes are included (isolated scratch nodes
+   * sitting unwired on the canvas are skipped unless includeIsolated is true), and connected
+   * chains are followed depth-first so a flow completes end-to-end without jumping prematurely.
    */
-  function orderJourneyNodes(nodes = [], edges = []) {
+  function orderJourneyNodes(nodes = [], edges = [], options = {}) {
+    const includeIsolated = Boolean(options.includeIsolated);
     const nodeMap = new Map();
     const inDegree = new Map();
     const adj = new Map();
+    const connectedIds = new Set();
 
     for (const node of nodes) {
       nodeMap.set(node.id, node);
@@ -244,9 +248,16 @@
     for (const edge of edges) {
       if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
       if (edge.source === edge.target) continue;
+      connectedIds.add(edge.source);
+      connectedIds.add(edge.target);
       adj.get(edge.source).push(edge.target);
       inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
     }
+
+    const activeNodes =
+      connectedIds.size > 0 && !includeIsolated
+        ? nodes.filter((n) => connectedIds.has(n.id))
+        : nodes.slice();
 
     const sortByPos = (a, b) => {
       const ax = a.position?.x ?? 0;
@@ -258,12 +269,16 @@
       return String(a.id).localeCompare(String(b.id));
     };
 
-    const queue = nodes.filter((n) => (inDegree.get(n.id) || 0) === 0).sort(sortByPos);
+    const roots = activeNodes.filter((n) => (inDegree.get(n.id) || 0) === 0).sort(sortByPos);
     const ordered = [];
     const visited = new Set();
 
-    while (queue.length > 0) {
-      const current = queue.shift();
+    // Stack-based topological traversal: unlocked downstream neighbors run next
+    // so connected chains complete end-to-end before moving to another root.
+    const stack = roots.slice().reverse();
+
+    while (stack.length > 0) {
+      const current = stack.pop();
       if (visited.has(current.id)) continue;
       visited.add(current.id);
       ordered.push(current);
@@ -273,19 +288,22 @@
         .filter(Boolean)
         .sort(sortByPos);
 
+      const ready = [];
       for (const next of neighbors) {
         const nextDeg = (inDegree.get(next.id) || 0) - 1;
         inDegree.set(next.id, nextDeg);
         if (nextDeg <= 0 && !visited.has(next.id)) {
-          queue.push(next);
-          queue.sort(sortByPos);
+          ready.push(next);
         }
+      }
+      for (let i = ready.length - 1; i >= 0; i--) {
+        stack.push(ready[i]);
       }
     }
 
-    // Fallback if cycle exists: append remaining nodes deterministically
-    if (ordered.length < nodes.length) {
-      const remaining = nodes.filter((n) => !visited.has(n.id)).sort(sortByPos);
+    // Fallback if cycle exists: append remaining active nodes deterministically
+    if (ordered.length < activeNodes.length) {
+      const remaining = activeNodes.filter((n) => !visited.has(n.id)).sort(sortByPos);
       ordered.push(...remaining);
     }
 
@@ -363,11 +381,13 @@
     onEvent,
     randomFn = Math.random,
     stopOnError = true,
+    stepDelayMs = 0,
   }) {
     if (typeof sendRequest !== "function") {
       throw new Error("runJourney requires a sendRequest function");
     }
     const orderedNodes = orderJourneyNodes(journey.nodes || [], journey.edges || []);
+    const delayMs = Math.max(0, Number(stepDelayMs) || 0);
     const vars = {
       ...(journey.variables || {}),
       ...initialVars,
@@ -474,6 +494,18 @@
 
         if (!stepPassed && stopOnError) {
           break;
+        }
+
+        if (delayMs > 0 && idx < orderedNodes.length - 1) {
+          if (onEvent) {
+            onEvent({
+              type: "step-delay",
+              delayMs,
+              completedNodeId: node.id,
+              nextNodeId: orderedNodes[idx + 1].id,
+            });
+          }
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
       } catch (err) {
         allPassed = false;
