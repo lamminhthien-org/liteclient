@@ -1,8 +1,25 @@
-# Postman Lightweight v1.1.0 Release Notes
+# Postman Lightweight v1.2.0 Release Notes
 
-Release **v1.1.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.2.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
 
-## What's New in v1.1.0
+## What's New in v1.2.0
+
+- **Flows Studio (Visual API Workflow Builder)**:
+  - Upgraded the visual workflow builder into **Flows** in the left activity rail (`flows-studio.bundle.{js,css}`), powered by **React Flow** (`@xyflow/react`).
+  - Added visual blocks (`Start`, `HTTP Request`, `Evaluate`, `Condition`, `Display`), floating block toolbar, and interactive JSON tree viewer.
+  - Supports `pm.test` evaluation, status/condition branching (`True` / `False` / `Fail` ports), and automatic migration from legacy API Journeys storage (`window.JourneyStudio` alias preserved).
+- **Collection Runner Workbench**:
+  - Added a dedicated **Collection Runner** view with configurable **Run Order** (checkbox selection, count, reset) and **Mock** rules preview pane.
+  - Supports **Functional** and **Performance** run types (percentiles, error rate, throughput), **JSON/CSV iteration data**, iterations, delay, cookie/variable persistence, stop-on-error, and abort controls.
+  - Includes **Run method** tabs for **Local**, **Schedule**, **Postman CLI** command preview, and **CI/CD** YAML snippet generation.
+- **Collection Operations & Context Menu Modals**:
+  - Added collection actions and modals for **Use / Fork**, **Move**, **Rename**, **Mock Server**, **Create Monitor**, **Generate Tests**, and **Generate Specification**.
+- **Multiple Themes (Dark, Light, Nord, Solarized)**:
+  - Added a theme switcher UI with persistent selection and theme-variable support across the workbench and visual studio bundles.
+- **Export Collection to Postman v2.1 JSON**:
+  - Added full Postman v2.1 collection export preserving recursive folders, auth, variables, query params, bodies, and scripts.
+
+## Previous Release (v1.1.0)
 
 - **API Journey / Workflow Builder (Experimental — React Flow)**:
   - Added a new **Journey (`EXP`)** view in the left activity rail powered by **React Flow** (`@xyflow/react`) for visually designing end-to-end API flows.

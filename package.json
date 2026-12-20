@@ -1,6 +1,6 @@
 {
   "name": "postman-lightweight",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Lightweight Tauri wrapper for Postman Web with a native Rust localhost/CORS proxy bridge",
   "scripts": {
