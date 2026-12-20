@@ -274,64 +274,118 @@
             <div class="empty-state">Requests you send will appear here.</div>
           </div>
           <div id="resources-panel" class="resources-panel hidden">
-            <!-- Import Collection Card -->
-            <section class="resource-card">
-              <div class="resource-card-header">
-                <span class="resource-card-title">Import Collection</span>
-              </div>
-              <p class="resource-card-desc">Import Postman v2.1 / v2.0 or native JSON collections into your local workspace.</p>
-              <button id="res-open-import-btn" type="button" class="btn btn-primary btn-sm resource-full-btn">Import JSON / File</button>
-            </section>
+            <!-- Segmented Tab Bar: Private vs Public Resources -->
+            <div class="resource-tabs" role="tablist" aria-label="Resource visibility">
+              <button type="button" class="resource-tab-btn active" data-res-tab="private" role="tab" aria-selected="true">
+                Private Resources
+              </button>
+              <button type="button" class="resource-tab-btn" data-res-tab="public" role="tab" aria-selected="false">
+                Public Resources
+              </button>
+            </div>
 
-            <!-- Fork Collection Card -->
-            <section class="resource-card">
-              <div class="resource-card-header">
-                <span class="resource-card-title">Fork Collection</span>
-              </div>
-              <p class="resource-card-desc">Create an editable fork of an existing collection.</p>
-              <select id="res-fork-select" class="select-input resource-full-select">
-                <option value="">No collections available</option>
-              </select>
-              <button id="res-fork-btn" type="button" class="btn btn-ghost btn-sm resource-full-btn" disabled>Fork Selected</button>
-            </section>
+            <!-- Private Resources View -->
+            <div id="res-tab-private" class="resource-tab-pane" role="tabpanel">
+              <!-- Import Collection Card -->
+              <section class="resource-card">
+                <div class="resource-card-header">
+                  <span class="resource-card-title">Import Collection</span>
+                </div>
+                <p class="resource-card-desc">Import Postman v2.1, OpenAPI 3.x (YAML/JSON), Swagger 2.0, or HAR files into your private workspace.</p>
+                <button id="res-open-import-btn" type="button" class="btn btn-primary btn-sm resource-full-btn">Import File / Paste</button>
+              </section>
 
-            <!-- Git Sync Card -->
-            <section class="resource-card">
-              <div class="resource-card-header">
-                <span class="resource-card-title">Git Sync</span>
-              </div>
-              <p class="resource-card-desc">Version-control your local collections as Postman v2.1 JSON files in a Git repository.</p>
+              <!-- Fork Collection Card -->
+              <section class="resource-card">
+                <div class="resource-card-header">
+                  <span class="resource-card-title">Fork Collection</span>
+                </div>
+                <p class="resource-card-desc">Create an editable fork of an existing private or local collection.</p>
+                <select id="res-fork-select" class="select-input resource-full-select">
+                  <option value="">No collections available</option>
+                </select>
+                <button id="res-fork-btn" type="button" class="btn btn-ghost btn-sm resource-full-btn" disabled>Fork Selected</button>
+              </section>
+
+              <!-- Git Sync Card -->
+              <section class="resource-card">
+                <div class="resource-card-header">
+                  <span class="resource-card-title">Git Sync</span>
+                </div>
+                <p class="resource-card-desc">Version-control your private local collections as Postman v2.1 JSON files in a Git repository.</p>
+                <div class="resource-field">
+                  <label for="git-repo-path" class="resource-label">Repo Path</label>
+                  <input id="git-repo-path" type="text" class="text-input" placeholder="/path/to/collections-repo" />
+                </div>
+                <div class="resource-field">
+                  <label for="git-remote-url" class="resource-label">Remote URL (optional)</label>
+                  <input id="git-remote-url" type="text" class="text-input" placeholder="https://github.com/org/repo.git" />
+                </div>
+                <div class="resource-field">
+                  <label for="git-branch" class="resource-label">Branch</label>
+                  <input id="git-branch" type="text" class="text-input" placeholder="main" />
+                </div>
+                <div class="git-btn-row">
+                  <button id="git-init-btn" type="button" class="btn btn-ghost btn-xs">Init / Clone</button>
+                  <button id="git-status-btn" type="button" class="btn btn-ghost btn-xs">Status</button>
+                </div>
+                <div class="git-btn-row">
+                  <button id="git-export-btn" type="button" class="btn btn-ghost btn-xs">Save to Repo</button>
+                  <button id="git-import-btn" type="button" class="btn btn-ghost btn-xs">Load from Repo</button>
+                  <button id="git-pull-btn" type="button" class="btn btn-ghost btn-xs">Pull</button>
+                </div>
+                <div class="resource-field">
+                  <label for="git-commit-msg" class="resource-label">Commit Message</label>
+                  <input id="git-commit-msg" type="text" class="text-input" placeholder="Update collections" />
+                </div>
+                <div class="git-btn-row">
+                  <button id="git-commit-btn" type="button" class="btn btn-ghost btn-xs">Commit</button>
+                  <button id="git-push-btn" type="button" class="btn btn-primary btn-xs">Commit &amp; Push</button>
+                </div>
+                <div id="git-status-box" class="git-status-box">Configure a repo path and click Status or Init / Clone.</div>
+              </section>
+            </div>
+
+            <!-- Public Resources View -->
+            <div id="res-tab-public" class="resource-tab-pane hidden" role="tabpanel">
               <div class="resource-field">
-                <label for="git-repo-path" class="resource-label">Repo Path</label>
-                <input id="git-repo-path" type="text" class="text-input" placeholder="/path/to/collections-repo" />
+                <input
+                  id="public-res-search"
+                  type="search"
+                  class="text-input"
+                  placeholder="Search public API collections..."
+                  aria-label="Search public API collections"
+                />
               </div>
-              <div class="resource-field">
-                <label for="git-remote-url" class="resource-label">Remote URL (optional)</label>
-                <input id="git-remote-url" type="text" class="text-input" placeholder="https://github.com/org/repo.git" />
-              </div>
-              <div class="resource-field">
-                <label for="git-branch" class="resource-label">Branch</label>
-                <input id="git-branch" type="text" class="text-input" placeholder="main" />
-              </div>
-              <div class="git-btn-row">
-                <button id="git-init-btn" type="button" class="btn btn-ghost btn-xs">Init / Clone</button>
-                <button id="git-status-btn" type="button" class="btn btn-ghost btn-xs">Status</button>
-              </div>
-              <div class="git-btn-row">
-                <button id="git-export-btn" type="button" class="btn btn-ghost btn-xs">Save to Repo</button>
-                <button id="git-import-btn" type="button" class="btn btn-ghost btn-xs">Load from Repo</button>
-                <button id="git-pull-btn" type="button" class="btn btn-ghost btn-xs">Pull</button>
-              </div>
-              <div class="resource-field">
-                <label for="git-commit-msg" class="resource-label">Commit Message</label>
-                <input id="git-commit-msg" type="text" class="text-input" placeholder="Update collections" />
-              </div>
-              <div class="git-btn-row">
-                <button id="git-commit-btn" type="button" class="btn btn-ghost btn-xs">Commit</button>
-                <button id="git-push-btn" type="button" class="btn btn-primary btn-xs">Commit &amp; Push</button>
-              </div>
-              <div id="git-status-box" class="git-status-box">Configure a repo path and click Status or Init / Clone.</div>
-            </section>
+
+              <div id="public-res-status" class="public-res-status hidden"></div>
+
+              <section class="resource-card">
+                <div class="resource-card-header">
+                  <span class="resource-card-title">Public API Collections</span>
+                  <span class="public-badge">Catalog</span>
+                </div>
+                <p class="resource-card-desc">Fork or import curated public API collections into your private workspace.</p>
+                <div id="public-res-list" class="public-resource-list"></div>
+              </section>
+
+              <section class="resource-card">
+                <div class="resource-card-header">
+                  <span class="resource-card-title">Import from Public URL</span>
+                </div>
+                <p class="resource-card-desc">Fetch a public OpenAPI, Swagger, or Postman JSON/YAML spec URL directly into your private collections.</p>
+                <div class="resource-field">
+                  <input
+                    id="public-res-url-input"
+                    type="url"
+                    class="text-input"
+                    placeholder="https://petstore3.swagger.io/api/v3/openapi.json"
+                  />
+                </div>
+                <button id="public-res-url-btn" type="button" class="btn btn-primary btn-sm resource-full-btn">Fetch &amp; Import</button>
+                <div id="public-res-url-status" class="public-res-status hidden"></div>
+              </section>
+            </div>
           </div>
         </aside>
 
@@ -1425,18 +1479,18 @@
           <button id="import-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
         </div>
         <p class="modal-subtitle">
-          Choose a Postman Collection v2.1 / v2.0 JSON file or paste raw JSON below.
+          Choose a Postman v2.1, OpenAPI 3.x (JSON/YAML), Swagger 2.0 (JSON/YAML), or HAR (.har) file, or paste raw content below.
         </p>
         <div class="modal-field">
-          <label for="import-file-input" class="modal-label">JSON File</label>
-          <input id="import-file-input" type="file" accept=".json,application/json" class="text-input import-file-input" />
+          <label for="import-file-input" class="modal-label">Collection / Spec File (.json, .yaml, .yml, .har)</label>
+          <input id="import-file-input" type="file" accept=".json,.yaml,.yml,.har,application/json,application/x-yaml,text/yaml" class="text-input import-file-input" />
         </div>
         <div class="modal-field">
-          <label for="import-json-input" class="modal-label">Or Paste Collection JSON</label>
+          <label for="import-json-input" class="modal-label">Or Paste JSON / YAML / HAR</label>
           <textarea
             id="import-json-input"
             class="code-editor import-json-textarea"
-            placeholder='{"info": {"name": "My API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}'
+            placeholder='Paste Postman v2.1 JSON, OpenAPI 3.x (JSON/YAML), Swagger 2.0 (JSON/YAML), or HAR (.har) content...'
             spellcheck="false"
           ></textarea>
         </div>

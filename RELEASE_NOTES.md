@@ -1,8 +1,19 @@
-# Postman Lightweight v1.3.0 Release Notes
+# Postman Lightweight v1.4.0 Release Notes
 
-Release **v1.3.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.4.0** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.3.0
+## What's New in v1.4.0
+
+- **Multi-Format Spec & Collection Importer (`frontend/import-collection.js`)**:
+  - Added built-in YAML parser and converters for **OpenAPI 3.x (JSON/YAML)**, **Swagger 2.0 (JSON/YAML)**, and **HAR (`.har`)** files alongside Postman v2.1 / v2.0 JSON.
+  - Supports `$ref` resolution, schema example generation, tag-based folder grouping, and direct file upload or raw paste in the Import modal (covered by `frontend/import-collection.test.mjs`).
+- **Private & Public Resources Panel (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`)**:
+  - Reorganized the Resources sidebar into **Private Resources** (Import Collection, Fork Collection, Git Sync) and **Public Resources** tabs.
+  - Added a searchable **Public API Collections** catalog and **Import from Public URL** to fetch and import OpenAPI, Swagger, or Postman JSON/YAML specs directly into your workspace.
+- **Documentation Updates**:
+  - Updated `README.md` to highlight Postman Lightweight as a desktop wrapper UI for Postman CLI for interacting with Postman collections and syncing with Postman Cloud.
+
+## Previous Release (v1.3.0)
 
 - **Git Operations & Collection Sync (`src-tauri/src/git_ops.rs`)**:
   - Added native Rust/Tauri commands for `git_status`, `git_init_or_clone`, `git_export_collections`, `git_import_collections`, `git_commit_and_push`, and `git_pull`.

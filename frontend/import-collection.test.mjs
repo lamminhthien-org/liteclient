@@ -343,3 +343,287 @@ test("mergeImportedCollection supports create and overwrite modes", () => {
   assert.equal(appendedRes.action, "created");
   assert.equal(appendedRes.localData.collections.length, 2);
 });
+
+test("parseImportCollection parses OpenAPI 3.0 YAML with servers, tags, params, JSON body, and $ref", () => {
+  const openApiYaml = `
+# Sample Petstore OpenAPI 3.0 spec
+openapi: "3.0.3"
+info:
+  title: Petstore API
+  description: |
+    Manage pets and orders.
+    Supports JSON payloads.
+servers:
+  - url: https://api.petstore.io/v1/
+paths:
+  /pets:
+    get:
+      tags: [Pets]
+      summary: List all pets
+      description: Returns a paginated list of pets
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: X-Request-Id
+          in: header
+          example: req-123
+      responses:
+        "200":
+          description: OK
+    post:
+      tags:
+        - Pets
+      operationId: createPet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPet"
+  /health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+components:
+  schemas:
+    NewPet:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Fido
+        age:
+          type: integer
+          default: 3
+        vaccinated:
+          type: boolean
+`;
+
+  const res = ImportCollection.parseImportCollection(openApiYaml);
+  assert.equal(res.ok, true);
+  assert.equal(res.format, "openapi-3");
+  assert.deepEqual(res.stats, { folders: 1, requests: 3 });
+
+  const col = res.collection;
+  assert.equal(col.name, "Petstore API");
+  assert.match(col.description, /Manage pets and orders/);
+  assert.deepEqual(col.variables, [
+    { key: "baseUrl", value: "https://api.petstore.io/v1", type: "string" },
+  ]);
+
+  // 1 folder ("Pets") + 1 root request ("Health check")
+  assert.equal(col.items.length, 2);
+  const petsFolder = col.items[0];
+  assert.equal(petsFolder.$kind, "folder");
+  assert.equal(petsFolder.name, "Pets");
+  assert.equal(petsFolder.items.length, 2);
+
+  const listPets = petsFolder.items[0];
+  assert.equal(listPets.name, "List all pets");
+  assert.equal(listPets.method, "GET");
+  assert.equal(listPets.url, "{{baseUrl}}/pets");
+  assert.deepEqual(listPets.queryParams, [{ key: "limit", value: "20" }]);
+  assert.deepEqual(listPets.headers, [{ key: "X-Request-Id", value: "req-123" }]);
+
+  const createPet = petsFolder.items[1];
+  assert.equal(createPet.name, "createPet");
+  assert.equal(createPet.method, "POST");
+  assert.equal(createPet.body.mode, "raw");
+  assert.deepEqual(JSON.parse(createPet.body.raw), {
+    name: "Fido",
+    age: 3,
+    vaccinated: false,
+  });
+
+  const health = col.items[1];
+  assert.equal(health.$kind, "http-request");
+  assert.equal(health.name, "Health check");
+  assert.equal(health.url, "{{baseUrl}}/health");
+});
+
+test("parseImportCollection parses Swagger 2.0 JSON and YAML specs", () => {
+  const swaggerJson = {
+    swagger: "2.0",
+    info: { title: "Billing Swagger", description: "Legacy billing API" },
+    schemes: ["https"],
+    host: "billing.example.com",
+    basePath: "/api/v2",
+    paths: {
+      "/invoices": {
+        get: {
+          tags: ["Invoices"],
+          summary: "Get invoices",
+          parameters: [
+            { name: "status", in: "query", type: "string", default: "paid" },
+            { name: "X-Tenant", in: "header", type: "string", default: "acme" },
+          ],
+        },
+        post: {
+          tags: ["Invoices"],
+          summary: "Create invoice",
+          parameters: [
+            {
+              name: "body",
+              in: "body",
+              schema: { $ref: "#/definitions/Invoice" },
+            },
+          ],
+        },
+      },
+      "/upload": {
+        post: {
+          consumes: ["multipart/form-data"],
+          parameters: [
+            { name: "note", in: "formData", type: "string", default: "receipt" },
+            { name: "file", in: "formData", type: "file" },
+          ],
+        },
+      },
+    },
+    definitions: {
+      Invoice: {
+        type: "object",
+        properties: {
+          amount: { type: "number", example: 49.99 },
+          currency: { type: "string", enum: ["USD", "EUR"] },
+        },
+      },
+    },
+  };
+
+  const jsonRes = ImportCollection.parseImportCollection(JSON.stringify(swaggerJson));
+  assert.equal(jsonRes.ok, true);
+  assert.equal(jsonRes.format, "swagger-2");
+  assert.deepEqual(jsonRes.stats, { folders: 1, requests: 3 });
+  assert.equal(jsonRes.collection.name, "Billing Swagger");
+  assert.deepEqual(jsonRes.collection.variables, [
+    { key: "baseUrl", value: "https://billing.example.com/api/v2", type: "string" },
+  ]);
+
+  const invFolder = jsonRes.collection.items[0];
+  assert.equal(invFolder.$kind, "folder");
+  assert.equal(invFolder.name, "Invoices");
+  assert.deepEqual(invFolder.items[0].queryParams, [{ key: "status", value: "paid" }]);
+  assert.deepEqual(invFolder.items[0].headers, [{ key: "X-Tenant", value: "acme" }]);
+  assert.deepEqual(JSON.parse(invFolder.items[1].body.raw), {
+    amount: 49.99,
+    currency: "USD",
+  });
+
+  const uploadReq = jsonRes.collection.items[1];
+  assert.equal(uploadReq.name, "POST /upload");
+  assert.equal(uploadReq.body.mode, "formdata");
+  assert.deepEqual(uploadReq.body.formdata, [
+    { key: "note", type: "text", value: "receipt" },
+    { key: "file", type: "file", src: null },
+  ]);
+
+  // Also test Swagger 2.0 in YAML
+  const swaggerYaml = `
+swagger: "2.0"
+info:
+  title: YAML Swagger
+schemes:
+  - http
+host: localhost:8080
+basePath: /v1
+paths:
+  /ping:
+    get:
+      summary: Ping service
+`;
+  const yamlRes = ImportCollection.parsePostmanCollection(swaggerYaml);
+  assert.equal(yamlRes.ok, true);
+  assert.equal(yamlRes.format, "swagger-2");
+  assert.equal(yamlRes.collection.name, "YAML Swagger");
+  assert.deepEqual(yamlRes.collection.variables, [
+    { key: "baseUrl", value: "http://localhost:8080/v1", type: "string" },
+  ]);
+  assert.equal(yamlRes.collection.items[0].url, "{{baseUrl}}/ping");
+});
+
+test("parseImportCollection parses HAR 1.2 JSON with pseudo-header filtering, queryString, and postData", () => {
+  const har = {
+    log: {
+      version: "1.2",
+      creator: { name: "Chrome", version: "120" },
+      pages: [{ id: "page_1", title: "Checkout Flow" }],
+      entries: [
+        {
+          request: {
+            method: "GET",
+            url: "https://shop.example.com/api/cart?currency=USD",
+            headers: [
+              { name: ":authority", value: "shop.example.com" },
+              { name: ":method", value: "GET" },
+              { name: ":path", value: "/api/cart?currency=USD" },
+              { name: ":scheme", value: "https" },
+              { name: "Accept", value: "application/json" },
+            ],
+            queryString: [{ name: "currency", value: "USD" }],
+          },
+        },
+        {
+          request: {
+            method: "POST",
+            url: "https://shop.example.com/api/checkout",
+            headers: [{ name: "Content-Type", value: "application/json" }],
+            queryString: [],
+            postData: {
+              mimeType: "application/json",
+              text: '{"cartId":"c-99"}',
+            },
+          },
+        },
+        {
+          request: {
+            method: "POST",
+            url: "https://shop.example.com/api/login",
+            headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }],
+            queryString: [],
+            postData: {
+              mimeType: "application/x-www-form-urlencoded",
+              params: [
+                { name: "user", value: "alice" },
+                { name: "pass", value: "secret" },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  };
+
+  const res = ImportCollection.parseImportCollection(JSON.stringify(har));
+  assert.equal(res.ok, true);
+  assert.equal(res.format, "har");
+  assert.deepEqual(res.stats, { folders: 0, requests: 3 });
+  assert.equal(res.collection.name, "Checkout Flow");
+
+  const [cart, checkout, login] = res.collection.items;
+  assert.equal(cart.name, "GET /api/cart");
+  assert.deepEqual(cart.headers, [{ key: "Accept", value: "application/json" }]);
+  assert.deepEqual(cart.queryParams, [{ key: "currency", value: "USD" }]);
+  assert.equal(cart.body, null);
+
+  assert.equal(checkout.name, "POST /api/checkout");
+  assert.deepEqual(checkout.body, {
+    mode: "raw",
+    raw: '{"cartId":"c-99"}',
+    options: { raw: { language: "json" } },
+  });
+
+  assert.equal(login.name, "POST /api/login");
+  assert.deepEqual(login.body, {
+    mode: "urlencoded",
+    urlencoded: [
+      { key: "user", value: "alice" },
+      { key: "pass", value: "secret" },
+    ],
+  });
+});

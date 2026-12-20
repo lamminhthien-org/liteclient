@@ -1,18 +1,26 @@
 # Postman Lightweight
 
-A fast, native desktop API client built with **Tauri v2 + Rust**, powered directly by **Postman CLI** (`postman`) — no Electron, no heavy browser overhead.
+A fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** — designed to help you interact with Postman collections, environments, and workspaces, run requests, and sync seamlessly with Postman Cloud (or Git/local storage) with no Electron and no heavy browser overhead.
 
 ![Postman Lightweight Screenshot](docs/screenshots/app-demo.png)
 
 ## Features
 
-- **Native Tauri v2 Desktop App**: Ultra-lightweight native WebView + Rust backend (`reqwest`) with a familiar Postman desktop layout (activity rail, collections explorer, open request tabs, joined method/URL bar, split request/response workbench, and status bar).
-- **Welcome & CLI Pre-check**: Automatically verifies that `postman` CLI is installed and authenticated (`postman --version` & `postman whoami --json`) on startup, with copyable setup commands (`brew install --cask postman-cli`, `postman login`) if anything is missing.
-- **Postman Cloud Sync via Postman CLI**:
+- **Wrapper UI for Postman CLI**: A native Tauri v2 desktop interface around `postman` CLI — automatically verifies installation and authentication (`postman --version` & `postman whoami --json`), supports one-click CLI install/update and browser login, and lets you browse, edit, and sync your Postman Cloud workspaces, collections, folders, requests, and environments.
+- **Postman Cloud Sync & Local Mode**:
   - Browse your Postman workspaces (`postman workspace list --json`), collections (`postman collection list --workspace <id> --json`), nested folders, and V3 HTTP requests (`postman collection get <id> --json`).
-  - Changes made through Postman CLI (`postman collection ...`, `postman environment ...`) are stored directly in your authenticated Postman account.
-- **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, and response headers.
-- **API Journey / Workflow Builder (Experimental — React Flow)**: Visually drag-and-drop API requests onto a React Flow canvas, extract exact fields or random array element IDs (`posts[*].id`) to reuse across downstream requests, execute the entire journey live, and auto-generate Postman collection test scripts (`pm.test`) to save locally, sync to Postman Cloud, or export as Postman v2.1 JSON.
+  - Changes made through Postman CLI (`postman collection ...`, `postman environment ...`) are synced directly with your authenticated Postman account, with fast stale-while-revalidate caching and offline **Local Workspace** support.
+- **Native Rust HTTP Engine**: Send `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` requests directly from Rust (`reqwest`) without CORS or Mixed Content restrictions, with status badges, timing, size, pretty-printed JSON bodies, response headers, and a structured **Cookies** inspector.
+- **Multi-Format Import & Export**:
+  - **Import** Postman v2.1 / v2.0 JSON, **OpenAPI 3.x (YAML/JSON)**, **Swagger 2.0 (YAML/JSON)**, and **HAR (`.har`)** files or pasted content into your workspace.
+  - **Export** any collection to Postman v2.1 JSON preserving recursive folders, auth, variables, query params, bodies, and scripts.
+- **Private & Public Resources + Git Sync**:
+  - **Private Resources**: Import collections, fork existing collections, and version-control collections as Postman v2.1 JSON files in any Git repository (`init/clone`, `status`, `save to repo`, `load from repo`, `pull`, `commit & push`).
+  - **Public Resources**: Browse & search a curated catalog of public API collections or fetch and import directly from any public OpenAPI, Swagger, or Postman spec URL.
+- **Collection Runner**: Run collections in configurable order with Functional & Performance modes, JSON/CSV iteration data, delays, variable/cookie persistence, and generated Postman CLI / CI-CD snippets.
+- **Code Snippet Generator**: Generate ready-to-run request snippets in multiple languages and HTTP clients directly from the active request.
+- **Multiple Themes & Full Workbench**: Switch between **Dark**, **Light**, **Nord**, and **Solarized** themes; edit Params, Auth (Bearer, Basic, API Key, OAuth 2.0, JWT), Headers, Body (`none`, `form-data`, `x-www-form-urlencoded`, `raw`, `binary`, `GraphQL`), and Pre-request / Post-response `pm` scripts with inline `{{variable}}` inspection.
+- **Bundled Demo Backend**: Includes an embedded Social Feed / JSON demo server inside the single Tauri binary (plus standalone `npm run demo:server`) so you can test requests and workflows locally with zero setup.
 
 ## API Journey Demo (Experimental)
 

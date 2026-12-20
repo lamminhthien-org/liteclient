@@ -422,6 +422,980 @@
     };
   }
 
+  // =========================================================================
+  // Lightweight zero-dependency YAML parser (OpenAPI 3.x / Swagger 2.0)
+  // =========================================================================
+
+  function stripYamlComment(line) {
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (inDouble) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        if (ch === "'") {
+          if (line[i + 1] === "'") {
+            i += 1;
+          } else {
+            inSingle = false;
+          }
+        }
+      } else if (ch === '"') {
+        inDouble = true;
+      } else if (ch === "'") {
+        inSingle = true;
+      } else if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+        return line.slice(0, i);
+      }
+    }
+    return line;
+  }
+
+  function splitFlowItems(str) {
+    const items = [];
+    let current = "";
+    let depth = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      if (inDouble) {
+        current += ch;
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        current += ch;
+        if (ch === "'") {
+          if (str[i + 1] === "'") {
+            current += "'";
+            i += 1;
+          } else {
+            inSingle = false;
+          }
+        }
+      } else {
+        if (ch === '"') {
+          inDouble = true;
+          current += ch;
+        } else if (ch === "'") {
+          inSingle = true;
+          current += ch;
+        } else if (ch === "[" || ch === "{") {
+          depth += 1;
+          current += ch;
+        } else if (ch === "]" || ch === "}") {
+          depth -= 1;
+          if (depth < 0) {
+            throw new Error("Unexpected closing bracket in flow collection");
+          }
+          current += ch;
+        } else if (ch === "," && depth === 0) {
+          items.push(current.trim());
+          current = "";
+        } else {
+          current += ch;
+        }
+      }
+    }
+    if (inSingle || inDouble || depth !== 0) {
+      throw new Error("Unclosed quote or bracket in flow collection");
+    }
+    if (current.trim() !== "") {
+      items.push(current.trim());
+    }
+    return items;
+  }
+
+  function findMappingColon(str) {
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+    let depth = 0;
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      if (inDouble) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inDouble = false;
+        }
+      } else if (inSingle) {
+        if (ch === "'") {
+          if (str[i + 1] === "'") {
+            i += 1;
+          } else {
+            inSingle = false;
+          }
+        }
+      } else {
+        if (ch === '"') {
+          inDouble = true;
+        } else if (ch === "'") {
+          inSingle = true;
+        } else if (ch === "[" || ch === "{") {
+          depth += 1;
+        } else if (ch === "]" || ch === "}") {
+          depth -= 1;
+        } else if (ch === ":" && depth === 0) {
+          const next = str[i + 1];
+          if (next === undefined || next === " " || next === "\t") {
+            return i;
+          }
+        }
+      }
+    }
+    return -1;
+  }
+
+  function unquoteYamlKey(rawKey) {
+    const trimmed = rawKey.trim();
+    if (
+      (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+    ) {
+      return String(parseYamlScalar(trimmed));
+    }
+    return trimmed;
+  }
+
+  function parseYamlScalar(raw) {
+    const str = raw.trim();
+    if (str === "" || str === "null" || str === "Null" || str === "NULL" || str === "~") {
+      return null;
+    }
+    if (str === "true" || str === "True" || str === "TRUE") {
+      return true;
+    }
+    if (str === "false" || str === "False" || str === "FALSE") {
+      return false;
+    }
+    if (str.startsWith('"')) {
+      if (!str.endsWith('"') || str.length < 2) {
+        throw new Error("Unclosed double-quoted string");
+      }
+      try {
+        return JSON.parse(str);
+      } catch {
+        return str.slice(1, -1).replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+      }
+    }
+    if (str.startsWith("'")) {
+      if (!str.endsWith("'") || str.length < 2) {
+        throw new Error("Unclosed single-quoted string");
+      }
+      return str.slice(1, -1).replace(/''/g, "'");
+    }
+    if (str.startsWith("[")) {
+      if (!str.endsWith("]")) {
+        throw new Error("Unclosed flow sequence");
+      }
+      const inner = str.slice(1, -1).trim();
+      if (!inner) return [];
+      return splitFlowItems(inner).map((item) => parseYamlScalar(item));
+    }
+    if (str.startsWith("{")) {
+      if (!str.endsWith("}")) {
+        throw new Error("Unclosed flow mapping");
+      }
+      const inner = str.slice(1, -1).trim();
+      if (!inner) return {};
+      const obj = {};
+      for (const pair of splitFlowItems(inner)) {
+        const colonIdx = findMappingColon(pair);
+        if (colonIdx === -1) {
+          throw new Error(`Invalid flow mapping entry: ${pair}`);
+        }
+        const key = unquoteYamlKey(pair.slice(0, colonIdx));
+        const val = pair.slice(colonIdx + 1).trim();
+        obj[key] = val === "" ? null : parseYamlScalar(val);
+      }
+      return obj;
+    }
+    if (/^[+-]?(?:0|[1-9][0-9]*)$/.test(str)) {
+      return Number(str);
+    }
+    if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(str) || /^[+-]?\d+[eE][+-]?\d+$/.test(str)) {
+      return Number(str);
+    }
+    return str;
+  }
+
+  function parseYaml(text) {
+    if (typeof text !== "string") {
+      throw new Error("YAML input must be a string");
+    }
+    const rawLines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    const lines = [];
+    for (let i = 0; i < rawLines.length; i += 1) {
+      const raw = rawLines[i];
+      const noComment = stripYamlComment(raw);
+      const trimmed = noComment.trim();
+      if (!trimmed || trimmed === "---" || trimmed === "...") {
+        lines.push({ indent: -1, content: "", raw, empty: true });
+        continue;
+      }
+      const indentMatch = raw.match(/^( *)/);
+      const indent = indentMatch ? indentMatch[1].length : 0;
+      lines.push({ indent, content: trimmed, raw, empty: false });
+    }
+
+    let pos = 0;
+
+    function skipEmpty() {
+      while (pos < lines.length && lines[pos].empty) {
+        pos += 1;
+      }
+    }
+
+    function parseMultilineBlock(indicator, parentIndent) {
+      const folded = indicator[0] === ">";
+      const chomp = indicator.includes("-") ? "strip" : indicator.includes("+") ? "keep" : "clip";
+      const blockLines = [];
+      let blockIndent = null;
+
+      while (pos < lines.length) {
+        const line = lines[pos];
+        if (line.raw.trim() === "") {
+          blockLines.push("");
+          pos += 1;
+          continue;
+        }
+        const indentMatch = line.raw.match(/^( *)/);
+        const lineIndent = indentMatch ? indentMatch[1].length : 0;
+        if (lineIndent <= parentIndent) {
+          break;
+        }
+        if (blockIndent === null) {
+          blockIndent = lineIndent;
+        }
+        blockLines.push(line.raw.slice(Math.min(blockIndent, lineIndent)));
+        pos += 1;
+      }
+
+      while (blockLines.length > 0 && blockLines[blockLines.length - 1] === "" && chomp !== "keep") {
+        blockLines.pop();
+      }
+
+      let result;
+      if (folded) {
+        result = blockLines.reduce((acc, cur, idx) => {
+          if (idx === 0) return cur;
+          if (cur === "" || blockLines[idx - 1] === "") {
+            return `${acc}\n${cur}`;
+          }
+          return `${acc} ${cur}`;
+        }, "");
+      } else {
+        result = blockLines.join("\n");
+      }
+
+      if (chomp === "clip" && result.length > 0) {
+        result += "\n";
+      }
+      return result;
+    }
+
+    function parseBlock(minIndent) {
+      skipEmpty();
+      if (pos >= lines.length) return null;
+
+      const first = lines[pos];
+      if (first.indent < minIndent) return null;
+
+      if (first.content === "-" || first.content.startsWith("- ")) {
+        return parseSequence(first.indent);
+      }
+
+      if (findMappingColon(first.content) !== -1) {
+        return parseMapping(first.indent);
+      }
+
+      pos += 1;
+      return parseYamlScalar(first.content);
+    }
+
+    function parseSequence(seqIndent) {
+      const arr = [];
+      while (pos < lines.length) {
+        skipEmpty();
+        if (pos >= lines.length) break;
+        const line = lines[pos];
+        if (line.indent !== seqIndent) break;
+        if (!(line.content === "-" || line.content.startsWith("- "))) break;
+
+        const rest = line.content.slice(1).trim();
+        pos += 1;
+
+        if (!rest) {
+          skipEmpty();
+          if (pos < lines.length && lines[pos].indent > seqIndent) {
+            arr.push(parseBlock(lines[pos].indent));
+          } else {
+            arr.push(null);
+          }
+          continue;
+        }
+
+        if (/^[|>][+-]?$/.test(rest)) {
+          arr.push(parseMultilineBlock(rest, seqIndent));
+          continue;
+        }
+
+        const colonIdx = findMappingColon(rest);
+        if (colonIdx !== -1 && !rest.startsWith("{") && !rest.startsWith("[")) {
+          const itemIndent = seqIndent + 2;
+          const obj = {};
+          const key = unquoteYamlKey(rest.slice(0, colonIdx));
+          const valStr = rest.slice(colonIdx + 1).trim();
+          if (!valStr) {
+            skipEmpty();
+            if (pos < lines.length && lines[pos].indent > itemIndent) {
+              obj[key] = parseBlock(lines[pos].indent);
+            } else {
+              obj[key] = null;
+            }
+          } else if (/^[|>][+-]?$/.test(valStr)) {
+            obj[key] = parseMultilineBlock(valStr, itemIndent);
+          } else {
+            obj[key] = parseYamlScalar(valStr);
+          }
+
+          // Continue reading sibling keys of this inline mapping
+          while (pos < lines.length) {
+            skipEmpty();
+            if (pos >= lines.length) break;
+            const nextLine = lines[pos];
+            if (nextLine.indent < itemIndent) break;
+            if (nextLine.indent === itemIndent && findMappingColon(nextLine.content) !== -1) {
+              const cIdx = findMappingColon(nextLine.content);
+              const k = unquoteYamlKey(nextLine.content.slice(0, cIdx));
+              const vStr = nextLine.content.slice(cIdx + 1).trim();
+              pos += 1;
+              if (!vStr) {
+                skipEmpty();
+                if (pos < lines.length && lines[pos].indent > itemIndent) {
+                  obj[k] = parseBlock(lines[pos].indent);
+                } else if (
+                  pos < lines.length &&
+                  lines[pos].indent === itemIndent &&
+                  (lines[pos].content === "-" || lines[pos].content.startsWith("- "))
+                ) {
+                  obj[k] = parseSequence(itemIndent);
+                } else {
+                  obj[k] = null;
+                }
+              } else if (/^[|>][+-]?$/.test(vStr)) {
+                obj[k] = parseMultilineBlock(vStr, itemIndent);
+              } else {
+                obj[k] = parseYamlScalar(vStr);
+              }
+            } else {
+              break;
+            }
+          }
+          arr.push(obj);
+          continue;
+        }
+
+        arr.push(parseYamlScalar(rest));
+      }
+      return arr;
+    }
+
+    function parseMapping(mapIndent) {
+      const obj = {};
+      while (pos < lines.length) {
+        skipEmpty();
+        if (pos >= lines.length) break;
+        const line = lines[pos];
+        if (line.indent !== mapIndent) break;
+        if (line.content === "-" || line.content.startsWith("- ")) break;
+
+        const colonIdx = findMappingColon(line.content);
+        if (colonIdx === -1) break;
+
+        const key = unquoteYamlKey(line.content.slice(0, colonIdx));
+        const valStr = line.content.slice(colonIdx + 1).trim();
+        pos += 1;
+
+        if (!valStr) {
+          skipEmpty();
+          if (pos < lines.length && lines[pos].indent > mapIndent) {
+            obj[key] = parseBlock(lines[pos].indent);
+          } else if (
+            pos < lines.length &&
+            lines[pos].indent === mapIndent &&
+            (lines[pos].content === "-" || lines[pos].content.startsWith("- "))
+          ) {
+            obj[key] = parseSequence(mapIndent);
+          } else {
+            obj[key] = null;
+          }
+        } else if (/^[|>][+-]?$/.test(valStr)) {
+          obj[key] = parseMultilineBlock(valStr, mapIndent);
+        } else {
+          obj[key] = parseYamlScalar(valStr);
+        }
+      }
+      return obj;
+    }
+
+    skipEmpty();
+    if (pos >= lines.length) return null;
+    return parseBlock(0);
+  }
+
+  // =========================================================================
+  // OpenAPI 3.0/3.1, Swagger 2.0, and HAR 1.2 converters
+  // =========================================================================
+
+  const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
+
+  function resolveRef(root, obj, seen = new Set()) {
+    if (!obj || typeof obj !== "object" || typeof obj.$ref !== "string") {
+      return obj;
+    }
+    const ref = obj.$ref;
+    if (!ref.startsWith("#/") || seen.has(ref)) {
+      return obj;
+    }
+    seen.add(ref);
+    const parts = ref
+      .slice(2)
+      .split("/")
+      .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+    let cur = root;
+    for (const part of parts) {
+      if (cur && typeof cur === "object" && part in cur) {
+        cur = cur[part];
+      } else {
+        return obj;
+      }
+    }
+    return resolveRef(root, cur, seen);
+  }
+
+  function generateSchemaExample(root, rawSchema, depth = 0) {
+    if (!rawSchema || typeof rawSchema !== "object" || depth > 8) {
+      return null;
+    }
+    const schema = resolveRef(root, rawSchema);
+    if (!schema || typeof schema !== "object") return null;
+
+    if (schema.example !== undefined) return deepClone(schema.example);
+    if (schema.default !== undefined) return deepClone(schema.default);
+    if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+      return schema.enum[0];
+    }
+
+    if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
+      const merged = {};
+      for (const sub of schema.allOf) {
+        const sample = generateSchemaExample(root, sub, depth + 1);
+        if (sample && typeof sample === "object" && !Array.isArray(sample)) {
+          Object.assign(merged, sample);
+        }
+      }
+      return merged;
+    }
+
+    if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
+      return generateSchemaExample(root, schema.oneOf[0], depth + 1);
+    }
+    if (Array.isArray(schema.anyOf) && schema.anyOf.length > 0) {
+      return generateSchemaExample(root, schema.anyOf[0], depth + 1);
+    }
+
+    const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
+    if (type === "object" || (schema.properties && typeof schema.properties === "object")) {
+      const out = {};
+      const props = schema.properties || {};
+      for (const key of Object.keys(props)) {
+        out[key] = generateSchemaExample(root, props[key], depth + 1);
+      }
+      return out;
+    }
+    if (type === "array" || schema.items) {
+      return [generateSchemaExample(root, schema.items, depth + 1)];
+    }
+    if (type === "integer" || type === "number") return 0;
+    if (type === "boolean") return false;
+    if (type === "string") {
+      if (schema.format === "email") return "user@example.com";
+      if (schema.format === "date") return "2024-01-01";
+      if (schema.format === "date-time") return "2024-01-01T00:00:00Z";
+      if (schema.format === "uuid") return "00000000-0000-0000-0000-000000000000";
+      return "string";
+    }
+    return {};
+  }
+
+  function extractMediaTypeExample(root, mediaObj) {
+    if (!mediaObj || typeof mediaObj !== "object") return null;
+    if (mediaObj.example !== undefined) return mediaObj.example;
+    if (mediaObj.examples && typeof mediaObj.examples === "object") {
+      const firstKey = Object.keys(mediaObj.examples)[0];
+      if (firstKey) {
+        const ex = resolveRef(root, mediaObj.examples[firstKey]);
+        if (ex && ex.value !== undefined) return ex.value;
+      }
+    }
+    if (mediaObj.schema) {
+      return generateSchemaExample(root, mediaObj.schema);
+    }
+    return null;
+  }
+
+  function buildOpenApi3Body(root, rawRequestBody) {
+    const reqBody = resolveRef(root, rawRequestBody);
+    if (!reqBody || typeof reqBody !== "object" || !reqBody.content || typeof reqBody.content !== "object") {
+      return null;
+    }
+    const content = reqBody.content;
+    const jsonKey = Object.keys(content).find((k) => k.toLowerCase().includes("application/json") || k.toLowerCase().endsWith("+json"));
+    if (jsonKey) {
+      const sample = extractMediaTypeExample(root, content[jsonKey]);
+      const raw = typeof sample === "string" ? sample : JSON.stringify(sample ?? {}, null, 2);
+      return {
+        mode: "raw",
+        raw,
+        options: { raw: { language: "json" } },
+      };
+    }
+
+    const urlEncKey = Object.keys(content).find((k) => k.toLowerCase().includes("application/x-www-form-urlencoded"));
+    if (urlEncKey) {
+      const schema = resolveRef(root, content[urlEncKey]?.schema);
+      const props = schema && typeof schema.properties === "object" ? schema.properties : {};
+      const urlencoded = Object.keys(props).map((key) => {
+        const val = generateSchemaExample(root, props[key]);
+        return {
+          key,
+          value: val === null || val === undefined ? "" : typeof val === "object" ? JSON.stringify(val) : String(val),
+        };
+      });
+      return { mode: "urlencoded", urlencoded };
+    }
+
+    const formKey = Object.keys(content).find((k) => k.toLowerCase().includes("multipart/form-data"));
+    if (formKey) {
+      const schema = resolveRef(root, content[formKey]?.schema);
+      const props = schema && typeof schema.properties === "object" ? schema.properties : {};
+      const formdata = Object.keys(props).map((key) => {
+        const prop = resolveRef(root, props[key]) || {};
+        if (prop.format === "binary" || prop.format === "base64") {
+          return { key, type: "file", src: null };
+        }
+        const val = generateSchemaExample(root, prop);
+        return {
+          key,
+          type: "text",
+          value: val === null || val === undefined ? "" : typeof val === "object" ? JSON.stringify(val) : String(val),
+        };
+      });
+      return { mode: "formdata", formdata };
+    }
+
+    const firstKey = Object.keys(content)[0];
+    if (firstKey) {
+      const sample = extractMediaTypeExample(root, content[firstKey]);
+      if (sample !== null && sample !== undefined) {
+        return {
+          mode: "raw",
+          raw: typeof sample === "string" ? sample : JSON.stringify(sample, null, 2),
+        };
+      }
+    }
+    return null;
+  }
+
+  function groupEndpointsByTag(endpoints, stats) {
+    const rootItems = [];
+    const folderMap = new Map();
+
+    for (const { tag, request } of endpoints) {
+      stats.requests += 1;
+      if (tag) {
+        if (!folderMap.has(tag)) {
+          stats.folders += 1;
+          const folder = {
+            id: generateId("local-fld"),
+            name: tag,
+            $kind: "folder",
+            isLocal: true,
+            description: null,
+            auth: null,
+            scripts: null,
+            items: [],
+          };
+          folderMap.set(tag, folder);
+          rootItems.push(folder);
+        }
+        folderMap.get(tag).items.push(request);
+      } else {
+        rootItems.push(request);
+      }
+    }
+    return rootItems;
+  }
+
+  function parseOpenApi3(doc) {
+    const name = String(doc.info?.title || "").trim() || "Imported OpenAPI";
+    const description = extractDescriptionText(doc.info?.description) || null;
+    const rawServerUrl =
+      Array.isArray(doc.servers) && doc.servers[0] && typeof doc.servers[0].url === "string"
+        ? doc.servers[0].url.trim().replace(/\/+$/, "")
+        : "";
+    const variables = [{ key: "baseUrl", value: rawServerUrl, type: "string" }];
+
+    const endpoints = [];
+    const paths = doc.paths && typeof doc.paths === "object" ? doc.paths : {};
+
+    for (const pathKey of Object.keys(paths)) {
+      const pathItem = paths[pathKey];
+      if (!pathItem || typeof pathItem !== "object") continue;
+      const pathParams = Array.isArray(pathItem.parameters) ? pathItem.parameters : [];
+
+      for (const methodKey of HTTP_METHODS) {
+        const op = pathItem[methodKey];
+        if (!op || typeof op !== "object") continue;
+
+        const method = methodKey.toUpperCase();
+        const opName =
+          String(op.summary || op.operationId || `${method} ${pathKey}`).trim();
+        const allParams = [
+          ...pathParams,
+          ...(Array.isArray(op.parameters) ? op.parameters : []),
+        ].map((p) => resolveRef(doc, p));
+
+        const queryParams = [];
+        const headers = [];
+        for (const p of allParams) {
+          if (!p || typeof p !== "object" || !p.name) continue;
+          const sampleVal =
+            p.example !== undefined
+              ? p.example
+              : p.schema
+                ? generateSchemaExample(doc, p.schema)
+                : "";
+          const valueStr =
+            sampleVal === null || sampleVal === undefined
+              ? ""
+              : typeof sampleVal === "object"
+                ? JSON.stringify(sampleVal)
+                : String(sampleVal);
+          const entry = { key: String(p.name), value: valueStr };
+          if (p.description) entry.description = extractDescriptionText(p.description);
+          if (p.in === "query") {
+            queryParams.push(entry);
+          } else if (p.in === "header") {
+            headers.push(entry);
+          }
+        }
+
+        const body = buildOpenApi3Body(doc, op.requestBody);
+        const tag = Array.isArray(op.tags) && op.tags[0] ? String(op.tags[0]).trim() : "";
+
+        endpoints.push({
+          tag,
+          request: {
+            id: generateId("local-req"),
+            name: opName,
+            $kind: "http-request",
+            isLocal: true,
+            method,
+            url: `{{baseUrl}}${pathKey}`,
+            headers,
+            queryParams,
+            body,
+            auth: null,
+            description: extractDescriptionText(op.description) || null,
+            scripts: null,
+          },
+        });
+      }
+    }
+
+    const stats = { folders: 0, requests: 0 };
+    const items = groupEndpointsByTag(endpoints, stats);
+
+    return {
+      ok: true,
+      format: "openapi-3",
+      collection: {
+        id: generateId("local-col"),
+        name,
+        $kind: "collection",
+        isLocal: true,
+        description,
+        auth: null,
+        variables,
+        scripts: null,
+        items,
+      },
+      stats,
+    };
+  }
+
+  function parseSwagger2(doc) {
+    const name = String(doc.info?.title || "").trim() || "Imported Swagger";
+    const description = extractDescriptionText(doc.info?.description) || null;
+    const scheme = Array.isArray(doc.schemes) && doc.schemes[0] ? String(doc.schemes[0]) : "https";
+    const host = doc.host ? String(doc.host).trim().replace(/\/+$/, "") : "";
+    const basePath = doc.basePath ? String(doc.basePath).trim().replace(/\/+$/, "") : "";
+    const baseUrl = host ? `${scheme}://${host}${basePath}` : basePath;
+    const variables = [{ key: "baseUrl", value: baseUrl, type: "string" }];
+
+    const endpoints = [];
+    const paths = doc.paths && typeof doc.paths === "object" ? doc.paths : {};
+
+    for (const pathKey of Object.keys(paths)) {
+      const pathItem = paths[pathKey];
+      if (!pathItem || typeof pathItem !== "object") continue;
+      const pathParams = Array.isArray(pathItem.parameters) ? pathItem.parameters : [];
+
+      for (const methodKey of HTTP_METHODS) {
+        const op = pathItem[methodKey];
+        if (!op || typeof op !== "object") continue;
+
+        const method = methodKey.toUpperCase();
+        const opName =
+          String(op.summary || op.operationId || `${method} ${pathKey}`).trim();
+        const allParams = [
+          ...pathParams,
+          ...(Array.isArray(op.parameters) ? op.parameters : []),
+        ].map((p) => resolveRef(doc, p));
+
+        const queryParams = [];
+        const headers = [];
+        const formParams = [];
+        let body = null;
+
+        for (const p of allParams) {
+          if (!p || typeof p !== "object") continue;
+          if (p.in === "query" && p.name) {
+            const val = p.default !== undefined ? String(p.default) : "";
+            const entry = { key: String(p.name), value: val };
+            if (p.description) entry.description = extractDescriptionText(p.description);
+            queryParams.push(entry);
+          } else if (p.in === "header" && p.name) {
+            const val = p.default !== undefined ? String(p.default) : "";
+            const entry = { key: String(p.name), value: val };
+            if (p.description) entry.description = extractDescriptionText(p.description);
+            headers.push(entry);
+          } else if (p.in === "body") {
+            const sample = p.schema ? generateSchemaExample(doc, p.schema) : {};
+            body = {
+              mode: "raw",
+              raw: typeof sample === "string" ? sample : JSON.stringify(sample ?? {}, null, 2),
+              options: { raw: { language: "json" } },
+            };
+          } else if (p.in === "formData" && p.name) {
+            formParams.push(p);
+          }
+        }
+
+        if (!body && formParams.length > 0) {
+          const consumes = Array.isArray(op.consumes)
+            ? op.consumes
+            : Array.isArray(doc.consumes)
+              ? doc.consumes
+              : [];
+          const isMultipart =
+            formParams.some((p) => p.type === "file") ||
+            consumes.some((c) => String(c).toLowerCase().includes("multipart/form-data"));
+          if (isMultipart) {
+            body = {
+              mode: "formdata",
+              formdata: formParams.map((p) =>
+                p.type === "file"
+                  ? { key: String(p.name), type: "file", src: null }
+                  : { key: String(p.name), type: "text", value: p.default !== undefined ? String(p.default) : "" }
+              ),
+            };
+          } else {
+            body = {
+              mode: "urlencoded",
+              urlencoded: formParams.map((p) => ({
+                key: String(p.name),
+                value: p.default !== undefined ? String(p.default) : "",
+              })),
+            };
+          }
+        }
+
+        const tag = Array.isArray(op.tags) && op.tags[0] ? String(op.tags[0]).trim() : "";
+
+        endpoints.push({
+          tag,
+          request: {
+            id: generateId("local-req"),
+            name: opName,
+            $kind: "http-request",
+            isLocal: true,
+            method,
+            url: `{{baseUrl}}${pathKey}`,
+            headers,
+            queryParams,
+            body,
+            auth: null,
+            description: extractDescriptionText(op.description) || null,
+            scripts: null,
+          },
+        });
+      }
+    }
+
+    const stats = { folders: 0, requests: 0 };
+    const items = groupEndpointsByTag(endpoints, stats);
+
+    return {
+      ok: true,
+      format: "swagger-2",
+      collection: {
+        id: generateId("local-col"),
+        name,
+        $kind: "collection",
+        isLocal: true,
+        description,
+        auth: null,
+        variables,
+        scripts: null,
+        items,
+      },
+      stats,
+    };
+  }
+
+  function parseHar(doc) {
+    const log = doc.log;
+    const pageTitle =
+      Array.isArray(log.pages) && log.pages[0] && typeof log.pages[0].title === "string"
+        ? log.pages[0].title.trim()
+        : "";
+    const name = pageTitle || "Imported HAR";
+    const description = extractDescriptionText(log.comment) || null;
+    const stats = { folders: 0, requests: 0 };
+    const items = [];
+
+    for (const entry of log.entries) {
+      if (!entry || typeof entry !== "object" || !entry.request || typeof entry.request !== "object") {
+        continue;
+      }
+      const req = entry.request;
+      const method = String(req.method || "GET").toUpperCase();
+      const url = String(req.url || "");
+      let reqName = `${method} ${url}`;
+      try {
+        const parsedUrl = new URL(url);
+        reqName = `${method} ${parsedUrl.pathname || "/"}`;
+      } catch {
+        // Keep fallback name
+      }
+
+      const headers = Array.isArray(req.headers)
+        ? req.headers
+            .filter((h) => h && h.name && !String(h.name).startsWith(":"))
+            .map((h) => ({
+              key: String(h.name),
+              value: String(h.value ?? ""),
+            }))
+        : [];
+
+      const queryParams = Array.isArray(req.queryString)
+        ? req.queryString
+            .filter((q) => q && q.name !== undefined)
+            .map((q) => ({
+              key: String(q.name),
+              value: String(q.value ?? ""),
+            }))
+        : [];
+
+      let body = null;
+      if (req.postData && typeof req.postData === "object") {
+        const mime = String(req.postData.mimeType || "").toLowerCase();
+        if (Array.isArray(req.postData.params) && req.postData.params.length > 0) {
+          if (mime.includes("multipart/form-data")) {
+            body = {
+              mode: "formdata",
+              formdata: req.postData.params.map((p) =>
+                p.fileName
+                  ? { key: String(p.name || ""), type: "file", src: String(p.fileName) }
+                  : { key: String(p.name || ""), type: "text", value: String(p.value ?? "") }
+              ),
+            };
+          } else {
+            body = {
+              mode: "urlencoded",
+              urlencoded: req.postData.params.map((p) => ({
+                key: String(p.name || ""),
+                value: String(p.value ?? ""),
+              })),
+            };
+          }
+        } else if (typeof req.postData.text === "string" && req.postData.text.length > 0) {
+          body = {
+            mode: "raw",
+            raw: req.postData.text,
+          };
+          if (mime.includes("json")) {
+            body.options = { raw: { language: "json" } };
+          }
+        }
+      }
+
+      stats.requests += 1;
+      items.push({
+        id: generateId("local-req"),
+        name: reqName,
+        $kind: "http-request",
+        isLocal: true,
+        method,
+        url,
+        headers,
+        queryParams,
+        body,
+        auth: null,
+        description: extractDescriptionText(entry.comment) || null,
+        scripts: null,
+      });
+    }
+
+    return {
+      ok: true,
+      format: "har",
+      collection: {
+        id: generateId("local-col"),
+        name,
+        $kind: "collection",
+        isLocal: true,
+        description,
+        auth: null,
+        variables: [],
+        scripts: null,
+        items,
+      },
+      stats,
+    };
+  }
+
   function parsePostmanCollection(rawInput) {
     let parsed = rawInput;
     if (typeof rawInput === "string") {
@@ -431,19 +1405,38 @@
       }
       try {
         parsed = JSON.parse(trimmed);
-      } catch (err) {
-        return {
-          ok: false,
-          error: `Invalid JSON: ${err && err.message ? err.message : "parse error"}`,
-        };
+      } catch (jsonErr) {
+        try {
+          parsed = parseYaml(trimmed);
+        } catch (yamlErr) {
+          return {
+            ok: false,
+            error: `Invalid JSON or YAML: ${jsonErr && jsonErr.message ? jsonErr.message : yamlErr.message}`,
+          };
+        }
       }
     }
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return {
         ok: false,
-        error: "Collection must be a JSON object.",
+        error: "Collection must be a JSON or YAML object.",
       };
+    }
+
+    // OpenAPI 3.0 / 3.1
+    if (typeof parsed.openapi === "string") {
+      return parseOpenApi3(parsed);
+    }
+
+    // Swagger 2.0
+    if (typeof parsed.swagger === "string") {
+      return parseSwagger2(parsed);
+    }
+
+    // HAR 1.2
+    if (parsed.log && typeof parsed.log === "object" && Array.isArray(parsed.log.entries)) {
+      return parseHar(parsed);
     }
 
     const isPostmanFormat =
@@ -458,7 +1451,7 @@
       return {
         ok: false,
         error:
-          "Unrecognized collection format. Expected Postman Collection v2.0/v2.1 (info + item) or Postman Lightweight native format ($kind: 'collection' + items).",
+          "Unrecognized collection format. Expected Postman v2.0/v2.1, OpenAPI 3.0/3.1, Swagger 2.0, HAR 1.2, or Postman Lightweight native format.",
       };
     }
 
@@ -492,6 +1485,7 @@
 
     return {
       ok: true,
+      format: isPostmanFormat ? "postman-v2" : "native",
       collection,
       stats,
     };
@@ -551,6 +1545,8 @@
 
   return {
     parsePostmanCollection,
+    parseImportCollection: parsePostmanCollection,
+    parseYaml,
     mergeImportedCollection,
   };
 });
