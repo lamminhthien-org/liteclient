@@ -6,6 +6,7 @@ use crate::cli::{
     EnvironmentSummary, LocalSyncPayload, SyncResult, WorkspaceSummary,
 };
 use crate::demo_server::{DemoServerManager, DemoServerStatus};
+use crate::git_ops::{self, GitCollectionFile, GitCommitResult, GitStatusInfo};
 use crate::proxy::{ProxyConfig, ProxyEngine, ProxyRequest, ProxyResponse, ProxyStats};
 
 pub struct AppState {
@@ -161,6 +162,48 @@ pub async fn start_demo_server(
 #[tauri::command]
 pub async fn stop_demo_server(state: State<'_, AppState>) -> Result<DemoServerStatus, String> {
     Ok(state.demo_server.stop().await)
+}
+
+#[tauri::command]
+pub async fn git_status(repo_path: String) -> Result<GitStatusInfo, String> {
+    git_ops::git_status(repo_path).await
+}
+
+#[tauri::command]
+pub async fn git_init_or_clone(
+    repo_path: String,
+    remote_url: Option<String>,
+    branch: Option<String>,
+) -> Result<GitStatusInfo, String> {
+    git_ops::git_init_or_clone(repo_path, remote_url, branch).await
+}
+
+#[tauri::command]
+pub async fn git_export_collections(
+    repo_path: String,
+    collections: Vec<GitCollectionFile>,
+) -> Result<Vec<String>, String> {
+    git_ops::git_export_collections(repo_path, collections).await
+}
+
+#[tauri::command]
+pub async fn git_import_collections(repo_path: String) -> Result<Vec<GitCollectionFile>, String> {
+    git_ops::git_import_collections(repo_path).await
+}
+
+#[tauri::command]
+pub async fn git_commit_and_push(
+    repo_path: String,
+    message: String,
+    push: bool,
+    branch: Option<String>,
+) -> Result<GitCommitResult, String> {
+    git_ops::git_commit_and_push(repo_path, message, push, branch).await
+}
+
+#[tauri::command]
+pub async fn git_pull(repo_path: String, branch: Option<String>) -> Result<String, String> {
+    git_ops::git_pull(repo_path, branch).await
 }
 
 #[cfg(test)]

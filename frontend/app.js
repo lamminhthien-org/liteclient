@@ -10,6 +10,7 @@
   const localStore = window.LocalStore;
   const cloudCacheMod = window.CloudCache;
   const exportCollection = window.ExportCollection;
+  const importCollection = window.ImportCollection;
   const collectionOps = window.CollectionOps;
   const collectionRunner = window.CollectionRunner;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
@@ -186,6 +187,7 @@
     treeFilter: document.getElementById("tree-filter"),
     collectionTree: document.getElementById("collection-tree"),
     historyList: document.getElementById("history-list"),
+    resourcesPanel: document.getElementById("resources-panel"),
     openTabs: document.getElementById("open-tabs"),
     newTabBtn: document.getElementById("new-tab-btn"),
     statusPrecheckBtn: document.getElementById("status-precheck-btn"),
@@ -1487,7 +1489,8 @@
       node.className = "tree-node";
 
       const row = document.createElement("div");
-      row.className = "tree-row";
+      const isSelectedCol = state.activeTabId === `col-config:${col.id}`;
+      row.className = `tree-row${isSelectedCol ? " selected" : ""}`;
       const isSyncing = Boolean((detail && detail.loading) || state.revalidatingIds.has(col.id));
       const isSynced = Boolean(col.id) && !col.isLocal && !isSyncing && !(detail && detail.error);
       const syncIcon = col.isLocal
@@ -1497,32 +1500,20 @@
           : isSynced
             ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
             : "";
-      const colVarCount = Object.keys(getCollectionVars(col.id)).length;
-      const colHasAuth = authEngine ? authEngine.hasActiveAuth(getCollectionAuth(col.id), null) : false;
-      const configBtnHtml = `<button type="button" class="tree-vars-btn tree-config-btn" title="Collection Config (Docs, Auth, Variables)">Config${colHasAuth ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
-      const varsBtnHtml = `<button type="button" class="tree-vars-btn" title="Collection Variables (${colVarCount})">Vars${colVarCount ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
-      const exportBtnHtml = `<button type="button" class="tree-vars-btn tree-export-btn" title="Export collection as Postman v2.1 JSON">Export</button>`;
       const moreBtnHtml = `<button type="button" class="tree-vars-btn tree-more-btn" title="More collection actions (⋯)" aria-haspopup="menu">⋯</button>`;
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${exportBtnHtml}${moreBtnHtml}${syncIcon}`;
-      const configBtn = row.querySelector(".tree-config-btn");
-      if (configBtn) {
-        configBtn.addEventListener("click", async (e) => {
+      row.innerHTML = `<span class="tree-caret" title="${expanded ? "Collapse" : "Expand"}">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${moreBtnHtml}${syncIcon}`;
+      const caretEl = row.querySelector(".tree-caret");
+      if (caretEl) {
+        caretEl.addEventListener("click", async (e) => {
           e.stopPropagation();
-          await openCollectionConfigTab(col.id);
-        });
-      }
-      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn):not(.tree-export-btn):not(.tree-more-btn)");
-      if (varsBtn) {
-        varsBtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          await openCollectionVarsPopover(col.id);
-        });
-      }
-      const exportBtn = row.querySelector(".tree-export-btn");
-      if (exportBtn) {
-        exportBtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          await openExportCollectionModal(col.id);
+          if (state.expandedIds.has(col.id)) {
+            state.expandedIds.delete(col.id);
+            renderTree();
+          } else {
+            state.expandedIds.add(col.id);
+            renderTree();
+            await ensureCollectionLoaded(col.id);
+          }
         });
       }
       const moreBtn = row.querySelector(".tree-more-btn");
@@ -1550,14 +1541,10 @@
         });
       }
       row.addEventListener("click", async () => {
-        if (state.expandedIds.has(col.id)) {
-          state.expandedIds.delete(col.id);
-          renderTree();
-        } else {
+        if (!state.expandedIds.has(col.id)) {
           state.expandedIds.add(col.id);
-          renderTree();
-          await ensureCollectionLoaded(col.id);
         }
+        await openCollectionConfigTab(col.id);
       });
       node.appendChild(row);
 
@@ -1601,6 +1588,10 @@
         activateTab(tab.id);
       });
       els.openTabs.appendChild(el);
+    }
+    const activeEl = els.openTabs.querySelector(".req-tab.active");
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
 
@@ -3417,9 +3408,21 @@
   }
 
   els.newTabBtn.addEventListener("click", openNewScratchTab);
+  els.openTabs.addEventListener(
+    "wheel",
+    (e) => {
+      if (els.openTabs.scrollWidth <= els.openTabs.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        els.openTabs.scrollLeft += e.deltaY;
+      }
+    },
+    { passive: false }
+  );
 
   const sidebarEl = document.querySelector(".sidebar");
   const mainPaneEl = document.querySelector(".main-pane");
+  const FLOWS_ENABLED = false;
   const flowsStudioViewEl = document.getElementById("flows-studio-view");
   let flowsMounted = false;
 
@@ -3566,7 +3569,7 @@
       document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const view = btn.dataset.rail;
-      const isFlows = view === "flows" || view === "journey";
+      const isFlows = FLOWS_ENABLED && (view === "flows" || view === "journey");
 
       if (sidebarEl) sidebarEl.classList.toggle("hidden", isFlows);
       if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isFlows);
@@ -3581,9 +3584,16 @@
       }
 
       const isHistory = view === "history";
-      els.sidebarHeading.textContent = isHistory ? "History" : "Collections";
-      els.collectionTree.classList.toggle("hidden", isHistory);
+      const isResources = view === "resources";
+      els.sidebarHeading.textContent = isResources ? "Resources" : isHistory ? "History" : "Collections";
+      els.collectionTree.classList.toggle("hidden", isHistory || isResources);
       els.historyList.classList.toggle("hidden", !isHistory);
+      if (els.resourcesPanel) els.resourcesPanel.classList.toggle("hidden", !isResources);
+      const sidebarSearchEl = els.treeFilter?.closest(".sidebar-search");
+      if (sidebarSearchEl) sidebarSearchEl.classList.toggle("hidden", isResources);
+      if (isResources) {
+        refreshResourcesPanel();
+      }
     });
   });
 
@@ -5820,10 +5830,736 @@
 
   wireCollectionRunnerEvents();
 
+  function initSidebarsAndCodeSnippet() {
+    const snippetEngine = window.PostmanCodeSnippetEngine || null;
+    const leftSidebar = document.getElementById("left-sidebar");
+    const rightSidebar = document.getElementById("right-sidebar");
+    const toggleLeftBtn = document.getElementById("toggle-left-sidebar-btn");
+    const toggleRightBtn = document.getElementById("toggle-right-sidebar-btn");
+    const rightCloseBtn = document.getElementById("right-sidebar-close-btn");
+    const rightTabCode = document.getElementById("right-tab-code");
+    const rightTabInfo = document.getElementById("right-tab-info");
+    const rightPanelCode = document.getElementById("right-panel-code");
+    const rightPanelInfo = document.getElementById("right-panel-info");
+    const rightInfoContent = document.getElementById("right-info-content");
+
+    const langBtn = document.getElementById("code-snippet-lang-btn");
+    const langLabel = document.getElementById("code-snippet-lang-label");
+    const langMenu = document.getElementById("code-snippet-lang-menu");
+    const settingsBtn = document.getElementById("code-snippet-settings-btn");
+    const settingsPanel = document.getElementById("code-snippet-settings-panel");
+    const copyBtn = document.getElementById("code-snippet-copy-btn");
+    const codeEl = document.getElementById("code-snippet-code");
+
+    const optResolveVars = document.getElementById("cs-opt-resolve-vars");
+    const optFollowRedirects = document.getElementById("cs-opt-follow-redirects");
+    const optMultiline = document.getElementById("cs-opt-multiline");
+    const optTrimBody = document.getElementById("cs-opt-trim-body");
+
+    const LS_LEFT = "postman-lightweight.left-sidebar-open";
+    const LS_RIGHT = "postman-lightweight.right-sidebar-open";
+    const LS_LANG = "postman-lightweight.code-snippet-lang";
+
+    let leftOpen = true;
+    let rightOpen = true;
+    let selectedLang = "curl";
+    let lastGeneratedCode = "";
+    let activeRightTab = "code";
+
+    try {
+      const savedLeft = localStorage.getItem(LS_LEFT);
+      if (savedLeft === "0") leftOpen = false;
+      const savedRight = localStorage.getItem(LS_RIGHT);
+      if (savedRight === "0") rightOpen = false;
+      const savedLang = localStorage.getItem(LS_LANG);
+      if (savedLang && snippetEngine && snippetEngine.getLanguageById(savedLang)) {
+        selectedLang = savedLang;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    function applyLeftSidebar(open) {
+      leftOpen = Boolean(open);
+      if (leftSidebar) leftSidebar.classList.toggle("collapsed", !leftOpen);
+      if (toggleLeftBtn) {
+        toggleLeftBtn.classList.toggle("active", leftOpen);
+        toggleLeftBtn.setAttribute("aria-pressed", String(leftOpen));
+      }
+      try {
+        localStorage.setItem(LS_LEFT, leftOpen ? "1" : "0");
+      } catch {
+        // ignore
+      }
+    }
+
+    function applyRightSidebar(open) {
+      rightOpen = Boolean(open);
+      if (rightSidebar) rightSidebar.classList.toggle("collapsed", !rightOpen);
+      if (toggleRightBtn) {
+        toggleRightBtn.classList.toggle("active", rightOpen);
+        toggleRightBtn.setAttribute("aria-pressed", String(rightOpen));
+      }
+      try {
+        localStorage.setItem(LS_RIGHT, rightOpen ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      if (rightOpen) scheduleCodeSnippetRefresh();
+    }
+
+    function setRightTab(tab) {
+      activeRightTab = tab === "info" ? "info" : "code";
+      if (rightTabCode) {
+        rightTabCode.classList.toggle("active", activeRightTab === "code");
+        rightTabCode.setAttribute("aria-selected", String(activeRightTab === "code"));
+      }
+      if (rightTabInfo) {
+        rightTabInfo.classList.toggle("active", activeRightTab === "info");
+        rightTabInfo.setAttribute("aria-selected", String(activeRightTab === "info"));
+      }
+      if (rightPanelCode) rightPanelCode.classList.toggle("hidden", activeRightTab !== "code");
+      if (rightPanelInfo) rightPanelInfo.classList.toggle("hidden", activeRightTab !== "info");
+      scheduleCodeSnippetRefresh();
+    }
+
+    function closeLangMenu() {
+      if (langMenu) langMenu.classList.add("hidden");
+      if (langBtn) langBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function renderLangMenu() {
+      if (!snippetEngine || !langMenu || !langLabel) return;
+      const langs = snippetEngine.getLanguages();
+      const current = snippetEngine.getLanguageById(selectedLang);
+      langLabel.textContent = current ? current.label : "cURL";
+
+      langMenu.innerHTML = "";
+      for (const lang of langs) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `code-snippet-lang-option${lang.id === selectedLang ? " selected" : ""}`;
+        btn.setAttribute("role", "option");
+        btn.setAttribute("aria-selected", String(lang.id === selectedLang));
+        btn.innerHTML = `<span class="code-snippet-lang-check">${lang.id === selectedLang ? "✓" : ""}</span><span>${escapeHtml(lang.label)}</span>`;
+        btn.addEventListener("click", () => {
+          selectedLang = lang.id;
+          try {
+            localStorage.setItem(LS_LANG, selectedLang);
+          } catch {
+            // ignore
+          }
+          renderLangMenu();
+          closeLangMenu();
+          refreshCodeSnippet();
+        });
+        langMenu.appendChild(btn);
+      }
+    }
+
+    async function refreshCodeSnippet() {
+      if (!rightOpen || !snippetEngine || !codeEl) return;
+
+      const activeTab = getActiveTab();
+      const activeCollectionId = activeTab?.collectionId || null;
+      const resolveVars = Boolean(optResolveVars?.checked);
+      const effectiveVars = getEffectiveVariables(activeCollectionId).merged;
+      const interpolateFn = resolveVars && engine ? engine.interpolateVariables : null;
+
+      let reqUrl = (els.reqUrl?.value || "").trim() || "https://example.com";
+      const reqMethod = els.reqMethod?.value || "GET";
+      let reqHeadersObj = {};
+      for (const h of normalizeKeyValueList(state.activeRequest?.headers)) {
+        reqHeadersObj[h.key] = h.value;
+      }
+
+      if (interpolateFn) {
+        reqUrl = interpolateFn(reqUrl, effectiveVars);
+        const interpolatedHeaders = {};
+        for (const [k, v] of Object.entries(reqHeadersObj)) {
+          interpolatedHeaders[interpolateFn(k, effectiveVars)] = interpolateFn(String(v), effectiveVars);
+        }
+        reqHeadersObj = interpolatedHeaders;
+      }
+
+      if (authEngine && activeTab) {
+        try {
+          const reqAuth = getRequestAuth(activeTab);
+          const colAuth = activeCollectionId ? getCollectionAuth(activeCollectionId) : null;
+          const authRes = await authEngine.applyAuthToRequest({
+            url: reqUrl,
+            headers: reqHeadersObj,
+            auth: reqAuth,
+            collectionAuth: colAuth,
+            vars: resolveVars ? effectiveVars : {},
+            interpolate: interpolateFn,
+          });
+          reqUrl = authRes.url;
+          reqHeadersObj = authRes.headers;
+        } catch {
+          // keep base headers/url if auth fails
+        }
+      }
+
+      const bodyState = ensureTabBody(activeTab);
+      const payload = bodyEngine
+        ? bodyEngine.buildRequestBodyPayload(bodyState, resolveVars ? effectiveVars : {}, interpolateFn)
+        : { hasBody: false, bodyText: "", defaultContentType: "" };
+
+      const canSendBody = !["GET", "HEAD"].includes(reqMethod);
+      const hasBody = canSendBody && payload.hasBody;
+      if (hasBody && payload.defaultContentType) {
+        const hasCt = Object.keys(reqHeadersObj).some((k) => k.toLowerCase() === "content-type");
+        if (!hasCt) {
+          reqHeadersObj["Content-Type"] = payload.defaultContentType;
+        }
+      }
+
+      const snippetReq = {
+        method: reqMethod,
+        url: reqUrl,
+        headers: reqHeadersObj,
+        bodyMode: hasBody ? bodyState.mode || "raw" : "none",
+        body: hasBody ? payload.bodyText || "" : "",
+        formFields: hasBody && bodyState.mode === "formdata" ? bodyState.formdata || [] : [],
+        urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? bodyState.urlencoded || [] : [],
+      };
+
+      const options = {
+        followRedirects: optFollowRedirects ? optFollowRedirects.checked : true,
+        multiline: optMultiline ? optMultiline.checked : true,
+        trimBody: optTrimBody ? optTrimBody.checked : false,
+      };
+
+      lastGeneratedCode = snippetEngine.generateCodeSnippet(selectedLang, snippetReq, options);
+      codeEl.innerHTML = snippetEngine.highlightSnippetHtml(lastGeneratedCode, selectedLang);
+
+      if (rightInfoContent && activeRightTab === "info") {
+        const headerCount = Object.keys(reqHeadersObj).length;
+        const reqName = (els.activeRequestName?.textContent || "Untitled Request").trim();
+        rightInfoContent.innerHTML = `
+          <div class="right-info-card">
+            <span class="right-info-label">Request</span>
+            <span class="right-info-value">${escapeHtml(reqName)}</span>
+          </div>
+          <div class="right-info-card">
+            <span class="right-info-label">Endpoint</span>
+            <span class="right-info-value">${escapeHtml(reqMethod)} ${escapeHtml(reqUrl)}</span>
+          </div>
+          <div class="right-info-card">
+            <span class="right-info-label">Summary</span>
+            <span class="right-info-value">Headers: ${headerCount} · Body: ${escapeHtml(snippetReq.bodyMode)}</span>
+          </div>
+        `;
+      }
+    }
+
+    let refreshTimer = null;
+    function scheduleCodeSnippetRefresh() {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        refreshCodeSnippet();
+      }, 60);
+    }
+
+    if (toggleLeftBtn) {
+      toggleLeftBtn.addEventListener("click", () => applyLeftSidebar(!leftOpen));
+    }
+    if (toggleRightBtn) {
+      toggleRightBtn.addEventListener("click", () => applyRightSidebar(!rightOpen));
+    }
+    if (rightCloseBtn) {
+      rightCloseBtn.addEventListener("click", () => applyRightSidebar(false));
+    }
+    if (rightTabCode) {
+      rightTabCode.addEventListener("click", () => setRightTab("code"));
+    }
+    if (rightTabInfo) {
+      rightTabInfo.addEventListener("click", () => setRightTab("info"));
+    }
+
+    if (langBtn && langMenu) {
+      langBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = !langMenu.classList.contains("hidden");
+        langMenu.classList.toggle("hidden", isOpen);
+        langBtn.setAttribute("aria-expanded", String(!isOpen));
+      });
+      document.addEventListener("click", (e) => {
+        if (!langMenu.classList.contains("hidden") && !e.target.closest("#code-snippet-dropdown")) {
+          closeLangMenu();
+        }
+      });
+    }
+
+    if (settingsBtn && settingsPanel) {
+      settingsBtn.addEventListener("click", () => {
+        const willOpen = settingsPanel.classList.contains("hidden");
+        settingsPanel.classList.toggle("hidden", !willOpen);
+        settingsBtn.classList.toggle("active", willOpen);
+        settingsBtn.setAttribute("aria-expanded", String(willOpen));
+      });
+    }
+
+    for (const optEl of [optResolveVars, optFollowRedirects, optMultiline, optTrimBody]) {
+      if (optEl) optEl.addEventListener("change", scheduleCodeSnippetRefresh);
+    }
+
+    if (copyBtn) {
+      const origHtml = copyBtn.innerHTML;
+      copyBtn.addEventListener("click", async () => {
+        if (!lastGeneratedCode) return;
+        try {
+          await navigator.clipboard.writeText(lastGeneratedCode);
+          copyBtn.textContent = "✓";
+          copyBtn.classList.add("active");
+          setTimeout(() => {
+            copyBtn.innerHTML = origHtml;
+            copyBtn.classList.remove("active");
+          }, 1200);
+        } catch {
+          // ignore clipboard errors
+        }
+      });
+    }
+
+    // Keyboard shortcuts matching Postman: Cmd/Ctrl + \ (left), Cmd/Ctrl + Shift + \ (right)
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          applyRightSidebar(!rightOpen);
+        } else {
+          applyLeftSidebar(!leftOpen);
+        }
+      }
+    });
+
+    // Live-update snippet when request editor or tabs change
+    const workbench = document.getElementById("request-workbench");
+    if (workbench) {
+      workbench.addEventListener("input", scheduleCodeSnippetRefresh);
+      workbench.addEventListener("change", scheduleCodeSnippetRefresh);
+      workbench.addEventListener("click", scheduleCodeSnippetRefresh);
+    }
+    for (const container of [els.openTabs, els.collectionTree, els.historyList, els.envSelect]) {
+      if (container) {
+        container.addEventListener("click", scheduleCodeSnippetRefresh);
+        container.addEventListener("change", scheduleCodeSnippetRefresh);
+      }
+    }
+
+    renderLangMenu();
+    applyLeftSidebar(leftOpen);
+    applyRightSidebar(rightOpen);
+    setRightTab("code");
+  }
+
+  // =========================================================================
+  // Resources Panel (Import Collection, Fork Collection, Git Sync)
+  // =========================================================================
+  const GIT_CONFIG_STORAGE_KEY = "postman-lightweight.git-config.v1";
+
+  function loadGitConfig() {
+    try {
+      const raw = localStorage.getItem(GIT_CONFIG_STORAGE_KEY);
+      if (!raw) return { repoPath: "", remoteUrl: "", branch: "main" };
+      const parsed = JSON.parse(raw);
+      return {
+        repoPath: typeof parsed.repoPath === "string" ? parsed.repoPath : "",
+        remoteUrl: typeof parsed.remoteUrl === "string" ? parsed.remoteUrl : "",
+        branch: typeof parsed.branch === "string" && parsed.branch.trim() ? parsed.branch : "main",
+      };
+    } catch {
+      return { repoPath: "", remoteUrl: "", branch: "main" };
+    }
+  }
+
+  function saveGitConfig(cfg) {
+    try {
+      localStorage.setItem(GIT_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function populateResourcesForkSelect() {
+    const selectEl = document.getElementById("res-fork-select");
+    const forkBtn = document.getElementById("res-fork-btn");
+    if (!selectEl || !forkBtn) return;
+
+    const seen = new Set();
+    const items = [];
+    for (const col of state.collections || []) {
+      if (col && col.id && !seen.has(col.id)) {
+        seen.add(col.id);
+        items.push({ id: col.id, name: col.name || col.id });
+      }
+    }
+    for (const col of state.localData?.collections || []) {
+      if (col && col.id && !seen.has(col.id)) {
+        seen.add(col.id);
+        items.push({ id: col.id, name: `${col.name || col.id} (Local)` });
+      }
+    }
+
+    const prev = selectEl.value;
+    if (!items.length) {
+      selectEl.innerHTML = `<option value="">No collections available</option>`;
+      forkBtn.disabled = true;
+      return;
+    }
+
+    selectEl.innerHTML = items
+      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+      .join("");
+    if (prev && items.some((c) => c.id === prev)) {
+      selectEl.value = prev;
+    }
+    forkBtn.disabled = false;
+  }
+
+  function refreshResourcesPanel() {
+    populateResourcesForkSelect();
+    const cfg = loadGitConfig();
+    const repoPathInput = document.getElementById("git-repo-path");
+    const remoteUrlInput = document.getElementById("git-remote-url");
+    const branchInput = document.getElementById("git-branch");
+    if (repoPathInput && !repoPathInput.value) repoPathInput.value = cfg.repoPath;
+    if (remoteUrlInput && !remoteUrlInput.value) remoteUrlInput.value = cfg.remoteUrl;
+    if (branchInput && !branchInput.value) branchInput.value = cfg.branch;
+  }
+
+  function initResourcesAndImport() {
+    // --- Fork Collection ---
+    const resForkSelect = document.getElementById("res-fork-select");
+    const resForkBtn = document.getElementById("res-fork-btn");
+    if (resForkBtn) {
+      resForkBtn.addEventListener("click", async () => {
+        const colId = resForkSelect?.value;
+        if (!colId) return;
+        await openForkModal(colId);
+      });
+    }
+
+    // --- Import Collection Modal ---
+    const openImportBtn = document.getElementById("res-open-import-btn");
+    const importModal = document.getElementById("import-modal");
+    const importCloseBtn = document.getElementById("import-modal-close");
+    const importCancelBtn = document.getElementById("import-cancel-btn");
+    const importFileInput = document.getElementById("import-file-input");
+    const importJsonInput = document.getElementById("import-json-input");
+    const importModeSelect = document.getElementById("import-mode-select");
+    const importPreview = document.getElementById("import-preview");
+    const importStatusMsg = document.getElementById("import-status-msg");
+    const importConfirmBtn = document.getElementById("import-confirm-btn");
+
+    let parsedImportResult = null;
+
+    function updateImportPreview() {
+      if (!importPreview || !importConfirmBtn) return;
+      const raw = (importJsonInput?.value || "").trim();
+      parsedImportResult = null;
+      if (!raw) {
+        importPreview.className = "import-preview hidden";
+        importPreview.textContent = "";
+        importConfirmBtn.disabled = true;
+        return;
+      }
+      if (!importCollection) {
+        importPreview.className = "import-preview is-error";
+        importPreview.textContent = "Import engine is not loaded.";
+        importConfirmBtn.disabled = true;
+        return;
+      }
+      const res = importCollection.parsePostmanCollection(raw);
+      if (res.ok) {
+        parsedImportResult = res;
+        importPreview.className = "import-preview is-valid";
+        importPreview.textContent = `Ready to import "${res.collection.name}" — ${res.stats.folders} folder(s), ${res.stats.requests} request(s).`;
+        importConfirmBtn.disabled = false;
+      } else {
+        importPreview.className = "import-preview is-error";
+        importPreview.textContent = `Invalid collection JSON: ${res.error}`;
+        importConfirmBtn.disabled = true;
+      }
+    }
+
+    function openImportModal() {
+      if (!importModal) return;
+      if (importFileInput) importFileInput.value = "";
+      if (importJsonInput) importJsonInput.value = "";
+      if (importModeSelect) importModeSelect.value = "create";
+      hideModalStatus(importStatusMsg);
+      updateImportPreview();
+      importModal.classList.remove("hidden");
+    }
+
+    function closeImportModal() {
+      if (importModal) importModal.classList.add("hidden");
+    }
+
+    openImportBtn?.addEventListener("click", openImportModal);
+    importCloseBtn?.addEventListener("click", closeImportModal);
+    importCancelBtn?.addEventListener("click", closeImportModal);
+    importModal?.addEventListener("click", (e) => {
+      if (e.target === importModal) closeImportModal();
+    });
+
+    importFileInput?.addEventListener("change", () => {
+      const file = importFileInput.files && importFileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (importJsonInput) {
+          importJsonInput.value = typeof reader.result === "string" ? reader.result : "";
+        }
+        hideModalStatus(importStatusMsg);
+        updateImportPreview();
+      };
+      reader.onerror = () => {
+        showModalStatus(importStatusMsg, "err", "Failed to read selected file.");
+      };
+      reader.readAsText(file);
+    });
+
+    importJsonInput?.addEventListener("input", () => {
+      hideModalStatus(importStatusMsg);
+      updateImportPreview();
+    });
+
+    importConfirmBtn?.addEventListener("click", async () => {
+      if (!parsedImportResult || !parsedImportResult.ok || !importCollection || !localStore) return;
+      const mode = importModeSelect?.value === "overwrite" ? "overwrite" : "create";
+      try {
+        const merged = importCollection.mergeImportedCollection(
+          state.localData,
+          parsedImportResult.collection,
+          mode
+        );
+        state.localData = merged.localData;
+        localStore.saveLocalData(state.localData);
+        if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+          await loadCollections(LOCAL_WORKSPACE_ID);
+        }
+        populateResourcesForkSelect();
+        showModalStatus(
+          importStatusMsg,
+          "ok",
+          `${merged.action === "overwritten" ? "Updated" : "Imported"} "${merged.collection.name}" into Local Workspace.`
+        );
+        setTimeout(() => {
+          closeImportModal();
+        }, 650);
+      } catch (err) {
+        showModalStatus(importStatusMsg, "err", `Import failed: ${err?.message || err}`);
+      }
+    });
+
+    // --- Git Sync ---
+    const repoPathInput = document.getElementById("git-repo-path");
+    const remoteUrlInput = document.getElementById("git-remote-url");
+    const branchInput = document.getElementById("git-branch");
+    const commitMsgInput = document.getElementById("git-commit-msg");
+    const statusBox = document.getElementById("git-status-box");
+
+    const gitBtns = [
+      document.getElementById("git-init-btn"),
+      document.getElementById("git-status-btn"),
+      document.getElementById("git-export-btn"),
+      document.getElementById("git-import-btn"),
+      document.getElementById("git-pull-btn"),
+      document.getElementById("git-commit-btn"),
+      document.getElementById("git-push-btn"),
+    ].filter(Boolean);
+
+    const initialCfg = loadGitConfig();
+    if (repoPathInput) repoPathInput.value = initialCfg.repoPath;
+    if (remoteUrlInput) remoteUrlInput.value = initialCfg.remoteUrl;
+    if (branchInput) branchInput.value = initialCfg.branch;
+
+    function getGitConfigFromInputs() {
+      const cfg = {
+        repoPath: (repoPathInput?.value || "").trim(),
+        remoteUrl: (remoteUrlInput?.value || "").trim(),
+        branch: (branchInput?.value || "").trim() || "main",
+      };
+      saveGitConfig(cfg);
+      return cfg;
+    }
+
+    [repoPathInput, remoteUrlInput, branchInput].forEach((el) => {
+      el?.addEventListener("change", getGitConfigFromInputs);
+    });
+
+    function setGitBusy(busy) {
+      gitBtns.forEach((b) => {
+        b.disabled = busy;
+      });
+    }
+
+    function setGitStatusText(kind, text) {
+      if (!statusBox) return;
+      statusBox.className = `git-status-box${kind === "ok" ? " is-ok" : kind === "err" ? " is-err" : ""}`;
+      statusBox.textContent = text;
+    }
+
+    function formatGitStatusInfo(info, header) {
+      const lines = [];
+      if (header) lines.push(header);
+      if (!info) return lines.join("\n");
+      if (info.gitAvailable === false) {
+        lines.push("Git CLI is not available on PATH.");
+        return lines.join("\n");
+      }
+      lines.push(`Repo: ${info.repoPath || "(none)"}`);
+      lines.push(`Git Repo: ${info.isGitRepo ? "Yes" : "No"}`);
+      if (info.branch) lines.push(`Branch: ${info.branch}`);
+      if (info.remoteUrl) lines.push(`Remote: ${info.remoteUrl}`);
+      const changed = Array.isArray(info.changedFiles) ? info.changedFiles : [];
+      lines.push(`Changed files (${changed.length}):${changed.length ? "\n  " + changed.join("\n  ") : " clean"}`);
+      const commits = Array.isArray(info.recentCommits) ? info.recentCommits : [];
+      if (commits.length) {
+        lines.push(`Recent commits:\n  ${commits.slice(0, 5).join("\n  ")}`);
+      }
+      return lines.join("\n");
+    }
+
+    async function runGitAction(actionName, fn) {
+      if (!invoke) {
+        setGitStatusText("err", "Git Sync requires the Tauri desktop app (IPC unavailable in browser mode).");
+        return;
+      }
+      const cfg = getGitConfigFromInputs();
+      if (!cfg.repoPath) {
+        setGitStatusText("err", "Please enter a Repo Path first.");
+        return;
+      }
+      setGitBusy(true);
+      setGitStatusText("", `${actionName}...`);
+      try {
+        await fn(cfg);
+      } catch (err) {
+        setGitStatusText("err", `${actionName} failed:\n${err?.message || String(err)}`);
+      } finally {
+        setGitBusy(false);
+      }
+    }
+
+    document.getElementById("git-init-btn")?.addEventListener("click", () => {
+      runGitAction("Init / Clone", async (cfg) => {
+        const info = await invoke("git_init_or_clone", {
+          repoPath: cfg.repoPath,
+          remoteUrl: cfg.remoteUrl || null,
+          branch: cfg.branch || null,
+        });
+        setGitStatusText("ok", formatGitStatusInfo(info, "Repository ready."));
+      });
+    });
+
+    document.getElementById("git-status-btn")?.addEventListener("click", () => {
+      runGitAction("Checking status", async (cfg) => {
+        const info = await invoke("git_status", { repoPath: cfg.repoPath });
+        setGitStatusText(info?.isGitRepo ? "ok" : "", formatGitStatusInfo(info));
+      });
+    });
+
+    document.getElementById("git-export-btn")?.addEventListener("click", () => {
+      runGitAction("Saving collections to repo", async (cfg) => {
+        if (!exportCollection) throw new Error("Export engine not loaded.");
+        const localCols = state.localData?.collections || [];
+        if (!localCols.length) {
+          setGitStatusText("err", "No local collections to save.");
+          return;
+        }
+        const collections = localCols.map((col) => {
+          const v21 = exportCollection.convertCollectionToPostmanV21(col);
+          return {
+            filename: exportCollection.buildExportFilename(col.name || col.id || "collection"),
+            content: JSON.stringify(v21, null, 2),
+          };
+        });
+        const written = await invoke("git_export_collections", {
+          repoPath: cfg.repoPath,
+          collections,
+        });
+        setGitStatusText("ok", `Saved ${written.length} collection(s) to repo:\n  ${written.join("\n  ")}`);
+      });
+    });
+
+    document.getElementById("git-import-btn")?.addEventListener("click", () => {
+      runGitAction("Loading collections from repo", async (cfg) => {
+        if (!importCollection || !localStore) throw new Error("Import engine not loaded.");
+        const files = await invoke("git_import_collections", { repoPath: cfg.repoPath });
+        if (!Array.isArray(files) || !files.length) {
+          setGitStatusText("", "No collection JSON files found in repository.");
+          return;
+        }
+        let importedCount = 0;
+        const errors = [];
+        for (const f of files) {
+          const parsed = importCollection.parsePostmanCollection(f.content);
+          if (!parsed.ok) {
+            errors.push(`${f.filename}: ${parsed.error}`);
+            continue;
+          }
+          const merged = importCollection.mergeImportedCollection(state.localData, parsed.collection, "overwrite");
+          state.localData = merged.localData;
+          importedCount++;
+        }
+        localStore.saveLocalData(state.localData);
+        if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+          await loadCollections(LOCAL_WORKSPACE_ID);
+        }
+        populateResourcesForkSelect();
+        const summary = `Loaded ${importedCount} of ${files.length} collection(s) into Local Workspace.`;
+        setGitStatusText(
+          errors.length ? "err" : "ok",
+          errors.length ? `${summary}\nSkipped:\n  ${errors.join("\n  ")}` : summary
+        );
+      });
+    });
+
+    document.getElementById("git-pull-btn")?.addEventListener("click", () => {
+      runGitAction("Pulling from remote", async (cfg) => {
+        const output = await invoke("git_pull", {
+          repoPath: cfg.repoPath,
+          branch: cfg.branch || null,
+        });
+        setGitStatusText("ok", `Pull complete:\n${output || "Already up to date."}`);
+      });
+    });
+
+    async function handleGitCommit(push) {
+      const label = push ? "Commit & Push" : "Commit";
+      await runGitAction(label, async (cfg) => {
+        const message = (commitMsgInput?.value || "").trim() || "Update collections";
+        const res = await invoke("git_commit_and_push", {
+          repoPath: cfg.repoPath,
+          message,
+          push,
+          branch: cfg.branch || null,
+        });
+        const lines = [
+          `Committed: ${res.committed ? "Yes" : "No (nothing to commit)"}`,
+          ...(push ? [`Pushed: ${res.pushed ? "Yes" : "No"}`] : []),
+          res.output ? `\n${res.output}` : "",
+        ].filter(Boolean);
+        setGitStatusText("ok", lines.join("\n"));
+      });
+    }
+
+    document.getElementById("git-commit-btn")?.addEventListener("click", () => handleGitCommit(false));
+    document.getElementById("git-push-btn")?.addEventListener("click", () => handleGitCommit(true));
+  }
+
   initThemeSwitcher();
   wireTabs();
   renderEnvVars();
   openNewScratchTab();
+  initSidebarsAndCodeSnippet();
+  initResourcesAndImport();
 
   if (!invoke) {
     setCliStatus("err", "Tauri IPC unavailable");

@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod cli;
 pub mod commands;
 pub mod demo_server;
+pub mod git_ops;
 pub mod proxy;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
@@ -47,6 +48,12 @@ pub fn run() {
             commands::demo_server_status,
             commands::start_demo_server,
             commands::stop_demo_server,
+            commands::git_status,
+            commands::git_init_or_clone,
+            commands::git_export_collections,
+            commands::git_import_collections,
+            commands::git_commit_and_push,
+            commands::git_pull,
         ])
         .setup(move |app| {
             tracing::info!("Opening Postman Lightweight native CLI UI");

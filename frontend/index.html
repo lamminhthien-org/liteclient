@@ -19,7 +19,9 @@
       })();
     </script>
     <link rel="stylesheet" href="styles.css" />
+    <!-- Flows feature disabled
     <link rel="stylesheet" href="flows-studio.bundle.css" />
+    -->
   </head>
   <body>
     <!-- Welcome / Pre-check Screen -->
@@ -230,14 +232,26 @@
             <span class="rail-icon">◷</span>
             <span class="rail-label">History</span>
           </button>
+          <!-- Flows feature disabled
           <button class="rail-btn" data-rail="flows" title="Flows — Visual API Workflow Builder">
             <span class="rail-icon">⑂</span>
             <span class="rail-label">Flows</span>
           </button>
+          -->
+          <button class="rail-btn" data-rail="resources" title="Resources (Import, Fork, Git)">
+            <span class="rail-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 2 7l10 5 10-5-10-5z"/>
+                <path d="m2 17 10 5 10-5"/>
+                <path d="m2 12 10 5 10-5"/>
+              </svg>
+            </span>
+            <span class="rail-label">Resources</span>
+          </button>
         </nav>
 
         <!-- Explorer Sidebar -->
-        <aside class="sidebar">
+        <aside id="left-sidebar" class="sidebar">
           <div class="sidebar-header">
             <span id="sidebar-heading" class="sidebar-title">Collections</span>
             <div class="sidebar-header-actions">
@@ -258,6 +272,66 @@
           </div>
           <div id="history-list" class="tree-container hidden">
             <div class="empty-state">Requests you send will appear here.</div>
+          </div>
+          <div id="resources-panel" class="resources-panel hidden">
+            <!-- Import Collection Card -->
+            <section class="resource-card">
+              <div class="resource-card-header">
+                <span class="resource-card-title">Import Collection</span>
+              </div>
+              <p class="resource-card-desc">Import Postman v2.1 / v2.0 or native JSON collections into your local workspace.</p>
+              <button id="res-open-import-btn" type="button" class="btn btn-primary btn-sm resource-full-btn">Import JSON / File</button>
+            </section>
+
+            <!-- Fork Collection Card -->
+            <section class="resource-card">
+              <div class="resource-card-header">
+                <span class="resource-card-title">Fork Collection</span>
+              </div>
+              <p class="resource-card-desc">Create an editable fork of an existing collection.</p>
+              <select id="res-fork-select" class="select-input resource-full-select">
+                <option value="">No collections available</option>
+              </select>
+              <button id="res-fork-btn" type="button" class="btn btn-ghost btn-sm resource-full-btn" disabled>Fork Selected</button>
+            </section>
+
+            <!-- Git Sync Card -->
+            <section class="resource-card">
+              <div class="resource-card-header">
+                <span class="resource-card-title">Git Sync</span>
+              </div>
+              <p class="resource-card-desc">Version-control your local collections as Postman v2.1 JSON files in a Git repository.</p>
+              <div class="resource-field">
+                <label for="git-repo-path" class="resource-label">Repo Path</label>
+                <input id="git-repo-path" type="text" class="text-input" placeholder="/path/to/collections-repo" />
+              </div>
+              <div class="resource-field">
+                <label for="git-remote-url" class="resource-label">Remote URL (optional)</label>
+                <input id="git-remote-url" type="text" class="text-input" placeholder="https://github.com/org/repo.git" />
+              </div>
+              <div class="resource-field">
+                <label for="git-branch" class="resource-label">Branch</label>
+                <input id="git-branch" type="text" class="text-input" placeholder="main" />
+              </div>
+              <div class="git-btn-row">
+                <button id="git-init-btn" type="button" class="btn btn-ghost btn-xs">Init / Clone</button>
+                <button id="git-status-btn" type="button" class="btn btn-ghost btn-xs">Status</button>
+              </div>
+              <div class="git-btn-row">
+                <button id="git-export-btn" type="button" class="btn btn-ghost btn-xs">Save to Repo</button>
+                <button id="git-import-btn" type="button" class="btn btn-ghost btn-xs">Load from Repo</button>
+                <button id="git-pull-btn" type="button" class="btn btn-ghost btn-xs">Pull</button>
+              </div>
+              <div class="resource-field">
+                <label for="git-commit-msg" class="resource-label">Commit Message</label>
+                <input id="git-commit-msg" type="text" class="text-input" placeholder="Update collections" />
+              </div>
+              <div class="git-btn-row">
+                <button id="git-commit-btn" type="button" class="btn btn-ghost btn-xs">Commit</button>
+                <button id="git-push-btn" type="button" class="btn btn-primary btn-xs">Commit &amp; Push</button>
+              </div>
+              <div id="git-status-box" class="git-status-box">Configure a repo path and click Status or Init / Clone.</div>
+            </section>
           </div>
         </aside>
 
@@ -797,17 +871,169 @@
           </div>
         </main>
 
-        <!-- Postman Flows Studio -->
+        <!-- Right Sidebar (Postman-style Code Snippet & Info Panel) -->
+        <aside id="right-sidebar" class="right-sidebar" aria-label="Right sidebar">
+          <div class="right-sidebar-tabs">
+            <div class="right-sidebar-tab-group" role="tablist" aria-label="Right sidebar tools">
+              <button
+                type="button"
+                id="right-tab-code"
+                class="right-sidebar-tab active"
+                role="tab"
+                aria-selected="true"
+                title="Code snippet"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4M9.2 3L6.8 13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="right-tab-info"
+                class="right-sidebar-tab"
+                role="tab"
+                aria-selected="false"
+                title="Request info"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/>
+                  <path d="M8 7.2V11M8 5.2v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+            <button
+              type="button"
+              id="right-sidebar-close-btn"
+              class="right-sidebar-icon-btn"
+              title="Close right sidebar"
+              aria-label="Close right sidebar"
+            >✕</button>
+          </div>
+
+          <!-- Code Snippet Panel -->
+          <div id="right-panel-code" class="right-sidebar-panel">
+            <div class="right-sidebar-heading">Code snippet</div>
+            <div class="code-snippet-toolbar">
+              <div class="code-snippet-dropdown" id="code-snippet-dropdown">
+                <button
+                  type="button"
+                  id="code-snippet-lang-btn"
+                  class="code-snippet-lang-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                >
+                  <span id="code-snippet-lang-label">cURL</span>
+                  <svg class="code-snippet-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                    <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <div
+                  id="code-snippet-lang-menu"
+                  class="code-snippet-lang-menu hidden"
+                  role="listbox"
+                  aria-label="Code snippet language"
+                ></div>
+              </div>
+              <div class="code-snippet-actions">
+                <button
+                  type="button"
+                  id="code-snippet-settings-btn"
+                  class="right-sidebar-icon-btn"
+                  title="Code snippet settings"
+                  aria-expanded="false"
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M6.7 2.2h2.6l.4 1.6c.4.1.8.3 1.1.5l1.5-.6 1.3 2.2-1.2 1.1c.1.3.1.7.1 1s0 .7-.1 1l1.2 1.1-1.3 2.2-1.5-.6c-.3.2-.7.4-1.1.5l-.4 1.6H6.7l-.4-1.6c-.4-.1-.8-.3-1.1-.5l-1.5.6-1.3-2.2 1.2-1.1c-.1-.3-.1-.7-.1-1s0-.7.1-1L2.4 5.9l1.3-2.2 1.5.6c.3-.2.7-.4 1.1-.5l.4-1.6z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+                    <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.2"/>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  id="code-snippet-copy-btn"
+                  class="right-sidebar-icon-btn"
+                  title="Copy snippet"
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
+                    <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="code-snippet-settings-panel" class="code-snippet-settings hidden">
+              <label class="code-snippet-setting-row">
+                <input type="checkbox" id="cs-opt-resolve-vars" />
+                <span>Resolve <code>{{variables}}</code></span>
+              </label>
+              <label class="code-snippet-setting-row">
+                <input type="checkbox" id="cs-opt-follow-redirects" checked />
+                <span>Follow redirects</span>
+              </label>
+              <label class="code-snippet-setting-row">
+                <input type="checkbox" id="cs-opt-multiline" checked />
+                <span>Multiline command</span>
+              </label>
+              <label class="code-snippet-setting-row">
+                <input type="checkbox" id="cs-opt-trim-body" />
+                <span>Trim request body</span>
+              </label>
+            </div>
+
+            <div class="code-snippet-viewer">
+              <pre id="code-snippet-output" class="code-snippet-pre"><code id="code-snippet-code"></code></pre>
+            </div>
+          </div>
+
+          <!-- Request Info Panel -->
+          <div id="right-panel-info" class="right-sidebar-panel hidden">
+            <div class="right-sidebar-heading">Request info</div>
+            <div id="right-info-content" class="right-info-content">
+              <div class="empty-state">Select or edit a request to inspect its summary.</div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Postman Flows Studio (disabled)
         <section id="flows-studio-view" class="flows-studio-view hidden" aria-label="Postman Flows Studio"></section>
+        -->
       </div>
 
       <!-- Bottom Status Bar (like real Postman) -->
       <footer class="statusbar">
         <div class="statusbar-left">
+          <button
+            type="button"
+            id="toggle-left-sidebar-btn"
+            class="statusbar-icon-btn active"
+            title="Toggle Left Sidebar (⌘\)"
+            aria-label="Toggle Left Sidebar"
+            aria-pressed="true"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M5.5 2.5v11" stroke="currentColor" stroke-width="1.3"/>
+            </svg>
+          </button>
+          <span class="statusbar-divider" aria-hidden="true"></span>
           <span class="statusbar-item">Engine: Native Rust HTTP</span>
         </div>
         <div class="statusbar-right">
           <button id="status-precheck-btn" class="statusbar-link">CLI Setup Check</button>
+          <span class="statusbar-divider" aria-hidden="true"></span>
+          <button
+            type="button"
+            id="toggle-right-sidebar-btn"
+            class="statusbar-icon-btn active"
+            title="Toggle Right Sidebar (⌘⇧\)"
+            aria-label="Toggle Right Sidebar"
+            aria-pressed="true"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/>
+            </svg>
+          </button>
         </div>
       </footer>
     </div>
@@ -1191,6 +1417,45 @@
       </div>
     </div>
 
+    <!-- Import Collection Modal -->
+    <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+      <div class="modal-card import-modal-card">
+        <div class="modal-header">
+          <h2 id="import-modal-title" class="modal-title">Import Collection</h2>
+          <button id="import-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-subtitle">
+          Choose a Postman Collection v2.1 / v2.0 JSON file or paste raw JSON below.
+        </p>
+        <div class="modal-field">
+          <label for="import-file-input" class="modal-label">JSON File</label>
+          <input id="import-file-input" type="file" accept=".json,application/json" class="text-input import-file-input" />
+        </div>
+        <div class="modal-field">
+          <label for="import-json-input" class="modal-label">Or Paste Collection JSON</label>
+          <textarea
+            id="import-json-input"
+            class="code-editor import-json-textarea"
+            placeholder='{"info": {"name": "My API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}'
+            spellcheck="false"
+          ></textarea>
+        </div>
+        <div class="modal-field">
+          <label for="import-mode-select" class="modal-label">Merge Mode</label>
+          <select id="import-mode-select" class="select-input">
+            <option value="create" selected>Create new copy (keep existing)</option>
+            <option value="overwrite">Overwrite matching collection (by ID or name)</option>
+          </select>
+        </div>
+        <div id="import-preview" class="import-preview hidden"></div>
+        <div id="import-status-msg" class="sync-status-msg hidden"></div>
+        <div class="modal-actions">
+          <button id="import-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="import-confirm-btn" type="button" class="btn btn-primary" disabled>Import</button>
+        </div>
+      </div>
+    </div>
+
     <script src="theme.js"></script>
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
@@ -1200,10 +1465,14 @@
     <script src="local-store.js"></script>
     <script src="cloud-cache.js"></script>
     <script src="export-collection.js"></script>
+    <script src="import-collection.js"></script>
     <script src="collection-ops.js"></script>
     <script src="runner-engine.js"></script>
+    <script src="code-snippet-engine.js"></script>
+    <!-- Flows feature disabled
     <script src="flows-engine.js"></script>
     <script src="flows-studio.bundle.js"></script>
+    -->
     <script src="app.js"></script>
   </body>
 </html>

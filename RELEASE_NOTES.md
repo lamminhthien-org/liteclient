@@ -1,8 +1,21 @@
-# Postman Lightweight v1.2.0 Release Notes
+# Postman Lightweight v1.3.0 Release Notes
 
-Release **v1.2.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
+Release **v1.3.0** of **Postman Lightweight** — a fast, native desktop API client built with **Tauri v2 + Rust** and powered directly by **Postman CLI** (`postman`).
 
-## What's New in v1.2.0
+## What's New in v1.3.0
+
+- **Git Operations & Collection Sync (`src-tauri/src/git_ops.rs`)**:
+  - Added native Rust/Tauri commands for `git_status`, `git_init_or_clone`, `git_export_collections`, `git_import_collections`, `git_commit_and_push`, and `git_pull`.
+- **Import Collection (`frontend/import-collection.js`)**:
+  - Added support for importing Postman collections with automated test coverage (`frontend/import-collection.test.mjs`).
+- **Code Snippet Generator (`frontend/code-snippet-engine.js`)**:
+  - Added code snippet generation engine with automated test coverage (`frontend/code-snippet-engine.test.mjs`).
+- **Resources Panel & UI Enhancements**:
+  - Updated workbench UI (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`) to support importing, forking, and Git resources.
+- **Flows Feature Disabled**:
+  - Disabled the **Flows** navigation rail button, studio view container, and studio bundle loading in `frontend/index.html` and gated rail switching behind `FLOWS_ENABLED = false` in `frontend/app.js`.
+
+## Previous Release (v1.2.0)
 
 - **Flows Studio (Visual API Workflow Builder)**:
   - Upgraded the visual workflow builder into **Flows** in the left activity rail (`flows-studio.bundle.{js,css}`), powered by **React Flow** (`@xyflow/react`).
