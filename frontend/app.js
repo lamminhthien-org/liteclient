@@ -3448,7 +3448,7 @@
 
   const sidebarEl = document.querySelector(".sidebar");
   const mainPaneEl = document.querySelector(".main-pane");
-  const FLOWS_ENABLED = false;
+  const rightSidebarEl = document.getElementById("right-sidebar");
   const flowsStudioViewEl = document.getElementById("flows-studio-view");
   let flowsMounted = false;
 
@@ -3595,10 +3595,11 @@
       document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const view = btn.dataset.rail;
-      const isFlows = FLOWS_ENABLED && (view === "flows" || view === "journey");
+      const isFlows = view === "flows" || view === "journey";
 
       if (sidebarEl) sidebarEl.classList.toggle("hidden", isFlows);
       if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isFlows);
+      if (rightSidebarEl) rightSidebarEl.classList.toggle("hidden", isFlows);
       if (flowsStudioViewEl) flowsStudioViewEl.classList.toggle("hidden", !isFlows);
 
       if (isFlows) {

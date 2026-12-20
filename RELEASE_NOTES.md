@@ -1,8 +1,15 @@
-# Postman Lightweight v1.4.1 Release Notes
+# Postman Lightweight v1.4.2 Release Notes
 
-Release **v1.4.1** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.4.2** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.4.1
+## What's New in v1.4.2
+
+- **Restored Flows / API Journey Studio (`frontend/index.html`, `frontend/app.js`)**:
+  - Re-enabled the **Flows / API Journey** visual workflow builder (inspired by Postman Flows and Postman `pm.test` scripting) in the navigation rail and workbench, removing the `FLOWS_ENABLED = false` gate.
+  - Updated rail view switching so `#right-sidebar` cleanly hides when entering Flows Studio and restores when returning to Collections, History, or Resources.
+  - Verified with all JS/Rust unit tests (128 JS + 38 Rust) and a live end-to-end browser test executing a multi-block flow against the embedded demo server.
+
+## Previous Release (v1.4.1)
 
 - **Collection Runner Fix (`frontend/app.js`)**:
   - Fixed a runtime `ReferenceError: getActiveEnvVars is not defined` crash when clicking **Start run** in the Collection Runner.

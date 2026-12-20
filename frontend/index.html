@@ -19,9 +19,7 @@
       })();
     </script>
     <link rel="stylesheet" href="styles.css" />
-    <!-- Flows feature disabled
     <link rel="stylesheet" href="flows-studio.bundle.css" />
-    -->
   </head>
   <body>
     <!-- Welcome / Pre-check Screen -->
@@ -232,12 +230,10 @@
             <span class="rail-icon">◷</span>
             <span class="rail-label">History</span>
           </button>
-          <!-- Flows feature disabled
-          <button class="rail-btn" data-rail="flows" title="Flows — Visual API Workflow Builder">
+          <button class="rail-btn" data-rail="flows" title="Flows / API Journey — Visual API Workflow Builder">
             <span class="rail-icon">⑂</span>
             <span class="rail-label">Flows</span>
           </button>
-          -->
           <button class="rail-btn" data-rail="resources" title="Resources (Import, Fork, Git)">
             <span class="rail-icon" aria-hidden="true">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -1048,9 +1044,8 @@
           </div>
         </aside>
 
-        <!-- Postman Flows Studio (disabled)
+        <!-- Postman Flows / API Journey Studio -->
         <section id="flows-studio-view" class="flows-studio-view hidden" aria-label="Postman Flows Studio"></section>
-        -->
       </div>
 
       <!-- Bottom Status Bar (like real Postman) -->
@@ -1523,10 +1518,8 @@
     <script src="collection-ops.js"></script>
     <script src="runner-engine.js"></script>
     <script src="code-snippet-engine.js"></script>
-    <!-- Flows feature disabled
     <script src="flows-engine.js"></script>
     <script src="flows-studio.bundle.js"></script>
-    -->
     <script src="app.js"></script>
   </body>
 </html>
