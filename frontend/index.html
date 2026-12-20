@@ -546,6 +546,7 @@
                 <span id="col-config-sync" class="cloud-synced-badge hidden"></span>
                 <span id="col-config-endpoint-count" class="badge">0 endpoints</span>
               </div>
+              <button id="col-config-export-btn" type="button" class="btn btn-ghost btn-xs" title="Export collection as Postman Collection v2.1 JSON">Export JSON</button>
             </div>
             <div class="panel col-config-panel">
               <div class="tabs" data-tab-group="collection">
@@ -676,6 +677,36 @@
       </div>
     </div>
 
+    <!-- Export Collection as Postman v2.1 JSON Modal -->
+    <div id="export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="modal-card export-modal-card">
+        <div class="modal-header">
+          <h2 id="export-modal-title" class="modal-title">Export Collection</h2>
+          <button id="export-modal-close" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p id="export-modal-meta" class="modal-subtitle">
+          Postman Collection v2.1.0 JSON ready for import into Postman, Newman, or Postman CLI.
+        </p>
+
+        <div class="export-filename-row">
+          <span class="modal-label">File name:</span>
+          <code id="export-filename-label" class="export-filename-code">collection.postman_collection.json</code>
+        </div>
+
+        <pre id="export-json-preview" class="code-view export-json-preview"></pre>
+
+        <div id="export-status-msg" class="sync-status-msg hidden"></div>
+
+        <div class="modal-actions export-modal-actions">
+          <button id="export-cancel-btn" type="button" class="btn btn-ghost">Close</button>
+          <div class="export-modal-actions-right">
+            <button id="export-copy-btn" type="button" class="btn btn-ghost">Copy JSON</button>
+            <button id="export-download-btn" type="button" class="btn btn-primary">Download .json</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Global Postman-style Variable Inspect Popover -->
     <div id="var-inspect-popover" class="var-inspect-popover hidden">
       <div class="var-inspect-value-row">
@@ -694,6 +725,7 @@
     <script src="docs-engine.js"></script>
     <script src="local-store.js"></script>
     <script src="cloud-cache.js"></script>
+    <script src="export-collection.js"></script>
     <script src="journey-engine.js"></script>
     <script src="journey-studio.bundle.js"></script>
     <script src="app.js"></script>

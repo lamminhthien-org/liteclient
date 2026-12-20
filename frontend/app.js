@@ -9,6 +9,7 @@
   const docsEngine = window.DocsEngine;
   const localStore = window.LocalStore;
   const cloudCacheMod = window.CloudCache;
+  const exportCollection = window.ExportCollection;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
   const persistedLocal = localStore ? localStore.loadLocalData() : { collections: [], environments: null, preferOffline: false };
   const cloudCache = cloudCacheMod
@@ -144,6 +145,17 @@
     syncStatusMsg: document.getElementById("sync-status-msg"),
     syncCancelBtn: document.getElementById("sync-cancel-btn"),
     syncConfirmBtn: document.getElementById("sync-confirm-btn"),
+    exportModal: document.getElementById("export-modal"),
+    exportModalTitle: document.getElementById("export-modal-title"),
+    exportModalMeta: document.getElementById("export-modal-meta"),
+    exportModalClose: document.getElementById("export-modal-close"),
+    exportFilenameLabel: document.getElementById("export-filename-label"),
+    exportJsonPreview: document.getElementById("export-json-preview"),
+    exportStatusMsg: document.getElementById("export-status-msg"),
+    exportCancelBtn: document.getElementById("export-cancel-btn"),
+    exportCopyBtn: document.getElementById("export-copy-btn"),
+    exportDownloadBtn: document.getElementById("export-download-btn"),
+    colConfigExportBtn: document.getElementById("col-config-export-btn"),
     envSelect: document.getElementById("env-select"),
     envVarsBtn: document.getElementById("env-vars-btn"),
     envVarsCount: document.getElementById("env-vars-count"),
@@ -1482,7 +1494,8 @@
       const colHasAuth = authEngine ? authEngine.hasActiveAuth(getCollectionAuth(col.id), null) : false;
       const configBtnHtml = `<button type="button" class="tree-vars-btn tree-config-btn" title="Collection Config (Docs, Auth, Variables)">Config${colHasAuth ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
       const varsBtnHtml = `<button type="button" class="tree-vars-btn" title="Collection Variables (${colVarCount})">Vars${colVarCount ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${syncIcon}`;
+      const exportBtnHtml = `<button type="button" class="tree-vars-btn tree-export-btn" title="Export collection as Postman v2.1 JSON">Export</button>`;
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${exportBtnHtml}${syncIcon}`;
       const configBtn = row.querySelector(".tree-config-btn");
       if (configBtn) {
         configBtn.addEventListener("click", async (e) => {
@@ -1490,11 +1503,18 @@
           await openCollectionConfigTab(col.id);
         });
       }
-      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn)");
+      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn):not(.tree-export-btn)");
       if (varsBtn) {
         varsBtn.addEventListener("click", async (e) => {
           e.stopPropagation();
           await openCollectionVarsPopover(col.id);
+        });
+      }
+      const exportBtn = row.querySelector(".tree-export-btn");
+      if (exportBtn) {
+        exportBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await openExportCollectionModal(col.id);
         });
       }
       if (!col.isLocal && col.id) {
@@ -3668,6 +3688,152 @@
 
   function closeSyncModal() {
     if (els.syncModal) els.syncModal.classList.add("hidden");
+  }
+
+  let activeExportState = null;
+
+  function buildCollectionExportOverrides(collectionId) {
+    const vars = getCollectionVars(collectionId);
+    const docs = getCollectionDocs(collectionId);
+    const auth = getCollectionAuth(collectionId);
+    const requestOverrides = {};
+    for (const [reqId, desc] of Object.entries(state.requestDocsOverrides || {})) {
+      if (!requestOverrides[reqId]) requestOverrides[reqId] = {};
+      requestOverrides[reqId].description = desc;
+    }
+    for (const [reqId, reqAuth] of Object.entries(state.requestAuthOverrides || {})) {
+      if (!requestOverrides[reqId]) requestOverrides[reqId] = {};
+      requestOverrides[reqId].auth = reqAuth;
+    }
+    return {
+      description: docs || undefined,
+      auth: auth || undefined,
+      variables: vars,
+      requestOverrides,
+    };
+  }
+
+  async function openExportCollectionModal(collectionId) {
+    if (!exportCollection || !els.exportModal || !collectionId) return;
+    await ensureCollectionLoaded(collectionId);
+    const summary = state.collections.find((c) => c.id === collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    const colSource = detail && !detail.error ? detail : summary;
+    if (!colSource) return;
+
+    const overrides = buildCollectionExportOverrides(collectionId);
+    const v21 = exportCollection.convertCollectionToPostmanV21(colSource, overrides);
+    const jsonText = JSON.stringify(v21, null, 2);
+    const filename = exportCollection.buildExportFilename(v21.info.name);
+    const stats = exportCollection.countExportStats(v21.item);
+    const varCount = Array.isArray(v21.variable) ? v21.variable.length : 0;
+
+    activeExportState = { collectionId, filename, jsonText, name: v21.info.name };
+
+    if (els.exportModalTitle) {
+      els.exportModalTitle.textContent = `Export "${v21.info.name}"`;
+    }
+    if (els.exportModalMeta) {
+      els.exportModalMeta.textContent =
+        `Postman Collection v2.1.0 · ${stats.requests} request${stats.requests === 1 ? "" : "s"} · ` +
+        `${stats.folders} folder${stats.folders === 1 ? "" : "s"} · ` +
+        `${varCount} variable${varCount === 1 ? "" : "s"}`;
+    }
+    if (els.exportFilenameLabel) {
+      els.exportFilenameLabel.textContent = filename;
+    }
+    if (els.exportJsonPreview) {
+      els.exportJsonPreview.textContent = jsonText;
+    }
+    if (els.exportStatusMsg) {
+      els.exportStatusMsg.className = "sync-status-msg hidden";
+      els.exportStatusMsg.textContent = "";
+    }
+    if (els.exportCopyBtn) {
+      els.exportCopyBtn.textContent = "Copy JSON";
+    }
+    els.exportModal.classList.remove("hidden");
+  }
+
+  function closeExportModal() {
+    if (els.exportModal) els.exportModal.classList.add("hidden");
+    activeExportState = null;
+  }
+
+  function showExportStatus(text, isError = false) {
+    if (!els.exportStatusMsg) return;
+    els.exportStatusMsg.className = `sync-status-msg ${isError ? "is-error" : "is-success"}`;
+    els.exportStatusMsg.textContent = text;
+  }
+
+  if (els.colConfigExportBtn) {
+    els.colConfigExportBtn.addEventListener("click", async () => {
+      const tab = getActiveTab();
+      if (tab && tab.kind === "collection" && tab.collectionId) {
+        await openExportCollectionModal(tab.collectionId);
+      }
+    });
+  }
+  if (els.exportModalClose) {
+    els.exportModalClose.addEventListener("click", closeExportModal);
+  }
+  if (els.exportCancelBtn) {
+    els.exportCancelBtn.addEventListener("click", closeExportModal);
+  }
+  if (els.exportModal) {
+    els.exportModal.addEventListener("click", (e) => {
+      if (e.target === els.exportModal) closeExportModal();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && els.exportModal && !els.exportModal.classList.contains("hidden")) {
+      closeExportModal();
+    }
+  });
+  if (els.exportCopyBtn) {
+    els.exportCopyBtn.addEventListener("click", async () => {
+      if (!activeExportState) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(activeExportState.jsonText);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = activeExportState.jsonText;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        els.exportCopyBtn.textContent = "✓ Copied";
+        showExportStatus("Copied Postman Collection v2.1 JSON to clipboard.");
+        setTimeout(() => {
+          if (els.exportCopyBtn) els.exportCopyBtn.textContent = "Copy JSON";
+        }, 1600);
+      } catch (err) {
+        showExportStatus(`Failed to copy JSON: ${err?.message || err}`, true);
+      }
+    });
+  }
+  if (els.exportDownloadBtn) {
+    els.exportDownloadBtn.addEventListener("click", () => {
+      if (!activeExportState) return;
+      try {
+        const blob = new Blob([activeExportState.jsonText], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = activeExportState.filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showExportStatus(`Downloaded ${activeExportState.filename} (Postman v2.1).`);
+      } catch (err) {
+        showExportStatus(`Failed to download file: ${err?.message || err}`, true);
+      }
+    });
   }
 
   if (els.syncLocalBtn) {
