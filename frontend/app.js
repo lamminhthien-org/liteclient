@@ -3111,16 +3111,42 @@
     const headers = Object.entries(reqHeadersObj);
 
     try {
-      const response = await invoke("proxy_request", {
-        request: {
-          url: reqUrl,
+      let response;
+      if (typeof invoke === "function") {
+        response = await invoke("proxy_request", {
+          request: {
+            url: reqUrl,
+            method: reqMethod,
+            headers,
+            bodyBase64: hasBody ? payload.bodyBase64 : null,
+            timeoutMs: 30000,
+            followRedirects: true,
+          },
+        });
+      } else {
+        const t0 = performance.now();
+        const fetchOpts = {
           method: reqMethod,
-          headers,
-          bodyBase64: hasBody ? payload.bodyBase64 : null,
-          timeoutMs: 30000,
-          followRedirects: true,
-        },
-      });
+          headers: Object.fromEntries(headers),
+        };
+        if (hasBody && payload.bodyBase64 && !["GET", "HEAD"].includes(reqMethod)) {
+          fetchOpts.body = Uint8Array.from(atob(payload.bodyBase64), (c) => c.charCodeAt(0));
+        }
+        const res = await fetch(reqUrl, fetchOpts);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < buf.length; i += 0x8000) {
+          bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        }
+        response = {
+          status: res.status,
+          statusText: res.statusText || "",
+          headers: Array.from(res.headers.entries()),
+          bodyBase64: btoa(bin),
+          durationMs: Math.round(performance.now() - t0),
+          sizeBytes: buf.length,
+        };
+      }
 
       const rawBytes = response.bodyBase64 ? Uint8Array.from(atob(response.bodyBase64), (c) => c.charCodeAt(0)) : new Uint8Array();
       const decodedText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
@@ -5738,7 +5764,7 @@
       if (startBtn) startBtn.disabled = true;
       if (stopBtn) stopBtn.classList.remove("hidden");
 
-      const envVars = { ...(getActiveEnvVars ? getActiveEnvVars() : {}) };
+      const envVars = { ...(getActiveEnv().vars || {}) };
       const colVars = { ...getCollectionVars(r.collectionId) };
 
       const runResult = await collectionRunner.executeRun(

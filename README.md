@@ -47,6 +47,21 @@ End-to-end visual workflow (`Login → List Posts → Pick Random Post ID → Po
 
 ## Screenshots
 
+### Private & Public Resources (Import, Fork, Git Sync & Public Catalog)
+![Private and Public Resources Panel](docs/screenshots/resources-public-private.png)
+
+### Multi-Format Import (Postman v2.1, OpenAPI 3.x YAML/JSON, Swagger 2.0, HAR)
+![Import OpenAPI 3.x YAML Modal](docs/screenshots/import-openapi-modal.png)
+
+### Live Request & Code Snippet Generator
+![Live Request Response and Code Snippets](docs/screenshots/code-snippets.png)
+
+### Collection Runner
+![Collection Runner Results](docs/screenshots/collection-runner.png)
+
+### Multiple Themes (Dark, Light, Nord, Solarized)
+![Theme Switcher Nord Theme](docs/screenshots/theme-switcher.png)
+
 ### Cloud Sync & Syncing Status
 Shows synced collections/APIs (green cloud-check icon) and active syncing state (blue loading spinner):
 
