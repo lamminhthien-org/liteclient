@@ -234,3 +234,72 @@ test("orderJourneyNodes skips unconnected scratch nodes when edges exist and run
   assert.equal(delayEvents[0].delayMs, 40);
   assert.ok(elapsed >= 35, `Expected delay >= 35ms, got ${elapsed}ms`);
 });
+
+test("createJsonPlaceholderDemoJourney executes all 8 REST steps and chains variables", async () => {
+  const journey = JourneyEngine.createJsonPlaceholderDemoJourney("https://jsonplaceholder.typicode.com");
+  assert.equal(journey.variables.baseUrl, "https://jsonplaceholder.typicode.com");
+  assert.equal(journey.nodes.length, 8);
+  assert.equal(journey.edges.length, 7);
+
+  const summary = await JourneyEngine.runJourney({
+    journey,
+    randomFn: () => 0,
+    sendRequest: async ({ method, url }) => {
+      if (method === "GET" && url === "https://jsonplaceholder.typicode.com/posts") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify([{ userId: 1, id: 1, title: "Sample Post", body: "Hello" }]),
+        };
+      }
+      if (method === "GET" && url === "https://jsonplaceholder.typicode.com/posts/1") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify({ userId: 1, id: 1, title: "Sample Post", body: "Hello" }),
+        };
+      }
+      if (
+        method === "GET" &&
+        (url === "https://jsonplaceholder.typicode.com/posts/1/comments" ||
+          url === "https://jsonplaceholder.typicode.com/comments?postId=1")
+      ) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify([{ postId: 1, id: 1, email: "alice@example.com", body: "Nice!" }]),
+        };
+      }
+      if (method === "POST" && url === "https://jsonplaceholder.typicode.com/posts") {
+        return {
+          status: 201,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify({ id: 101, title: "Follow-up to Sample Post", userId: 1 }),
+        };
+      }
+      if ((method === "PUT" || method === "PATCH") && url === "https://jsonplaceholder.typicode.com/posts/1") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify({ id: 1, title: "Updated Title", userId: 1 }),
+        };
+      }
+      if (method === "DELETE" && url === "https://jsonplaceholder.typicode.com/posts/1") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: "{}",
+        };
+      }
+      return { status: 404, headers: {}, bodyText: "{}" };
+    },
+  });
+
+  assert.equal(summary.ok, true);
+  assert.equal(summary.executedSteps, 8);
+  assert.equal(summary.finalVars.postId, "1");
+  assert.equal(summary.finalVars.postTitle, "Sample Post");
+  assert.equal(summary.finalVars.userId, "1");
+  assert.equal(summary.finalVars.commentEmail, "alice@example.com");
+  assert.equal(summary.finalVars.createdPostId, "101");
+});

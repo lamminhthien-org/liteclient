@@ -40,7 +40,7 @@ function createBlankJourney() {
     id: `journey-${Date.now()}`,
     name: "New API Journey",
     description: "Drag API requests onto the canvas and connect them to build a workflow.",
-    variables: { baseUrl: "http://127.0.0.1:4010" },
+    variables: { baseUrl: "https://jsonplaceholder.typicode.com" },
     nodes: [],
     edges: [],
   };
@@ -76,72 +76,134 @@ function flattenWorkspaceRequests(collections = []) {
 
 const DEMO_GROUP_REQUESTS = [
   {
-    id: "demo-req-login",
-    collectionName: "Social Feed Demo",
-    name: "1. Login",
-    method: "POST",
-    url: "{{baseUrl}}/api/auth/login",
-    headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
-    body: JSON.stringify({ email: "{{email}}", password: "{{password}}" }, null, 2),
-  },
-  {
-    id: "demo-req-posts",
-    collectionName: "Social Feed Demo",
-    name: "2. List Posts",
+    id: "demo-req-list-posts",
+    collectionName: "JSONPlaceholder",
+    name: "1. List Posts",
     method: "GET",
-    url: "{{baseUrl}}/api/posts",
-    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    url: "{{baseUrl}}/posts",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
     body: "",
   },
   {
-    id: "demo-req-detail",
-    collectionName: "Social Feed Demo",
-    name: "3. Get Post Detail",
+    id: "demo-req-get-post",
+    collectionName: "JSONPlaceholder",
+    name: "2. Get Post Detail",
     method: "GET",
-    url: "{{baseUrl}}/api/posts/{{postId}}",
-    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    url: "{{baseUrl}}/posts/{{postId}}",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
     body: "",
   },
   {
-    id: "demo-req-like",
-    collectionName: "Social Feed Demo",
-    name: "4. Like Post",
-    method: "POST",
-    url: "{{baseUrl}}/api/posts/{{postId}}/like",
-    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    id: "demo-req-nested-comments",
+    collectionName: "JSONPlaceholder",
+    name: "3. Get Post Comments (Nested)",
+    method: "GET",
+    url: "{{baseUrl}}/posts/{{postId}}/comments",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
     body: "",
   },
   {
-    id: "demo-req-comment",
-    collectionName: "Social Feed Demo",
-    name: "5. Comment on Post",
-    method: "POST",
-    url: "{{baseUrl}}/api/posts/{{postId}}/comment",
-    headers: [
-      { key: "Authorization", value: "Bearer {{token}}", enabled: true },
-      { key: "Content-Type", value: "application/json", enabled: true },
-    ],
-    body: JSON.stringify({ text: "Awesome read: {{postTitle}}!" }, null, 2),
+    id: "demo-req-filter-comments",
+    collectionName: "JSONPlaceholder",
+    name: "4. Filter Comments by Post",
+    method: "GET",
+    url: "{{baseUrl}}/comments?postId={{postId}}",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
+    body: "",
   },
   {
-    id: "demo-req-share",
-    collectionName: "Social Feed Demo",
-    name: "6. Share Post",
+    id: "demo-req-create-post",
+    collectionName: "JSONPlaceholder",
+    name: "5. Create Post",
     method: "POST",
-    url: "{{baseUrl}}/api/posts/{{postId}}/share",
-    headers: [
-      { key: "Authorization", value: "Bearer {{token}}", enabled: true },
-      { key: "Content-Type", value: "application/json", enabled: true },
-    ],
-    body: JSON.stringify({ channel: "twitter" }, null, 2),
+    url: "{{baseUrl}}/posts",
+    headers: [{ key: "Content-Type", value: "application/json; charset=UTF-8", enabled: true }],
+    body: JSON.stringify(
+      {
+        title: "Follow-up to {{postTitle}}",
+        body: "Created during API Journey demo by user {{userId}}.",
+        userId: 1,
+      },
+      null,
+      2
+    ),
   },
   {
-    id: "demo-req-logout",
-    collectionName: "Social Feed Demo",
-    name: "7. Logout",
-    method: "POST",
-    url: "{{baseUrl}}/api/auth/logout",
-    headers: [{ key: "Authorization", value: "Bearer {{token}}", enabled: true }],
+    id: "demo-req-update-post",
+    collectionName: "JSONPlaceholder",
+    name: "6. Update Post (PUT)",
+    method: "PUT",
+    url: "{{baseUrl}}/posts/{{postId}}",
+    headers: [{ key: "Content-Type", value: "application/json; charset=UTF-8", enabled: true }],
+    body: JSON.stringify(
+      {
+        id: 1,
+        title: "Updated: {{postTitle}}",
+        body: "Full replacement payload via PUT.",
+        userId: 1,
+      },
+      null,
+      2
+    ),
+  },
+  {
+    id: "demo-req-patch-post",
+    collectionName: "JSONPlaceholder",
+    name: "7. Patch Post (PATCH)",
+    method: "PATCH",
+    url: "{{baseUrl}}/posts/{{postId}}",
+    headers: [{ key: "Content-Type", value: "application/json; charset=UTF-8", enabled: true }],
+    body: JSON.stringify(
+      {
+        title: "Patched Title for Post #{{postId}}",
+      },
+      null,
+      2
+    ),
+  },
+  {
+    id: "demo-req-delete-post",
+    collectionName: "JSONPlaceholder",
+    name: "8. Delete Post",
+    method: "DELETE",
+    url: "{{baseUrl}}/posts/{{postId}}",
+    headers: [],
+    body: "",
+  },
+  {
+    id: "demo-req-list-users",
+    collectionName: "JSONPlaceholder",
+    name: "List Users",
+    method: "GET",
+    url: "{{baseUrl}}/users",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-list-albums",
+    collectionName: "JSONPlaceholder",
+    name: "List Albums",
+    method: "GET",
+    url: "{{baseUrl}}/albums",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-list-photos",
+    collectionName: "JSONPlaceholder",
+    name: "List Photos",
+    method: "GET",
+    url: "{{baseUrl}}/photos",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
+    body: "",
+  },
+  {
+    id: "demo-req-list-todos",
+    collectionName: "JSONPlaceholder",
+    name: "List Todos",
+    method: "GET",
+    url: "{{baseUrl}}/todos",
+    headers: [{ key: "Accept", value: "application/json", enabled: true }],
     body: "",
   },
 ];
@@ -153,7 +215,7 @@ function JourneyStudioInner({ engine, host }) {
   const [journeys, setJourneys] = useState(() => {
     const saved = engine.loadJourneys();
     if (saved.length > 0) return saved;
-    const demo = engine.createSocialDemoJourney("http://127.0.0.1:4010");
+    const demo = engine.createJsonPlaceholderDemoJourney("https://jsonplaceholder.typicode.com");
     engine.saveJourneys([demo]);
     return [demo];
   });
@@ -619,11 +681,11 @@ function JourneyStudioInner({ engine, host }) {
     }
   }, [selectedNode, isRunning, activeJourney, engine, host, liveVars, sendSingleRequest]);
 
-  const handleLoadSocialDemo = useCallback(() => {
-    const demo = engine.createSocialDemoJourney("http://127.0.0.1:4010");
+  const handleLoadJsonPlaceholderDemo = useCallback(() => {
+    const demo = engine.createJsonPlaceholderDemoJourney("https://jsonplaceholder.typicode.com");
     setJourneys((prev) => [demo, ...prev]);
     setActiveJourneyId(demo.id);
-    setSelectedNodeId("step-posts");
+    setSelectedNodeId("step-list-posts");
     setRunStates({});
     setRunSummary(null);
     setTimeout(() => reactFlow.fitView({ padding: 0.16, duration: 300 }), 60);
@@ -715,32 +777,14 @@ function JourneyStudioInner({ engine, host }) {
           <button
             type="button"
             className="js-btn js-btn-ghost"
-            onClick={handleLoadSocialDemo}
-            title="Load the 7-step Social Feed demo (Login → Posts → Random Post → Like → Comment → Share → Logout)"
+            onClick={handleLoadJsonPlaceholderDemo}
+            title="Load the 8-step JSONPlaceholder REST demo (List → Get → Nested Comments → Filter → Create → Update → Patch → Delete)"
           >
-            ✦ Load Social Demo
+            ✦ Load JSONPlaceholder Demo
           </button>
         </div>
 
         <div className="js-toolbar-right">
-          <button
-            type="button"
-            className={`js-btn js-btn-demo-toggle ${demoServer.running ? "on" : "off"}`}
-            onClick={handleToggleDemoServer}
-            disabled={demoBusy}
-            title={
-              demoServer.running
-                ? `Built-in Demo Backend running at ${demoServer.url} — click to turn OFF`
-                : "Turn ON the built-in Social Feed Demo Backend (127.0.0.1:4010)"
-            }
-          >
-            <span className={`js-demo-dot ${demoServer.running ? "on" : "off"}`} />
-            {demoBusy
-              ? "Switching..."
-              : demoServer.running
-              ? `Demo Backend: ON (:${demoServer.port || 4010})`
-              : "Demo Backend: OFF"}
-          </button>
           <button
             type="button"
             className="js-btn js-btn-ghost"
@@ -931,7 +975,7 @@ function JourneyStudioInner({ engine, host }) {
                 onClick={() => setDemoGroupOpen((v) => !v)}
               >
                 <span className="js-group-chevron">{demoGroupOpen ? "▾" : "▸"}</span>
-                <span className="js-group-title">Demo Backend APIs</span>
+                <span className="js-group-title">JSONPlaceholder APIs</span>
                 <span className="js-demo-pill">DEMO</span>
               </button>
 
@@ -939,19 +983,12 @@ function JourneyStudioInner({ engine, host }) {
                 <div className="js-group-body">
                   <div className="js-demo-note">
                     <div className="js-demo-note-head">
-                      <span className={`js-demo-dot ${demoServer.running ? "on" : "off"}`} />
-                      <span>
-                        {demoServer.running
-                          ? `Running at ${demoServer.url}`
-                          : "Demo Backend is OFF"}
-                      </span>
+                      <span className="js-demo-dot on" />
+                      <span>https://jsonplaceholder.typicode.com</span>
                     </div>
                     <p className="js-demo-note-text">
-                      {demoServer.running
-                        ? "Drag these demo APIs or click ▶ Run Journey to test Login → Random Post → Logout."
-                        : "Toggle Demo Backend ON above (bundled in app), or run `npm run demo:server`."}
+                      Live public REST API — no local server required. Drag endpoints or click ▶ Run Journey.
                     </p>
-                    {demoError && <div className="js-demo-note-err">{demoError}</div>}
                   </div>
 
                   {filteredDemoRequests.map((req) => (
@@ -969,7 +1006,7 @@ function JourneyStudioInner({ engine, host }) {
                       <span className={`js-method-mini m-${req.method.toLowerCase()}`}>{req.method}</span>
                       <div className="js-drag-meta">
                         <div className="js-drag-name">{req.name}</div>
-                        <div className="js-drag-col">Demo Only · Social Feed</div>
+                        <div className="js-drag-col">Demo · JSONPlaceholder</div>
                       </div>
                     </div>
                   ))}

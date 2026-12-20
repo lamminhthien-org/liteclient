@@ -186,6 +186,23 @@ pub struct SyncResult {
     pub push_output: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCollectionPayload {
+    pub workspace_id: String,
+    #[serde(default)]
+    pub collection_id: Option<String>,
+    pub collection: LocalSyncCollection,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCollectionResult {
+    pub workspace_id: String,
+    pub collection_id: Option<String>,
+    pub push_output: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CliActionResult {
@@ -733,6 +750,222 @@ pub async fn sync_local_to_new_workspace(
             collections_synced: payload.collections.len(),
             environments_synced: payload.environments.len(),
             push_output,
+        })
+    }
+    .await;
+
+    let _ = fs::remove_dir_all(&staging_dir);
+    result
+}
+
+fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem]) -> Result<(), CliError> {
+    for (idx, item) in items.iter().enumerate() {
+        let is_folder = item.kind == "folder"
+            || item.kind == "collection"
+            || (!item.items.is_empty() && item.method.is_none() && item.url.is_none());
+
+        if is_folder {
+            let folder_base = sanitize_fs_name(&item.name);
+            let folder_dir = parent_dir.join(format!("{folder_base}-{idx}"));
+            let resources_dir = folder_dir.join(".resources");
+            fs::create_dir_all(&resources_dir)
+                .map_err(|e| CliError::SpawnFailed(format!("Failed to create folder dir: {e}")))?;
+
+            let mut def_obj = serde_json::Map::new();
+            def_obj.insert("$kind".to_string(), Value::String("collection".to_string()));
+            def_obj.insert("name".to_string(), Value::String(item.name.clone()));
+            def_obj.insert("order".to_string(), Value::Number(((idx + 1) * 1000).into()));
+            if let Some(desc) = &item.description {
+                if !desc.is_null() {
+                    def_obj.insert("description".to_string(), desc.clone());
+                }
+            }
+            if let Some(auth) = &item.auth {
+                if !auth.is_null() {
+                    def_obj.insert("auth".to_string(), auth.clone());
+                }
+            }
+            if let Some(scripts) = &item.scripts {
+                if !scripts.is_null() {
+                    def_obj.insert("scripts".to_string(), scripts.clone());
+                }
+            }
+            fs::write(
+                resources_dir.join("definition.yaml"),
+                serde_json::to_string_pretty(&Value::Object(def_obj)).unwrap_or_default(),
+            )
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to write folder definition.yaml: {e}")))?;
+
+            write_collection_items_recursive(&folder_dir, &item.items)?;
+        } else {
+            let req_base = sanitize_fs_name(&item.name);
+            let req_filename = format!("{req_base}-{idx}.request.yaml");
+            let mut req_obj = serde_json::Map::new();
+            req_obj.insert("$kind".to_string(), Value::String("http-request".to_string()));
+            req_obj.insert("name".to_string(), Value::String(item.name.clone()));
+            req_obj.insert("order".to_string(), Value::Number(((idx + 1) * 1000).into()));
+            req_obj.insert(
+                "method".to_string(),
+                Value::String(item.method.clone().unwrap_or_else(|| "GET".to_string())),
+            );
+            req_obj.insert(
+                "url".to_string(),
+                Value::String(item.url.clone().unwrap_or_default()),
+            );
+            if let Some(headers) = &item.headers {
+                req_obj.insert("headers".to_string(), headers.clone());
+            }
+            if let Some(query_params) = &item.query_params {
+                req_obj.insert("queryParams".to_string(), query_params.clone());
+            }
+            if let Some(body) = &item.body {
+                req_obj.insert("body".to_string(), body.clone());
+            }
+            if let Some(description) = &item.description {
+                if !description.is_null() {
+                    req_obj.insert("description".to_string(), description.clone());
+                }
+            }
+            if let Some(auth) = &item.auth {
+                if !auth.is_null() {
+                    req_obj.insert("auth".to_string(), auth.clone());
+                }
+            }
+            if let Some(scripts) = &item.scripts {
+                if !scripts.is_null() {
+                    req_obj.insert("scripts".to_string(), scripts.clone());
+                }
+            }
+
+            fs::write(
+                parent_dir.join(req_filename),
+                serde_json::to_string_pretty(&Value::Object(req_obj)).unwrap_or_default(),
+            )
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to write request file: {e}")))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn write_update_collection_workspace_files(
+    dir: &Path,
+    payload: &UpdateCollectionPayload,
+) -> Result<(), CliError> {
+    let col = &payload.collection;
+    let col_dir_name = sanitize_fs_name(&col.name);
+    let col_dir = dir.join("postman").join("collections").join(&col_dir_name);
+    let resources_dir = col_dir.join(".resources");
+    fs::create_dir_all(&resources_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create collection dir: {e}")))?;
+
+    let postman_meta_dir = dir.join(".postman");
+    fs::create_dir_all(&postman_meta_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create .postman dir: {e}")))?;
+
+    let mut resources_yaml = format!("workspace:\n  id: {}\n", payload.workspace_id.trim());
+    if let Some(col_id) = payload
+        .collection_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        resources_yaml.push_str("\ncloudResources:\n  collections:\n");
+        let escaped_key = format!("../postman/collections/{col_dir_name}").replace('"', "\\\"");
+        resources_yaml.push_str(&format!("    \"{escaped_key}\": {col_id}\n"));
+    }
+    fs::write(postman_meta_dir.join("resources.yaml"), resources_yaml)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write .postman/resources.yaml: {e}")))?;
+
+    let mut def_obj = serde_json::Map::new();
+    def_obj.insert("$kind".to_string(), Value::String("collection".to_string()));
+    def_obj.insert("name".to_string(), Value::String(col.name.clone()));
+    if let Some(desc) = &col.description {
+        if !desc.is_null() {
+            def_obj.insert("description".to_string(), desc.clone());
+        }
+    }
+    if let Some(auth) = &col.auth {
+        if !auth.is_null() {
+            def_obj.insert("auth".to_string(), auth.clone());
+        }
+    }
+    if let Some(vars) = &col.variables {
+        if !vars.is_null() {
+            let normalized_vars = match vars {
+                Value::Array(arr) => Value::Array(arr.clone()),
+                Value::Object(map) => {
+                    let list: Vec<Value> = map
+                        .iter()
+                        .map(|(k, v)| {
+                            serde_json::json!({
+                                "key": k,
+                                "value": v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string()),
+                            })
+                        })
+                        .collect();
+                    Value::Array(list)
+                }
+                other => other.clone(),
+            };
+            if let Value::Array(arr) = &normalized_vars {
+                if !arr.is_empty() {
+                    def_obj.insert("variables".to_string(), normalized_vars);
+                }
+            }
+        }
+    }
+    fs::write(
+        resources_dir.join("definition.yaml"),
+        serde_json::to_string_pretty(&Value::Object(def_obj)).unwrap_or_default(),
+    )
+    .map_err(|e| CliError::SpawnFailed(format!("Failed to write definition.yaml: {e}")))?;
+
+    write_collection_items_recursive(&col_dir, &col.items)?;
+    Ok(())
+}
+
+pub async fn delete_collection(collection_id: &str) -> Result<String, CliError> {
+    let trimmed = collection_id.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "collectionId must not be empty".to_string(),
+        });
+    }
+    run_postman(&["collection", "delete", trimmed, "--yes", "--json"]).await
+}
+
+pub async fn update_collection(
+    payload: UpdateCollectionPayload,
+) -> Result<UpdateCollectionResult, CliError> {
+    let ws_id = payload.workspace_id.trim().to_string();
+    if ws_id.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "workspaceId must not be empty".to_string(),
+        });
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staging_dir = std::env::temp_dir().join(format!("postman-lightweight-update-{nonce}"));
+    fs::create_dir_all(&staging_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+
+    let result = async {
+        write_update_collection_workspace_files(&staging_dir, &payload)?;
+        let out = run_postman_in_dir(
+            &["workspace", "push", "--yes", "--json"],
+            Some(&staging_dir),
+        )
+        .await?;
+
+        Ok(UpdateCollectionResult {
+            workspace_id: ws_id,
+            collection_id: payload.collection_id.clone(),
+            push_output: out,
         })
     }
     .await;
