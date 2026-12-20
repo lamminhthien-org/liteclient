@@ -1,7 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import "./journey-studio.css";
-import { JourneyStudio } from "./JourneyStudio.jsx";
+import "@xyflow/react/dist/style.css";
+import "./flows-studio.css";
+import { FlowsStudio } from "./FlowsStudio.jsx";
 
 const mountedRoots = new WeakMap();
 
@@ -12,11 +13,11 @@ export function mount(container, host) {
     root = createRoot(container);
     mountedRoots.set(container, root);
   }
-  const engine = window.JourneyEngine;
+  const engine = window.FlowsEngine;
   if (!engine) {
-    throw new Error("window.JourneyEngine must be loaded before JourneyStudio.mount()");
+    throw new Error("window.FlowsEngine must be loaded before FlowsStudio.mount()");
   }
-  root.render(<JourneyStudio engine={engine} host={host || {}} />);
+  root.render(<FlowsStudio engine={engine} host={host || {}} />);
 }
 
 export function unmount(container) {
@@ -29,5 +30,7 @@ export function unmount(container) {
 }
 
 if (typeof window !== "undefined") {
-  window.JourneyStudio = { mount, unmount };
+  window.FlowsStudio = { mount, unmount };
+  // Keep legacy alias for backward compatibility
+  window.JourneyStudio = window.FlowsStudio;
 }

@@ -10,6 +10,8 @@
   const localStore = window.LocalStore;
   const cloudCacheMod = window.CloudCache;
   const exportCollection = window.ExportCollection;
+  const collectionOps = window.CollectionOps;
+  const collectionRunner = window.CollectionRunner;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
   const persistedLocal = localStore ? localStore.loadLocalData() : { collections: [], environments: null, preferOffline: false };
   const cloudCache = cloudCacheMod
@@ -1500,7 +1502,8 @@
       const configBtnHtml = `<button type="button" class="tree-vars-btn tree-config-btn" title="Collection Config (Docs, Auth, Variables)">Config${colHasAuth ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
       const varsBtnHtml = `<button type="button" class="tree-vars-btn" title="Collection Variables (${colVarCount})">Vars${colVarCount ? `<span class="tree-vars-dot"></span>` : ""}</button>`;
       const exportBtnHtml = `<button type="button" class="tree-vars-btn tree-export-btn" title="Export collection as Postman v2.1 JSON">Export</button>`;
-      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${exportBtnHtml}${syncIcon}`;
+      const moreBtnHtml = `<button type="button" class="tree-vars-btn tree-more-btn" title="More collection actions (⋯)" aria-haspopup="menu">⋯</button>`;
+      row.innerHTML = `<span class="tree-caret">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${configBtnHtml}${varsBtnHtml}${exportBtnHtml}${moreBtnHtml}${syncIcon}`;
       const configBtn = row.querySelector(".tree-config-btn");
       if (configBtn) {
         configBtn.addEventListener("click", async (e) => {
@@ -1508,7 +1511,7 @@
           await openCollectionConfigTab(col.id);
         });
       }
-      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn):not(.tree-export-btn)");
+      const varsBtn = row.querySelector(".tree-vars-btn:not(.tree-config-btn):not(.tree-export-btn):not(.tree-more-btn)");
       if (varsBtn) {
         varsBtn.addEventListener("click", async (e) => {
           e.stopPropagation();
@@ -1522,6 +1525,19 @@
           await openExportCollectionModal(col.id);
         });
       }
+      const moreBtn = row.querySelector(".tree-more-btn");
+      if (moreBtn) {
+        moreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const rect = moreBtn.getBoundingClientRect();
+          openCollectionContextMenu(col.id, rect.right, rect.bottom + 4);
+        });
+      }
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openCollectionContextMenu(col.id, e.clientX, e.clientY);
+      });
       if (!col.isLocal && col.id) {
         row.addEventListener("mouseenter", () => {
           const cached = cloudCache.collectionDetails[col.id];
@@ -1571,6 +1587,8 @@
       el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}`;
       if (tab.kind === "collection") {
         el.innerHTML = `<span class="req-tab-col-icon" title="Collection Config">C</span><span class="req-tab-name">${escapeHtml(tab.name)}</span><button class="req-tab-close" title="Close tab">×</button>`;
+      } else if (tab.kind === "runner") {
+        el.innerHTML = `<span class="req-tab-runner-icon" title="Collection Runner">▷</span><span class="req-tab-name">${escapeHtml(tab.name || "Runner")}</span><button class="req-tab-close" title="Close tab">×</button>`;
       } else {
         const syncIcon = tab.item ? renderCloudSyncedIcon("Synced to Postman Cloud") : "";
         el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="Close tab">×</button>`;
@@ -1608,10 +1626,12 @@
     state.activeTabId = tab.id;
     closeAuthDropdowns();
 
+    const runnerViewEl = document.getElementById("collection-runner-view");
     if (tab.kind === "collection") {
       state.selectedRequestId = null;
       state.activeRequest = null;
       els.requestWorkbench.classList.add("hidden");
+      if (runnerViewEl) runnerViewEl.classList.add("hidden");
       els.collectionConfigView.classList.remove("hidden");
       renderOpenTabs();
       renderTree();
@@ -1619,6 +1639,19 @@
       return;
     }
 
+    if (tab.kind === "runner") {
+      state.selectedRequestId = null;
+      state.activeRequest = null;
+      els.requestWorkbench.classList.add("hidden");
+      els.collectionConfigView.classList.add("hidden");
+      if (runnerViewEl) runnerViewEl.classList.remove("hidden");
+      renderOpenTabs();
+      renderTree();
+      renderCollectionRunnerView(tab.collectionId);
+      return;
+    }
+
+    if (runnerViewEl) runnerViewEl.classList.add("hidden");
     els.collectionConfigView.classList.add("hidden");
     els.requestWorkbench.classList.remove("hidden");
     state.selectedRequestId = tab.item?.id || null;
@@ -3387,10 +3420,10 @@
 
   const sidebarEl = document.querySelector(".sidebar");
   const mainPaneEl = document.querySelector(".main-pane");
-  const journeyStudioViewEl = document.getElementById("journey-studio-view");
-  let journeyMounted = false;
+  const flowsStudioViewEl = document.getElementById("flows-studio-view");
+  let flowsMounted = false;
 
-  function createJourneyHost() {
+  function createFlowsHost() {
     return {
       getWorkspaceCollections() {
         const list = [];
@@ -3533,16 +3566,16 @@
       document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const view = btn.dataset.rail;
-      const isJourney = view === "journey";
+      const isFlows = view === "flows" || view === "journey";
 
-      if (sidebarEl) sidebarEl.classList.toggle("hidden", isJourney);
-      if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isJourney);
-      if (journeyStudioViewEl) journeyStudioViewEl.classList.toggle("hidden", !isJourney);
+      if (sidebarEl) sidebarEl.classList.toggle("hidden", isFlows);
+      if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isFlows);
+      if (flowsStudioViewEl) flowsStudioViewEl.classList.toggle("hidden", !isFlows);
 
-      if (isJourney) {
-        if (!journeyMounted && window.JourneyStudio && journeyStudioViewEl) {
-          window.JourneyStudio.mount(journeyStudioViewEl, createJourneyHost());
-          journeyMounted = true;
+      if (isFlows) {
+        if (!flowsMounted && window.FlowsStudio && flowsStudioViewEl) {
+          window.FlowsStudio.mount(flowsStudioViewEl, createFlowsHost());
+          flowsMounted = true;
         }
         return;
       }
@@ -4494,6 +4527,1298 @@
       });
     }
   }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Collection Context Menu, Modals & Collection Runner
+  // ═══════════════════════════════════════════════════════════════════════
+
+  const MOCKS_STORAGE_KEY = "postman-lightweight.mocks.v1";
+  const MONITORS_STORAGE_KEY = "postman-lightweight.monitors.v1";
+
+  function loadJsonStorage(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function saveJsonStorage(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {
+      // Ignore quota errors
+    }
+  }
+
+  const colUiState = {
+    contextColId: null,
+    activeForkColId: null,
+    activeMoveColId: null,
+    selectedMoveWsId: null,
+    activeRenameColId: null,
+    activeMockColId: null,
+    activeMockDraft: null,
+    activeMonitorColId: null,
+    activeGenTestsColId: null,
+    activeGenTests: [],
+    activeGenSpecColId: null,
+    activeGenSpec: null,
+    activeGenSpecFormat: "json",
+    mocksByCol: loadJsonStorage(MOCKS_STORAGE_KEY, {}),
+    monitors: loadJsonStorage(MONITORS_STORAGE_KEY, []),
+    runner: {
+      collectionId: null,
+      requests: [],
+      selectedIds: new Set(),
+      orderIds: [],
+      iterationRows: [],
+      iterationFormat: "none",
+      runType: "functional",
+      runMethod: "local",
+      results: [],
+      running: false,
+      abortController: null,
+    },
+  };
+
+  function getCollectionObject(collectionId) {
+    const summary = state.collections.find((c) => c.id === collectionId);
+    const detail = state.collectionDetails.get(collectionId);
+    if (detail && !detail.error) {
+      return {
+        ...summary,
+        ...detail,
+        id: collectionId,
+        name: (summary && summary.name) || detail.name || "Collection",
+        items: Array.isArray(detail.items) ? detail.items : [],
+      };
+    }
+    return summary || null;
+  }
+
+  function persistLocalCollectionSnapshot(colObj) {
+    if (!localStore || !colObj) return;
+    if (!state.localData) state.localData = localStore.createDefaultData();
+    const idx = state.localData.collections.findIndex((c) => c.id === colObj.id);
+    if (idx >= 0) {
+      state.localData.collections[idx] = colObj;
+    } else {
+      state.localData.collections.push(colObj);
+    }
+    localStore.saveLocalData(state.localData);
+  }
+
+  function syncCollectionIntoViewState(colObj, { insertAfterId = null } = {}) {
+    const summary = {
+      id: colObj.id,
+      name: colObj.name,
+      $kind: "collection",
+      isLocal: true,
+      workspaceId: colObj.workspaceId || LOCAL_WORKSPACE_ID,
+      forkedFrom: colObj.forkedFrom || null,
+    };
+    const detail = {
+      ...colObj,
+      loading: false,
+      error: null,
+      items: Array.isArray(colObj.items) ? colObj.items : [],
+    };
+    const existingIdx = state.collections.findIndex((c) => c.id === colObj.id);
+    if (existingIdx >= 0) {
+      state.collections[existingIdx] = summary;
+    } else if (insertAfterId) {
+      const afterIdx = state.collections.findIndex((c) => c.id === insertAfterId);
+      if (afterIdx >= 0) {
+        state.collections.splice(afterIdx + 1, 0, summary);
+      } else {
+        state.collections.push(summary);
+      }
+    } else {
+      state.collections.push(summary);
+    }
+    state.collectionDetails.set(colObj.id, detail);
+    persistLocalCollectionSnapshot(colObj);
+    renderTree();
+  }
+
+  async function ensureEditableCollection(collectionId) {
+    await ensureCollectionLoaded(collectionId);
+    const colObj = getCollectionObject(collectionId);
+    if (!colObj) return null;
+    return {
+      ...colObj,
+      items: Array.isArray(colObj.items) ? JSON.parse(JSON.stringify(colObj.items)) : [],
+    };
+  }
+
+  function getAvailableWorkspaces() {
+    const list = [];
+    const seen = new Set();
+    const pushWs = (id, name, isLocal = false, isPrivate = true) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      list.push({ id, name: name || id, isLocal, isPrivate });
+    };
+    pushWs(LOCAL_WORKSPACE_ID, "Local Workspace", true, true);
+    if (Array.isArray(state.workspaces)) {
+      for (const ws of state.workspaces) {
+        pushWs(ws.id, ws.name || ws.id, ws.id === LOCAL_WORKSPACE_ID, ws.visibility !== "public");
+      }
+    }
+    if (Array.isArray(cloudCache?.workspaces)) {
+      for (const ws of cloudCache.workspaces) {
+        pushWs(ws.id, ws.name || ws.id, false, ws.visibility !== "public");
+      }
+    }
+    return list;
+  }
+
+  function showModalStatus(el, text, isError = false) {
+    if (!el) return;
+    el.className = `sync-status-msg ${isError ? "is-error" : "is-success"}`;
+    el.textContent = text;
+    el.classList.remove("hidden");
+  }
+
+  function hideModalStatus(el) {
+    if (!el) return;
+    el.className = "sync-status-msg hidden";
+    el.textContent = "";
+  }
+
+  // --- Context Menu ---
+  const ctxMenu = document.getElementById("col-context-menu");
+  const sortSubmenu = document.getElementById("col-sort-submenu");
+  const moreSubmenu = document.getElementById("col-more-submenu");
+
+  function closeCollectionContextMenu() {
+    if (ctxMenu) ctxMenu.classList.add("hidden");
+    if (sortSubmenu) sortSubmenu.classList.add("hidden");
+    if (moreSubmenu) moreSubmenu.classList.add("hidden");
+  }
+
+  function openCollectionContextMenu(collectionId, clientX, clientY) {
+    if (!ctxMenu) return;
+    colUiState.contextColId = collectionId;
+    if (sortSubmenu) sortSubmenu.classList.add("hidden");
+    if (moreSubmenu) moreSubmenu.classList.add("hidden");
+    ctxMenu.classList.remove("hidden");
+
+    const menuWidth = 225;
+    const menuHeight = 360;
+    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+    const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
+    ctxMenu.style.left = `${Math.min(Math.max(8, clientX), maxLeft)}px`;
+    ctxMenu.style.top = `${Math.min(Math.max(8, clientY), maxTop)}px`;
+  }
+
+  if (ctxMenu) {
+    ctxMenu.querySelectorAll(".ctx-submenu-wrap").forEach((wrap) => {
+      const trigger = wrap.querySelector(".ctx-has-sub");
+      const sub = wrap.querySelector(".ctx-submenu");
+      if (!trigger || !sub) return;
+      wrap.addEventListener("mouseenter", () => {
+        if (sortSubmenu) sortSubmenu.classList.add("hidden");
+        if (moreSubmenu) moreSubmenu.classList.add("hidden");
+        sub.classList.remove("hidden");
+      });
+    });
+
+    ctxMenu.addEventListener("click", async (e) => {
+      const item = e.target.closest(".ctx-menu-item");
+      if (!item || item.classList.contains("ctx-has-sub")) return;
+      const action = item.dataset.action;
+      const colId = colUiState.contextColId;
+      closeCollectionContextMenu();
+      if (!colId || !action) return;
+      await handleCollectionAction(action, colId);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!ctxMenu.classList.contains("hidden") && !ctxMenu.contains(e.target)) {
+        closeCollectionContextMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeCollectionContextMenu();
+      const activeColId = colUiState.contextColId || state.collections[0]?.id;
+      if (!activeColId) return;
+      const target = e.target;
+      const inInput =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (inInput) return;
+
+      if (e.metaKey && e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openForkModal(activeColId);
+      } else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        openRenameModal(activeColId);
+      } else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        handleCollectionAction("duplicate", activeColId);
+      }
+    });
+  }
+
+  async function handleCollectionAction(action, colId) {
+    if (!collectionOps) return;
+
+    if (action === "add-request") {
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const res = collectionOps.addRequestToItems(editable.items, {
+        name: "New Request",
+        method: "GET",
+        url: "https://",
+      });
+      editable.items = res.items;
+      editable.isLocal = true;
+      state.expandedIds.add(colId);
+      syncCollectionIntoViewState(editable);
+      selectRequest(res.request, [editable.name], colId);
+      return;
+    }
+
+    if (action === "add-folder") {
+      const folderName = window.prompt("Folder name:", "New Folder");
+      if (!folderName || !folderName.trim()) return;
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const res = collectionOps.addFolderToItems(editable.items, folderName.trim());
+      editable.items = res.items;
+      editable.isLocal = true;
+      state.expandedIds.add(colId);
+      state.expandedIds.add(res.folder.id);
+      syncCollectionIntoViewState(editable);
+      return;
+    }
+
+    if (action === "run") {
+      await openCollectionRunnerTab(colId);
+      return;
+    }
+
+    if (action === "move") {
+      await openMoveModal(colId);
+      return;
+    }
+
+    if (action === "fork") {
+      await openForkModal(colId);
+      return;
+    }
+
+    if (action === "rename") {
+      openRenameModal(colId);
+      return;
+    }
+
+    if (action === "duplicate") {
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const cloned = collectionOps.duplicateCollection(editable);
+      cloned.isLocal = true;
+      syncCollectionIntoViewState(cloned, { insertAfterId: colId });
+      state.expandedIds.add(cloned.id);
+      renderTree();
+      return;
+    }
+
+    if (action === "sort-name-asc" || action === "sort-name-desc" || action === "sort-method") {
+      const mode = action.replace("sort-", "");
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      editable.items = collectionOps.sortCollectionItems(editable.items, mode, true);
+      editable.isLocal = true;
+      syncCollectionIntoViewState(editable);
+      return;
+    }
+
+    if (action === "delete") {
+      const colObj = getCollectionObject(colId);
+      if (!colObj) return;
+      if (!window.confirm(`Delete collection "${colObj.name}"? This cannot be undone.`)) return;
+      state.collections = state.collections.filter((c) => c.id !== colId);
+      state.collectionDetails.delete(colId);
+      if (state.localData && Array.isArray(state.localData.collections)) {
+        state.localData.collections = state.localData.collections.filter((c) => c.id !== colId);
+        if (localStore) localStore.saveLocalData(state.localData);
+      }
+      const tabsToClose = state.openTabs
+        .filter((t) => t.collectionId === colId)
+        .map((t) => t.id);
+      for (const tid of tabsToClose) closeTab(tid);
+      renderTree();
+      return;
+    }
+
+    if (action === "create-mock") {
+      await openMockModal(colId);
+      return;
+    }
+
+    if (action === "create-monitor") {
+      openMonitorModal(colId);
+      return;
+    }
+
+    if (action === "generate-tests") {
+      await openGenTestsModal(colId);
+      return;
+    }
+
+    if (action === "generate-spec") {
+      await openGenSpecModal(colId);
+      return;
+    }
+
+    if (action === "export") {
+      await openExportCollectionModal(colId);
+      return;
+    }
+  }
+
+  // --- Use / Fork Modal ---
+  const forkModal = document.getElementById("fork-modal");
+  const forkModalTitle = document.getElementById("fork-modal-title");
+  const forkWsSelect = document.getElementById("fork-workspace-select");
+  const forkLabelInput = document.getElementById("fork-label-input");
+  const forkEnvsList = document.getElementById("fork-envs-list");
+  const forkAutoPull = document.getElementById("fork-auto-pull");
+  const forkWatchSource = document.getElementById("fork-watch-source");
+  const forkStatusMsg = document.getElementById("fork-status-msg");
+  const forkConfirmBtn = document.getElementById("fork-confirm-btn");
+
+  async function openForkModal(colId) {
+    if (!forkModal || !collectionOps) return;
+    await ensureCollectionLoaded(colId);
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeForkColId = colId;
+
+    if (forkModalTitle) forkModalTitle.textContent = `Use "${colObj.name}"`;
+    if (forkLabelInput) forkLabelInput.value = `${colObj.name}'s Fork`;
+    if (forkAutoPull) forkAutoPull.checked = false;
+    if (forkWatchSource) forkWatchSource.checked = true;
+    hideModalStatus(forkStatusMsg);
+
+    const workspaces = getAvailableWorkspaces();
+    if (forkWsSelect) {
+      forkWsSelect.innerHTML = workspaces
+        .map((ws) => `<option value="${escapeHtml(ws.id)}">${escapeHtml(ws.name)}</option>`)
+        .join("");
+    }
+
+    if (forkEnvsList) {
+      const envEntries = Object.entries(state.environments || {});
+      if (!envEntries.length) {
+        forkEnvsList.innerHTML = `<div class="runner-hint">No environments available to fork.</div>`;
+      } else {
+        forkEnvsList.innerHTML = envEntries
+          .map(
+            ([key, env]) =>
+              `<label class="runner-check-row"><input type="checkbox" class="fork-env-cb" value="${escapeHtml(key)}" /><span>${escapeHtml(env.name || key)}</span></label>`
+          )
+          .join("");
+      }
+    }
+
+    forkModal.querySelectorAll(".fork-mode-card").forEach((card) => {
+      const isFork = card.dataset.forkMode === "fork";
+      card.classList.toggle("selected", isFork);
+      const radio = card.querySelector("input[type='radio']");
+      if (radio) radio.checked = isFork;
+    });
+
+    forkModal.classList.remove("hidden");
+  }
+
+  function closeForkModal() {
+    if (forkModal) forkModal.classList.add("hidden");
+    colUiState.activeForkColId = null;
+  }
+
+  if (forkModal) {
+    forkModal.querySelectorAll(".fork-mode-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        forkModal.querySelectorAll(".fork-mode-card").forEach((c) => c.classList.remove("selected"));
+        card.classList.add("selected");
+        const radio = card.querySelector("input[type='radio']");
+        if (radio) radio.checked = true;
+      });
+    });
+    document.getElementById("fork-modal-close")?.addEventListener("click", closeForkModal);
+    document.getElementById("fork-cancel-btn")?.addEventListener("click", closeForkModal);
+    forkConfirmBtn?.addEventListener("click", async () => {
+      const colId = colUiState.activeForkColId;
+      if (!colId || !collectionOps) return;
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const useAs = forkModal.querySelector("input[name='fork-use-as']:checked")?.value || "fork";
+      const targetWorkspaceId = forkWsSelect?.value || LOCAL_WORKSPACE_ID;
+      const targetWs = getAvailableWorkspaces().find((w) => w.id === targetWorkspaceId);
+      const label = forkLabelInput?.value?.trim() || `${editable.name}'s Fork`;
+      const envKeys = Array.from(forkModal.querySelectorAll(".fork-env-cb:checked")).map((cb) => cb.value);
+
+      const { collection, dependencyDescriptor } = collectionOps.forkCollection(editable, {
+        targetWorkspaceId,
+        targetWorkspaceName: targetWs ? targetWs.name : "Local Workspace",
+        label,
+        envKeys,
+        autoPull: Boolean(forkAutoPull?.checked),
+        watchSource: Boolean(forkWatchSource?.checked),
+        useAs,
+      });
+
+      if (useAs === "dependency" && dependencyDescriptor) {
+        const blob = new Blob([JSON.stringify(dependencyDescriptor, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${collection.name.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.dependency.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+
+      collection.isLocal = true;
+      syncCollectionIntoViewState(collection, { insertAfterId: colId });
+      state.expandedIds.add(collection.id);
+
+      if (envKeys.length && state.environments) {
+        for (const key of envKeys) {
+          const srcEnv = state.environments[key];
+          if (srcEnv) {
+            const newKey = `${key}_fork_${Date.now().toString(36)}`;
+            state.environments[newKey] = {
+              ...JSON.parse(JSON.stringify(srcEnv)),
+              name: `${srcEnv.name || key} (Fork)`,
+            };
+          }
+        }
+        renderEnvVars();
+      }
+
+      renderTree();
+      showModalStatus(
+        forkStatusMsg,
+        useAs === "dependency"
+          ? `Linked "${collection.name}" and downloaded dependency descriptor.`
+          : `Forked as "${collection.name}".`
+      );
+      setTimeout(closeForkModal, 600);
+    });
+  }
+
+  // --- Move Collection Modal ---
+  const moveModal = document.getElementById("move-modal");
+  const moveModalTitle = document.getElementById("move-modal-title");
+  const moveWsSearch = document.getElementById("move-ws-search");
+  const moveWsList = document.getElementById("move-ws-list");
+  const moveStatusMsg = document.getElementById("move-status-msg");
+  const moveConfirmBtn = document.getElementById("move-confirm-btn");
+
+  function renderMoveWorkspaceList() {
+    if (!moveWsList) return;
+    const query = (moveWsSearch?.value || "").trim().toLowerCase();
+    const workspaces = getAvailableWorkspaces().filter(
+      (ws) => !query || ws.name.toLowerCase().includes(query)
+    );
+    if (!workspaces.length) {
+      moveWsList.innerHTML = `<div class="runner-hint" style="padding:10px;">No matching workspaces.</div>`;
+      return;
+    }
+    moveWsList.innerHTML = workspaces
+      .map((ws) => {
+        const selected = colUiState.selectedMoveWsId === ws.id;
+        return `<button type="button" class="move-ws-item${selected ? " selected" : ""}" data-ws-id="${escapeHtml(ws.id)}">
+          <span>${ws.isPrivate ? "🔒 " : ""}${escapeHtml(ws.name)}</span>
+          <span class="move-ws-badge">${ws.isLocal ? "Local" : "Workspace"}</span>
+        </button>`;
+      })
+      .join("");
+    moveWsList.querySelectorAll(".move-ws-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        colUiState.selectedMoveWsId = btn.dataset.wsId;
+        if (moveConfirmBtn) moveConfirmBtn.disabled = false;
+        renderMoveWorkspaceList();
+      });
+    });
+  }
+
+  async function openMoveModal(colId) {
+    if (!moveModal) return;
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeMoveColId = colId;
+    colUiState.selectedMoveWsId = null;
+    if (moveModalTitle) moveModalTitle.textContent = `Move ${colObj.name}`;
+    if (moveWsSearch) moveWsSearch.value = "";
+    if (moveConfirmBtn) moveConfirmBtn.disabled = true;
+    hideModalStatus(moveStatusMsg);
+    renderMoveWorkspaceList();
+    moveModal.classList.remove("hidden");
+    moveWsSearch?.focus();
+  }
+
+  function closeMoveModal() {
+    if (moveModal) moveModal.classList.add("hidden");
+    colUiState.activeMoveColId = null;
+    colUiState.selectedMoveWsId = null;
+  }
+
+  if (moveModal) {
+    moveWsSearch?.addEventListener("input", renderMoveWorkspaceList);
+    document.getElementById("move-modal-close")?.addEventListener("click", closeMoveModal);
+    document.getElementById("move-cancel-btn")?.addEventListener("click", closeMoveModal);
+    moveConfirmBtn?.addEventListener("click", async () => {
+      const colId = colUiState.activeMoveColId;
+      const targetWsId = colUiState.selectedMoveWsId;
+      if (!colId || !targetWsId || !collectionOps) return;
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const targetWs = getAvailableWorkspaces().find((w) => w.id === targetWsId);
+      const { collection, updatedMonitors, pausedMonitorCount } = collectionOps.moveCollection(editable, {
+        targetWorkspaceId: targetWsId,
+        targetWorkspaceName: targetWs ? targetWs.name : targetWsId,
+        monitors: colUiState.monitors,
+      });
+      colUiState.monitors = updatedMonitors;
+      saveJsonStorage(MONITORS_STORAGE_KEY, colUiState.monitors);
+      collection.isLocal = true;
+      syncCollectionIntoViewState(collection);
+      showModalStatus(
+        moveStatusMsg,
+        `Moved to "${targetWs?.name || targetWsId}".${pausedMonitorCount ? ` Paused ${pausedMonitorCount} monitor(s).` : ""}`
+      );
+      setTimeout(closeMoveModal, 650);
+    });
+  }
+
+  // --- Rename Modal ---
+  const renameModal = document.getElementById("rename-modal");
+  const renameInput = document.getElementById("rename-col-input");
+
+  function openRenameModal(colId) {
+    if (!renameModal || !renameInput) return;
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeRenameColId = colId;
+    renameInput.value = colObj.name;
+    renameModal.classList.remove("hidden");
+    renameInput.focus();
+    renameInput.select();
+  }
+
+  function closeRenameModal() {
+    if (renameModal) renameModal.classList.add("hidden");
+    colUiState.activeRenameColId = null;
+  }
+
+  async function confirmRename() {
+    const colId = colUiState.activeRenameColId;
+    const nextName = (renameInput?.value || "").trim();
+    if (!colId || !nextName) return;
+    const editable = await ensureEditableCollection(colId);
+    if (!editable) return;
+    editable.name = nextName;
+    editable.isLocal = true;
+    syncCollectionIntoViewState(editable);
+    for (const t of state.openTabs) {
+      if (t.kind === "collection" && t.collectionId === colId) t.name = nextName;
+    }
+    renderOpenTabs();
+    closeRenameModal();
+  }
+
+  if (renameModal) {
+    document.getElementById("rename-modal-close")?.addEventListener("click", closeRenameModal);
+    document.getElementById("rename-cancel-btn")?.addEventListener("click", closeRenameModal);
+    document.getElementById("rename-confirm-btn")?.addEventListener("click", confirmRename);
+    renameInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") confirmRename();
+    });
+  }
+
+  // --- Mock Server Modal ---
+  const mockModal = document.getElementById("mock-modal");
+  const mockBaseUrl = document.getElementById("mock-base-url");
+  const mockRoutesList = document.getElementById("mock-routes-list");
+  const mockStatusMsg = document.getElementById("mock-status-msg");
+
+  function renderMockRoutesList(draft, targetEl) {
+    if (!targetEl || !draft) return;
+    const routes = Array.isArray(draft.routes) ? draft.routes : [];
+    if (!routes.length) {
+      targetEl.innerHTML = `<div class="runner-hint">No requests in this collection to mock.</div>`;
+      return;
+    }
+    targetEl.innerHTML = routes
+      .map(
+        (r, i) => `<div class="mock-route-row">
+          <span class="method-badge method-${escapeHtml(r.method || "GET")}">${escapeHtml(r.method || "GET")}</span>
+          <span class="mock-route-path" title="${escapeHtml(r.path || "/")}">${escapeHtml(r.path || "/")}</span>
+          <input type="number" class="text-input mock-status-in" data-idx="${i}" value="${Number(r.status || 200)}" min="100" max="599" title="Status code" />
+          <input type="number" class="text-input mock-delay-in" data-idx="${i}" value="${Number(r.delayMs || 0)}" min="0" max="30000" title="Delay ms" />
+        </div>`
+      )
+      .join("");
+    targetEl.querySelectorAll(".mock-status-in").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const idx = Number(inp.dataset.idx);
+        if (draft.routes[idx]) draft.routes[idx].status = Number(inp.value) || 200;
+      });
+    });
+    targetEl.querySelectorAll(".mock-delay-in").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const idx = Number(inp.dataset.idx);
+        if (draft.routes[idx]) draft.routes[idx].delayMs = Math.max(0, Number(inp.value) || 0);
+      });
+    });
+  }
+
+  async function openMockModal(colId) {
+    if (!mockModal || !collectionOps) return;
+    await ensureCollectionLoaded(colId);
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeMockColId = colId;
+    const existing = colUiState.mocksByCol[colId];
+    const draft = existing
+      ? JSON.parse(JSON.stringify(existing))
+      : collectionOps.createMockConfig(colObj);
+    colUiState.activeMockDraft = draft;
+    if (mockBaseUrl) mockBaseUrl.value = draft.baseUrl || "http://localhost:4010";
+    document.getElementById("mock-modal-title").textContent = `Mock Server — ${colObj.name}`;
+    hideModalStatus(mockStatusMsg);
+    renderMockRoutesList(draft, mockRoutesList);
+    mockModal.classList.remove("hidden");
+  }
+
+  function closeMockModal() {
+    if (mockModal) mockModal.classList.add("hidden");
+  }
+
+  if (mockModal) {
+    document.getElementById("mock-modal-close")?.addEventListener("click", closeMockModal);
+    document.getElementById("mock-cancel-btn")?.addEventListener("click", closeMockModal);
+    document.getElementById("mock-save-btn")?.addEventListener("click", () => {
+      if (!colUiState.activeMockColId || !colUiState.activeMockDraft) return;
+      colUiState.activeMockDraft.baseUrl = mockBaseUrl?.value?.trim() || "http://localhost:4010";
+      colUiState.mocksByCol[colUiState.activeMockColId] = colUiState.activeMockDraft;
+      saveJsonStorage(MOCKS_STORAGE_KEY, colUiState.mocksByCol);
+      showModalStatus(mockStatusMsg, "Mock configuration saved locally.");
+      renderRunnerMockPane(colUiState.activeMockColId);
+    });
+    document.getElementById("mock-export-btn")?.addEventListener("click", async () => {
+      if (!colUiState.activeMockDraft) return;
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(colUiState.activeMockDraft, null, 2));
+        showModalStatus(mockStatusMsg, "Copied mock rules JSON to clipboard.");
+      } catch (_) {
+        showModalStatus(mockStatusMsg, "Clipboard unavailable.", true);
+      }
+    });
+  }
+
+  // --- Monitor Modal ---
+  const monitorModal = document.getElementById("monitor-modal");
+  const monitorNameInput = document.getElementById("monitor-name-input");
+  const monitorIntervalSelect = document.getElementById("monitor-interval-select");
+  const monitorExistingList = document.getElementById("monitor-existing-list");
+  const monitorStatusMsg = document.getElementById("monitor-status-msg");
+
+  function renderMonitorList(colId, targetEl) {
+    if (!targetEl) return;
+    const list = colUiState.monitors.filter((m) => m.collectionId === colId);
+    if (!list.length) {
+      targetEl.innerHTML = `<div class="runner-hint">No monitors configured for this collection.</div>`;
+      return;
+    }
+    targetEl.innerHTML = list
+      .map(
+        (m) => `<div class="monitor-row">
+          <div>
+            <strong>${escapeHtml(m.name)}</strong>
+            <div class="runner-hint">Every ${m.intervalMinutes} min</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="monitor-status-pill ${m.status === "paused" ? "paused" : "active"}">${escapeHtml(m.status || "active")}</span>
+            <button type="button" class="btn btn-ghost btn-xs mon-toggle-btn" data-id="${escapeHtml(m.id)}">${m.status === "paused" ? "Resume" : "Pause"}</button>
+            <button type="button" class="btn btn-ghost btn-xs mon-del-btn" data-id="${escapeHtml(m.id)}">✕</button>
+          </div>
+        </div>`
+      )
+      .join("");
+    targetEl.querySelectorAll(".mon-toggle-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mon = colUiState.monitors.find((m) => m.id === btn.dataset.id);
+        if (!mon) return;
+        mon.status = mon.status === "paused" ? "active" : "paused";
+        saveJsonStorage(MONITORS_STORAGE_KEY, colUiState.monitors);
+        renderMonitorList(colId, monitorExistingList);
+        renderMonitorList(colId, document.getElementById("runner-schedule-list"));
+      });
+    });
+    targetEl.querySelectorAll(".mon-del-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        colUiState.monitors = colUiState.monitors.filter((m) => m.id !== btn.dataset.id);
+        saveJsonStorage(MONITORS_STORAGE_KEY, colUiState.monitors);
+        renderMonitorList(colId, monitorExistingList);
+        renderMonitorList(colId, document.getElementById("runner-schedule-list"));
+      });
+    });
+  }
+
+  function openMonitorModal(colId) {
+    if (!monitorModal) return;
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeMonitorColId = colId;
+    document.getElementById("monitor-modal-title").textContent = `Monitor — ${colObj.name}`;
+    if (monitorNameInput) monitorNameInput.value = `${colObj.name} Monitor`;
+    hideModalStatus(monitorStatusMsg);
+    renderMonitorList(colId, monitorExistingList);
+    monitorModal.classList.remove("hidden");
+  }
+
+  function closeMonitorModal() {
+    if (monitorModal) monitorModal.classList.add("hidden");
+  }
+
+  if (monitorModal) {
+    document.getElementById("monitor-modal-close")?.addEventListener("click", closeMonitorModal);
+    document.getElementById("monitor-cancel-btn")?.addEventListener("click", closeMonitorModal);
+    document.getElementById("monitor-create-btn")?.addEventListener("click", () => {
+      const colId = colUiState.activeMonitorColId;
+      const colObj = getCollectionObject(colId);
+      if (!colObj || !collectionOps) return;
+      const mon = collectionOps.createMonitorConfig(colObj, {
+        name: monitorNameInput?.value?.trim() || `${colObj.name} Monitor`,
+        intervalMinutes: Number(monitorIntervalSelect?.value) || 60,
+        environmentKey: state.activeEnvKey || "",
+        enabled: true,
+      });
+      mon.status = "active";
+      colUiState.monitors.push(mon);
+      saveJsonStorage(MONITORS_STORAGE_KEY, colUiState.monitors);
+      renderMonitorList(colId, monitorExistingList);
+      renderMonitorList(colId, document.getElementById("runner-schedule-list"));
+      showModalStatus(monitorStatusMsg, `Created monitor "${mon.name}".`);
+    });
+  }
+
+  // --- Generate Tests Modal ---
+  const genTestsModal = document.getElementById("gen-tests-modal");
+  const genTestsList = document.getElementById("gen-tests-list");
+  const genTestsStatusMsg = document.getElementById("gen-tests-status-msg");
+
+  async function openGenTestsModal(colId) {
+    if (!genTestsModal || !collectionOps) return;
+    await ensureCollectionLoaded(colId);
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    const generated = collectionOps.generateTestsForCollection(colObj);
+    colUiState.activeGenTestsColId = colId;
+    colUiState.activeGenTests = generated;
+    document.getElementById("gen-tests-modal-title").textContent = `Generate Tests — ${colObj.name}`;
+    document.getElementById("gen-tests-meta").textContent =
+      `Generated ${generated.length} pm.test(...) script${generated.length === 1 ? "" : "s"} for requests in this collection.`;
+    hideModalStatus(genTestsStatusMsg);
+    if (genTestsList) {
+      genTestsList.innerHTML = generated.length
+        ? generated
+            .map(
+              (g) => `<div class="gen-test-card">
+                <div class="gen-test-head">
+                  <span class="method-badge method-${escapeHtml(g.method)}">${escapeHtml(g.method)}</span>
+                  <span>${escapeHtml(g.name)}</span>
+                </div>
+                <pre class="gen-test-code">${escapeHtml(g.script)}</pre>
+              </div>`
+            )
+            .join("")
+        : `<div class="runner-hint">No requests in this collection.</div>`;
+    }
+    genTestsModal.classList.remove("hidden");
+  }
+
+  function closeGenTestsModal() {
+    if (genTestsModal) genTestsModal.classList.add("hidden");
+  }
+
+  if (genTestsModal) {
+    document.getElementById("gen-tests-modal-close")?.addEventListener("click", closeGenTestsModal);
+    document.getElementById("gen-tests-cancel-btn")?.addEventListener("click", closeGenTestsModal);
+    document.getElementById("gen-tests-copy-btn")?.addEventListener("click", async () => {
+      const text = colUiState.activeGenTests.map((g) => `// ${g.method} ${g.name}\n${g.script}`).join("\n\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        showModalStatus(genTestsStatusMsg, "Copied all generated tests.");
+      } catch (_) {
+        showModalStatus(genTestsStatusMsg, "Clipboard unavailable.", true);
+      }
+    });
+    document.getElementById("gen-tests-apply-btn")?.addEventListener("click", async () => {
+      const colId = colUiState.activeGenTestsColId;
+      if (!colId) return;
+      const editable = await ensureEditableCollection(colId);
+      if (!editable) return;
+      const byId = new Map(colUiState.activeGenTests.map((g) => [g.requestId, g.script]));
+      const applyRec = (items) => {
+        for (const item of items || []) {
+          if (Array.isArray(item.items) && item.items.length && !item.method) {
+            applyRec(item.items);
+          } else if (byId.has(item.id)) {
+            item.scripts = { ...(item.scripts || {}), postResponse: byId.get(item.id) };
+          }
+        }
+      };
+      applyRec(editable.items);
+      editable.isLocal = true;
+      syncCollectionIntoViewState(editable);
+      showModalStatus(genTestsStatusMsg, `Applied generated tests to ${byId.size} request(s).`);
+    });
+  }
+
+  // --- Generate Specification Modal ---
+  const genSpecModal = document.getElementById("gen-spec-modal");
+  const genSpecPreview = document.getElementById("gen-spec-preview");
+  const genSpecStatusMsg = document.getElementById("gen-spec-status-msg");
+  const genSpecJsonBtn = document.getElementById("gen-spec-fmt-json");
+  const genSpecYamlBtn = document.getElementById("gen-spec-fmt-yaml");
+
+  function renderGenSpecPreview() {
+    if (!genSpecPreview || !colUiState.activeGenSpec || !collectionOps) return;
+    if (colUiState.activeGenSpecFormat === "yaml") {
+      genSpecPreview.textContent = collectionOps.formatOpenApiYaml(colUiState.activeGenSpec);
+    } else {
+      genSpecPreview.textContent = JSON.stringify(colUiState.activeGenSpec, null, 2);
+    }
+    genSpecJsonBtn?.classList.toggle("active", colUiState.activeGenSpecFormat === "json");
+    genSpecYamlBtn?.classList.toggle("active", colUiState.activeGenSpecFormat === "yaml");
+  }
+
+  async function openGenSpecModal(colId) {
+    if (!genSpecModal || !collectionOps) return;
+    await ensureCollectionLoaded(colId);
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    colUiState.activeGenSpecColId = colId;
+    colUiState.activeGenSpec = collectionOps.generateOpenApiSpec(colObj);
+    colUiState.activeGenSpecFormat = "json";
+    document.getElementById("gen-spec-modal-title").textContent = `OpenAPI Spec — ${colObj.name}`;
+    hideModalStatus(genSpecStatusMsg);
+    renderGenSpecPreview();
+    genSpecModal.classList.remove("hidden");
+  }
+
+  function closeGenSpecModal() {
+    if (genSpecModal) genSpecModal.classList.add("hidden");
+  }
+
+  if (genSpecModal) {
+    genSpecJsonBtn?.addEventListener("click", () => {
+      colUiState.activeGenSpecFormat = "json";
+      renderGenSpecPreview();
+    });
+    genSpecYamlBtn?.addEventListener("click", () => {
+      colUiState.activeGenSpecFormat = "yaml";
+      renderGenSpecPreview();
+    });
+    document.getElementById("gen-spec-modal-close")?.addEventListener("click", closeGenSpecModal);
+    document.getElementById("gen-spec-cancel-btn")?.addEventListener("click", closeGenSpecModal);
+    document.getElementById("gen-spec-copy-btn")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(genSpecPreview?.textContent || "");
+        showModalStatus(genSpecStatusMsg, "Copied OpenAPI specification to clipboard.");
+      } catch (_) {
+        showModalStatus(genSpecStatusMsg, "Clipboard unavailable.", true);
+      }
+    });
+    document.getElementById("gen-spec-download-btn")?.addEventListener("click", () => {
+      const colObj = getCollectionObject(colUiState.activeGenSpecColId);
+      const ext = colUiState.activeGenSpecFormat === "yaml" ? "yaml" : "json";
+      const base = (colObj?.name || "collection").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase();
+      const blob = new Blob([genSpecPreview?.textContent || ""], {
+        type: ext === "yaml" ? "application/yaml" : "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${base}.openapi.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  // --- Collection Runner View ---
+  async function openCollectionRunnerTab(collectionId) {
+    await ensureCollectionLoaded(collectionId);
+    const colObj = getCollectionObject(collectionId);
+    if (!colObj || !collectionOps) return;
+
+    const tabId = `runner:${collectionId}`;
+    let tab = state.openTabs.find((t) => t.id === tabId);
+    if (!tab) {
+      tab = {
+        id: tabId,
+        kind: "runner",
+        collectionId,
+        name: "Runner",
+      };
+      state.openTabs.push(tab);
+    }
+
+    const flat = collectionOps.flattenCollectionRequests(colObj.items || []);
+    colUiState.runner.collectionId = collectionId;
+    colUiState.runner.requests = flat;
+    colUiState.runner.selectedIds = new Set(flat.map((r) => r.id));
+    colUiState.runner.orderIds = flat.map((r) => r.id);
+    colUiState.runner.results = [];
+    activateTab(tabId);
+  }
+
+  function renderRunnerMockPane(colId) {
+    const listEl = document.getElementById("runner-mock-list");
+    if (!listEl || !collectionOps) return;
+    const colObj = getCollectionObject(colId);
+    if (!colObj) return;
+    const draft = colUiState.mocksByCol[colId] || collectionOps.createMockConfig(colObj);
+    renderMockRoutesList(draft, listEl);
+  }
+
+  function renderRunnerOrderList() {
+    const r = colUiState.runner;
+    const listEl = document.getElementById("runner-order-list");
+    const countEl = document.getElementById("runner-selected-count");
+    const selectAllEl = document.getElementById("runner-select-all");
+    if (!listEl) return;
+
+    const byId = new Map(r.requests.map((req) => [req.id, req]));
+    const ordered = r.orderIds.map((id) => byId.get(id)).filter(Boolean);
+
+    if (countEl) countEl.textContent = `${r.selectedIds.size} of ${ordered.length} selected`;
+    if (selectAllEl) {
+      selectAllEl.checked = ordered.length > 0 && r.selectedIds.size === ordered.length;
+      selectAllEl.indeterminate = r.selectedIds.size > 0 && r.selectedIds.size < ordered.length;
+    }
+
+    if (!ordered.length) {
+      listEl.innerHTML = `<div class="empty-state">No requests in this collection.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = ordered
+      .map((req, idx) => {
+        const checked = r.selectedIds.has(req.id) ? "checked" : "";
+        return `<div class="runner-order-row" data-req-id="${escapeHtml(req.id)}">
+          <label class="runner-cb-wrap"><input type="checkbox" class="runner-row-cb" data-id="${escapeHtml(req.id)}" ${checked} /></label>
+          <span class="runner-col-idx">${idx + 1}</span>
+          <span class="method-badge method-${escapeHtml(req.method || "GET")}">${escapeHtml(req.method || "GET")}</span>
+          <span class="runner-order-name" title="${escapeHtml(req.url || "")}">${escapeHtml(req.name || "Untitled")}</span>
+          <div class="runner-order-move">
+            <button type="button" class="runner-move-btn" data-dir="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="Move up">↑</button>
+            <button type="button" class="runner-move-btn" data-dir="down" data-idx="${idx}" ${idx === ordered.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll(".runner-row-cb").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        if (cb.checked) r.selectedIds.add(cb.dataset.id);
+        else r.selectedIds.delete(cb.dataset.id);
+        renderRunnerOrderList();
+      });
+    });
+
+    listEl.querySelectorAll(".runner-move-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.idx);
+        const dir = btn.dataset.dir;
+        const swapIdx = dir === "up" ? idx - 1 : idx + 1;
+        if (swapIdx < 0 || swapIdx >= r.orderIds.length) return;
+        const tmp = r.orderIds[idx];
+        r.orderIds[idx] = r.orderIds[swapIdx];
+        r.orderIds[swapIdx] = tmp;
+        renderRunnerOrderList();
+      });
+    });
+  }
+
+  function renderRunnerSnippets(colObj) {
+    if (!collectionOps || !colObj) return;
+    const cliEl = document.getElementById("runner-cli-preview");
+    const ciEl = document.getElementById("runner-cicd-preview");
+    const envName = state.environments?.[state.activeEnvKey]?.name || "";
+    const iterations = Math.max(1, Number(document.getElementById("runner-iterations-input")?.value) || 1);
+    const delayEnabled = Boolean(document.getElementById("runner-opt-delay-enabled")?.checked);
+    const delayMs = delayEnabled ? Math.max(0, Number(document.getElementById("runner-opt-delay-ms")?.value) || 0) : 0;
+    const bail = Boolean(document.getElementById("runner-opt-stop-err")?.checked);
+
+    if (cliEl) {
+      cliEl.textContent = collectionOps.buildPostmanCliCommand(colObj, { environmentName: envName, iterations, delayMs, bail });
+    }
+    if (ciEl) {
+      ciEl.textContent = collectionOps.buildCiCdYaml(colObj, { environmentName: envName, iterations, delayMs, bail });
+    }
+  }
+
+  function renderCollectionRunnerView(collectionId) {
+    const colObj = getCollectionObject(collectionId);
+    if (!colObj || !collectionOps) return;
+
+    if (colUiState.runner.collectionId !== collectionId) {
+      const flat = collectionOps.flattenCollectionRequests(colObj.items || []);
+      colUiState.runner.collectionId = collectionId;
+      colUiState.runner.requests = flat;
+      colUiState.runner.selectedIds = new Set(flat.map((r) => r.id));
+      colUiState.runner.orderIds = flat.map((r) => r.id);
+    }
+
+    const nameEl = document.getElementById("runner-col-name");
+    if (nameEl) nameEl.textContent = colObj.name;
+    renderRunnerOrderList();
+    renderRunnerMockPane(collectionId);
+    renderMonitorList(collectionId, document.getElementById("runner-schedule-list"));
+    renderRunnerSnippets(colObj);
+  }
+
+  function wireCollectionRunnerEvents() {
+    const view = document.getElementById("collection-runner-view");
+    if (!view) return;
+
+    view.querySelectorAll(".runner-left-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        view.querySelectorAll(".runner-left-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const pane = btn.dataset.runnerPane;
+        document.getElementById("runner-pane-order")?.classList.toggle("hidden", pane !== "order");
+        document.getElementById("runner-pane-mock")?.classList.toggle("hidden", pane !== "mock");
+      });
+    });
+
+    view.querySelectorAll(".runner-method-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        view.querySelectorAll(".runner-method-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const method = btn.dataset.runMethod;
+        colUiState.runner.runMethod = method;
+        ["local", "schedule", "cli", "cicd"].forEach((m) => {
+          document.getElementById(`runner-method-${m}`)?.classList.toggle("hidden", m !== method);
+        });
+        const colObj = getCollectionObject(colUiState.runner.collectionId);
+        if (colObj) renderRunnerSnippets(colObj);
+      });
+    });
+
+    document.getElementById("runner-select-all")?.addEventListener("change", (e) => {
+      if (e.target.checked) {
+        colUiState.runner.selectedIds = new Set(colUiState.runner.requests.map((r) => r.id));
+      } else {
+        colUiState.runner.selectedIds.clear();
+      }
+      renderRunnerOrderList();
+    });
+
+    document.getElementById("runner-reset-btn")?.addEventListener("click", () => {
+      colUiState.runner.selectedIds = new Set(colUiState.runner.requests.map((r) => r.id));
+      colUiState.runner.orderIds = colUiState.runner.requests.map((r) => r.id);
+      renderRunnerOrderList();
+    });
+
+    const delayCb = document.getElementById("runner-opt-delay-enabled");
+    const delayInput = document.getElementById("runner-opt-delay-ms");
+    delayCb?.addEventListener("change", () => {
+      if (delayInput) delayInput.disabled = !delayCb.checked;
+    });
+
+    const iterSelect = document.getElementById("runner-iter-data-select");
+    const iterFile = document.getElementById("runner-iter-file-input");
+    const iterStatus = document.getElementById("runner-iter-data-status");
+    iterSelect?.addEventListener("change", () => {
+      if (iterSelect.value === "upload") {
+        iterFile?.click();
+      } else {
+        colUiState.runner.iterationRows = [];
+        if (iterStatus) iterStatus.classList.add("hidden");
+      }
+    });
+    iterFile?.addEventListener("change", async () => {
+      const file = iterFile.files?.[0];
+      if (!file || !collectionRunner) return;
+      const text = await file.text();
+      const parsed = collectionRunner.parseIterationData(text, "auto");
+      if (parsed.ok) {
+        colUiState.runner.iterationRows = parsed.rows;
+        const iterInput = document.getElementById("runner-iterations-input");
+        if (iterInput && parsed.rows.length > 0) iterInput.value = String(parsed.rows.length);
+        if (iterStatus) {
+          iterStatus.textContent = `Loaded ${parsed.rows.length} row(s) from ${file.name} (${parsed.format.toUpperCase()})`;
+          iterStatus.classList.remove("hidden");
+        }
+      } else if (iterStatus) {
+        iterStatus.textContent = `Error: ${parsed.error}`;
+        iterStatus.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("runner-open-mock-modal-btn")?.addEventListener("click", () => {
+      if (colUiState.runner.collectionId) openMockModal(colUiState.runner.collectionId);
+    });
+    document.getElementById("runner-open-monitor-btn")?.addEventListener("click", () => {
+      if (colUiState.runner.collectionId) openMonitorModal(colUiState.runner.collectionId);
+    });
+    document.getElementById("runner-copy-cli-btn")?.addEventListener("click", async () => {
+      await navigator.clipboard?.writeText(document.getElementById("runner-cli-preview")?.textContent || "");
+    });
+    document.getElementById("runner-copy-cicd-btn")?.addEventListener("click", async () => {
+      await navigator.clipboard?.writeText(document.getElementById("runner-cicd-preview")?.textContent || "");
+    });
+    document.getElementById("runner-clear-results-btn")?.addEventListener("click", () => {
+      document.getElementById("runner-results-wrap")?.classList.add("hidden");
+      document.getElementById("runner-results-list").innerHTML = "";
+    });
+
+    const startBtn = document.getElementById("runner-start-btn");
+    const stopBtn = document.getElementById("runner-stop-btn");
+
+    stopBtn?.addEventListener("click", () => {
+      colUiState.runner.abortController?.abort();
+    });
+
+    startBtn?.addEventListener("click", async () => {
+      if (!collectionRunner || colUiState.runner.running) return;
+      const r = colUiState.runner;
+      const options = {
+        runType: view.querySelector("input[name='runner-run-type']:checked")?.value || "functional",
+        runMethod: "local",
+        iterations: Math.max(1, Number(document.getElementById("runner-iterations-input")?.value) || 1),
+        delayMs: delayCb?.checked ? Math.max(0, Number(delayInput?.value) || 0) : 0,
+        persistResponses: Boolean(document.getElementById("runner-opt-persist")?.checked),
+        turnOffLogs: Boolean(document.getElementById("runner-opt-no-logs")?.checked),
+        stopOnError: Boolean(document.getElementById("runner-opt-stop-err")?.checked),
+        keepVariables: Boolean(document.getElementById("runner-opt-keep-vars")?.checked),
+        ignoreCookies: Boolean(document.getElementById("runner-opt-ignore-cookies")?.checked),
+        saveCookies: Boolean(document.getElementById("runner-opt-save-cookies")?.checked),
+      };
+
+      const plan = collectionRunner.buildRunPlan(r.requests, {
+        selectedIds: r.selectedIds,
+        orderIds: r.orderIds,
+        options,
+        iterationRows: r.iterationRows,
+      });
+
+      const resultsWrap = document.getElementById("runner-results-wrap");
+      const resultsList = document.getElementById("runner-results-list");
+      const summaryEl = document.getElementById("runner-results-summary");
+      const perfStrip = document.getElementById("runner-perf-strip");
+      if (resultsWrap) resultsWrap.classList.remove("hidden");
+      if (resultsList) resultsList.innerHTML = "";
+      if (summaryEl) summaryEl.textContent = "Running...";
+      if (perfStrip) perfStrip.classList.add("hidden");
+
+      r.running = true;
+      r.abortController = new AbortController();
+      if (startBtn) startBtn.disabled = true;
+      if (stopBtn) stopBtn.classList.remove("hidden");
+
+      const envVars = { ...(getActiveEnvVars ? getActiveEnvVars() : {}) };
+      const colVars = { ...getCollectionVars(r.collectionId) };
+
+      const runResult = await collectionRunner.executeRun(
+        plan,
+        async ({ request, iterationData }) => {
+          const item = request.item || request;
+          const mergedVars = { ...colVars, ...envVars, ...(iterationData || {}) };
+          const url = engine ? engine.interpolateVariables(request.url || "", mergedVars) : (request.url || "");
+          const method = (request.method || "GET").toUpperCase();
+          const t0 = performance.now();
+          try {
+            let status = 0;
+            let statusText = "";
+            let body = "";
+            let headers = [];
+            if (invoke) {
+              const resp = await invoke("proxy_request", {
+                request: { method, url, headers: [], body: null },
+              });
+              status = resp.status;
+              statusText = resp.status_text || "";
+              body = resp.body || "";
+              headers = resp.headers || [];
+            } else {
+              const resp = await fetch(url, { method });
+              status = resp.status;
+              statusText = resp.statusText || "";
+              body = await resp.text();
+              headers = Array.from(resp.headers.entries());
+            }
+            const durationMs = Math.round(performance.now() - t0);
+            const ok = status >= 200 && status < 400;
+            return {
+              status,
+              statusText,
+              ok,
+              durationMs,
+              sizeBytes: body.length,
+              headers,
+              body,
+              tests: [],
+              logs: [],
+              error: null,
+            };
+          } catch (err) {
+            return {
+              status: 0,
+              statusText: "Error",
+              ok: false,
+              durationMs: Math.round(performance.now() - t0),
+              sizeBytes: 0,
+              headers: [],
+              body: "",
+              tests: [],
+              logs: [],
+              error: String(err?.message || err),
+            };
+          }
+        },
+        {
+          signal: r.abortController.signal,
+          onStepComplete: (stepResult) => {
+            if (!resultsList) return;
+            const req = stepResult.request || {};
+            const row = document.createElement("div");
+            row.className = `runner-result-item${stepResult.ok ? "" : " is-fail"}`;
+            row.innerHTML = `<span class="method-badge method-${escapeHtml(req.method || "GET")}">${escapeHtml(req.method || "GET")}</span>
+              <span class="runner-order-name">${escapeHtml(req.name || "Request")}</span>
+              <span class="runner-result-status ${stepResult.ok ? "ok" : "err"}">${stepResult.status || "ERR"}</span>
+              <span>${stepResult.durationMs} ms</span>
+              <span style="color:var(--text-muted);">${stepResult.sizeBytes} B</span>`;
+            resultsList.appendChild(row);
+          },
+        }
+      );
+
+      r.running = false;
+      r.abortController = null;
+      if (startBtn) startBtn.disabled = false;
+      if (stopBtn) stopBtn.classList.add("hidden");
+      if (summaryEl) summaryEl.textContent = collectionRunner.formatRunSummaryText(runResult);
+      if (perfStrip && runResult.performance) {
+        const p = runResult.performance;
+        perfStrip.innerHTML = `<span>Avg: <strong>${p.avgMs}ms</strong></span><span>p50: <strong>${p.p50Ms}ms</strong></span><span>p95: <strong>${p.p95Ms}ms</strong></span><span>Max: <strong>${p.maxMs}ms</strong></span><span>Error rate: <strong>${p.errorRate}%</strong></span>`;
+        perfStrip.classList.remove("hidden");
+      }
+    });
+  }
+
+  wireCollectionRunnerEvents();
 
   initThemeSwitcher();
   wireTabs();

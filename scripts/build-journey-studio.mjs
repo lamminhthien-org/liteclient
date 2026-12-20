@@ -11,7 +11,7 @@ await esbuild.build({
   minify: true,
   format: "iife",
   target: ["es2020"],
-  outfile: path.join(rootDir, "frontend/journey-studio.bundle.js"),
+  outfile: path.join(rootDir, "frontend/flows-studio.bundle.js"),
   define: {
     "process.env.NODE_ENV": '"production"',
   },
@@ -22,4 +22,4 @@ await esbuild.build({
   },
 });
 
-console.log("[build:journey] Built frontend/journey-studio.bundle.js and frontend/journey-studio.bundle.css");
+console.log("[build:flows] Built frontend/flows-studio.bundle.js and frontend/flows-studio.bundle.css");

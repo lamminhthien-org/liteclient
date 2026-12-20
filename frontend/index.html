@@ -19,7 +19,7 @@
       })();
     </script>
     <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="journey-studio.bundle.css" />
+    <link rel="stylesheet" href="flows-studio.bundle.css" />
   </head>
   <body>
     <!-- Welcome / Pre-check Screen -->
@@ -230,10 +230,9 @@
             <span class="rail-icon">◷</span>
             <span class="rail-label">History</span>
           </button>
-          <button class="rail-btn" data-rail="journey" title="API Journey (Experimental Workflow Builder)">
-            <span class="rail-icon">⛓</span>
-            <span class="rail-label">Journey</span>
-            <span class="rail-exp-pill">EXP</span>
+          <button class="rail-btn" data-rail="flows" title="Flows — Visual API Workflow Builder">
+            <span class="rail-icon">⑂</span>
+            <span class="rail-label">Flows</span>
           </button>
         </nav>
 
@@ -644,10 +643,162 @@
               </div>
             </div>
           </div>
+
+          <!-- Collection Runner Workbench (shown when a runner tab is active) -->
+          <div id="collection-runner-view" class="runner-view hidden">
+            <div class="runner-left">
+              <div class="runner-left-tabs">
+                <button type="button" class="runner-left-tab active" data-runner-pane="order">Run order</button>
+                <button type="button" class="runner-left-tab" data-runner-pane="mock">Mock</button>
+              </div>
+              <div id="runner-pane-order" class="runner-pane">
+                <div class="runner-collection-bar">
+                  <div class="runner-col-title">
+                    <span class="runner-col-icon" aria-hidden="true">▤</span>
+                    <span id="runner-col-name">Collection</span>
+                  </div>
+                  <div class="runner-selection-meta">
+                    <span id="runner-selected-count" class="runner-count-text">0 of 0 selected</span>
+                    <button type="button" id="runner-reset-btn" class="runner-link-btn">Reset</button>
+                  </div>
+                </div>
+                <div class="runner-order-head">
+                  <label class="runner-cb-wrap"><input type="checkbox" id="runner-select-all" checked /></label>
+                  <span class="runner-col-idx">#</span>
+                  <span class="runner-col-method">METHOD</span>
+                  <span class="runner-col-req">REQUEST</span>
+                  <span class="runner-col-actions"></span>
+                </div>
+                <div id="runner-order-list" class="runner-order-list"></div>
+                <div id="runner-results-wrap" class="runner-results-wrap hidden">
+                  <div class="runner-results-header">
+                    <span id="runner-results-summary" class="runner-results-summary"></span>
+                    <button type="button" id="runner-clear-results-btn" class="btn btn-ghost btn-xs">Clear</button>
+                  </div>
+                  <div id="runner-perf-strip" class="runner-perf-strip hidden"></div>
+                  <div id="runner-results-list" class="runner-results-list"></div>
+                </div>
+              </div>
+              <div id="runner-pane-mock" class="runner-pane hidden">
+                <div class="runner-mock-header">
+                  <div>
+                    <div class="runner-col-title">Mock rules</div>
+                    <div class="runner-hint">Preview local mock responses for requests in this collection.</div>
+                  </div>
+                  <button type="button" id="runner-open-mock-modal-btn" class="btn btn-ghost btn-xs">Manage Mock</button>
+                </div>
+                <div id="runner-mock-list" class="runner-mock-list"></div>
+              </div>
+            </div>
+
+            <div class="runner-right">
+              <div class="runner-section">
+                <div class="runner-section-title">Run type</div>
+                <label class="runner-radio-card">
+                  <input type="radio" name="runner-run-type" value="functional" checked />
+                  <div>
+                    <div class="runner-radio-label">Functional</div>
+                    <div class="runner-radio-desc">Validate request correctness and test results</div>
+                  </div>
+                </label>
+                <label class="runner-radio-card">
+                  <input type="radio" name="runner-run-type" value="performance" />
+                  <div>
+                    <div class="runner-radio-label">Performance</div>
+                    <div class="runner-radio-desc">Measure response times and load behavior</div>
+                  </div>
+                </label>
+              </div>
+
+              <div class="runner-section">
+                <div class="runner-section-title">Run method</div>
+                <div class="runner-method-segment" id="runner-method-segment">
+                  <button type="button" class="runner-method-btn active" data-run-method="local">Local</button>
+                  <button type="button" class="runner-method-btn" data-run-method="schedule">Schedule</button>
+                  <button type="button" class="runner-method-btn" data-run-method="cli">Postman CLI</button>
+                  <button type="button" class="runner-method-btn" data-run-method="cicd">Configure CI/CD</button>
+                </div>
+              </div>
+
+              <div id="runner-method-local" class="runner-method-panel">
+                <div class="runner-field">
+                  <label class="runner-field-label" for="runner-iter-data-select">Iteration data</label>
+                  <select id="runner-iter-data-select" class="select-input">
+                    <option value="none">None</option>
+                    <option value="upload">Upload JSON / CSV...</option>
+                  </select>
+                  <input id="runner-iter-file-input" type="file" accept=".json,.csv,application/json,text/csv" class="hidden" />
+                  <div id="runner-iter-data-status" class="runner-hint hidden"></div>
+                </div>
+
+                <div class="runner-field">
+                  <label class="runner-field-label" for="runner-iterations-input">Iterations</label>
+                  <input id="runner-iterations-input" type="number" min="1" max="1000" value="1" class="text-input runner-num-input" />
+                </div>
+
+                <div class="runner-section-title" style="margin-top: 14px;">Settings</div>
+                <div class="runner-settings-list">
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-persist" checked />
+                    <span>Persist responses for a session</span>
+                  </label>
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-no-logs" />
+                    <span>Turn off logs during run</span>
+                  </label>
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-stop-err" checked />
+                    <span>Stop run if an error occurs</span>
+                  </label>
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-keep-vars" checked />
+                    <span>Keep variable values</span>
+                  </label>
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-ignore-cookies" />
+                    <span>Run collection without using stored cookies</span>
+                  </label>
+                  <label class="runner-check-row">
+                    <input type="checkbox" id="runner-opt-save-cookies" checked />
+                    <span>Save cookies after collection run</span>
+                  </label>
+                  <label class="runner-check-row runner-delay-row">
+                    <input type="checkbox" id="runner-opt-delay-enabled" />
+                    <span>Add a delay of</span>
+                    <input type="number" id="runner-opt-delay-ms" min="0" max="60000" value="0" class="text-input runner-delay-input" disabled />
+                    <span>ms between requests</span>
+                  </label>
+                </div>
+
+                <div class="runner-start-row">
+                  <button type="button" id="runner-start-btn" class="btn btn-primary runner-start-btn">Start run</button>
+                  <button type="button" id="runner-stop-btn" class="btn btn-ghost hidden">Stop</button>
+                </div>
+              </div>
+
+              <div id="runner-method-schedule" class="runner-method-panel hidden">
+                <p class="runner-hint">Schedule recurring local monitors for this collection while the app is open.</p>
+                <button type="button" id="runner-open-monitor-btn" class="btn btn-primary">Create / Manage Monitor</button>
+                <div id="runner-schedule-list" class="runner-schedule-list"></div>
+              </div>
+
+              <div id="runner-method-cli" class="runner-method-panel hidden">
+                <p class="runner-hint">Run this collection from your terminal using Postman CLI.</p>
+                <pre id="runner-cli-preview" class="code-view runner-code-snippet"></pre>
+                <button type="button" id="runner-copy-cli-btn" class="btn btn-ghost btn-xs">Copy command</button>
+              </div>
+
+              <div id="runner-method-cicd" class="runner-method-panel hidden">
+                <p class="runner-hint">Add this workflow to GitHub Actions to run collection checks in CI.</p>
+                <pre id="runner-cicd-preview" class="code-view runner-code-snippet"></pre>
+                <button type="button" id="runner-copy-cicd-btn" class="btn btn-ghost btn-xs">Copy YAML</button>
+              </div>
+            </div>
+          </div>
         </main>
 
-        <!-- Experimental API Journey (React Flow) Studio -->
-        <section id="journey-studio-view" class="journey-studio-view hidden" aria-label="API Journey Workflow Studio"></section>
+        <!-- Postman Flows Studio -->
+        <section id="flows-studio-view" class="flows-studio-view hidden" aria-label="Postman Flows Studio"></section>
       </div>
 
       <!-- Bottom Status Bar (like real Postman) -->
@@ -747,6 +898,299 @@
       </div>
     </div>
 
+    <!-- Collection Context Menu (excludes Share, Copy link, Ask AI) -->
+    <div id="col-context-menu" class="ctx-menu hidden" role="menu" aria-label="Collection actions">
+      <button type="button" class="ctx-menu-item" data-action="add-request" role="menuitem">
+        <span class="ctx-label">Add request</span>
+      </button>
+      <button type="button" class="ctx-menu-item" data-action="add-folder" role="menuitem">
+        <span class="ctx-label">Add folder</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-menu-item" data-action="run" role="menuitem">
+        <span class="ctx-label">Run</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-menu-item" data-action="move" role="menuitem">
+        <span class="ctx-label">Move</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-menu-item" data-action="fork" role="menuitem">
+        <span class="ctx-label">Use / Fork</span>
+        <span class="ctx-shortcut">⌥⌘F</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-menu-item" data-action="rename" role="menuitem">
+        <span class="ctx-label">Rename</span>
+        <span class="ctx-shortcut">⌘E</span>
+      </button>
+      <button type="button" class="ctx-menu-item" data-action="duplicate" role="menuitem">
+        <span class="ctx-label">Duplicate</span>
+        <span class="ctx-shortcut">⌘D</span>
+      </button>
+      <div class="ctx-submenu-wrap">
+        <button type="button" class="ctx-menu-item ctx-has-sub" data-submenu="sort" role="menuitem" aria-haspopup="menu">
+          <span class="ctx-label">Sort</span>
+          <span class="ctx-chevron">›</span>
+        </button>
+        <div id="col-sort-submenu" class="ctx-submenu hidden" role="menu">
+          <button type="button" class="ctx-menu-item" data-action="sort-name-asc" role="menuitem">
+            <span class="ctx-label">Name (A → Z)</span>
+          </button>
+          <button type="button" class="ctx-menu-item" data-action="sort-name-desc" role="menuitem">
+            <span class="ctx-label">Name (Z → A)</span>
+          </button>
+          <button type="button" class="ctx-menu-item" data-action="sort-method" role="menuitem">
+            <span class="ctx-label">Method</span>
+          </button>
+        </div>
+      </div>
+      <button type="button" class="ctx-menu-item ctx-danger" data-action="delete" role="menuitem">
+        <span class="ctx-label">Delete</span>
+        <span class="ctx-shortcut">⌫</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <div class="ctx-submenu-wrap">
+        <button type="button" class="ctx-menu-item ctx-has-sub" data-submenu="more" role="menuitem" aria-haspopup="menu">
+          <span class="ctx-label">More</span>
+          <span class="ctx-chevron">›</span>
+        </button>
+        <div id="col-more-submenu" class="ctx-submenu hidden" role="menu">
+          <button type="button" class="ctx-menu-item" data-action="create-mock" role="menuitem">
+            <span class="ctx-label">Create mock server</span>
+          </button>
+          <button type="button" class="ctx-menu-item" data-action="create-monitor" role="menuitem">
+            <span class="ctx-label">Create monitor</span>
+          </button>
+          <button type="button" class="ctx-menu-item" data-action="generate-tests" role="menuitem">
+            <span class="ctx-label">Generate tests</span>
+          </button>
+          <button type="button" class="ctx-menu-item" data-action="generate-spec" role="menuitem">
+            <span class="ctx-label">Generate specification</span>
+          </button>
+          <div class="ctx-sep"></div>
+          <button type="button" class="ctx-menu-item" data-action="export" role="menuitem">
+            <span class="ctx-label">Export collection</span>
+            <span class="ctx-chevron">›</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Use / Fork Collection Modal -->
+    <div id="fork-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fork-modal-title">
+      <div class="modal-card fork-modal-card">
+        <div class="modal-header">
+          <h2 id="fork-modal-title" class="modal-title">Use Collection</h2>
+          <button id="fork-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+
+        <div class="modal-field">
+          <label for="fork-workspace-select" class="modal-label">Workspace</label>
+          <select id="fork-workspace-select" class="select-input"></select>
+        </div>
+
+        <div class="modal-section">
+          <div class="modal-label">Use as</div>
+          <div class="fork-use-as-grid">
+            <label class="fork-mode-card selected" data-fork-mode="fork">
+              <div class="fork-mode-top">
+                <span class="fork-mode-title">⑂ Fork</span>
+                <input type="radio" name="fork-use-as" value="fork" checked />
+              </div>
+              <p class="fork-mode-desc">Work on a copy of this collection.</p>
+            </label>
+            <label class="fork-mode-card" data-fork-mode="dependency">
+              <div class="fork-mode-top">
+                <span class="fork-mode-title">⬒ Dependency</span>
+                <input type="radio" name="fork-use-as" value="dependency" />
+              </div>
+              <p class="fork-mode-desc">Use collection in your local file system.</p>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-field">
+          <label for="fork-label-input" class="modal-label">Fork label</label>
+          <input id="fork-label-input" type="text" class="text-input" placeholder="Collection's Fork" />
+        </div>
+
+        <div class="modal-field">
+          <label class="modal-label">Environments to fork <span class="modal-label-opt">(optional)</span></label>
+          <div id="fork-envs-list" class="fork-envs-list"></div>
+        </div>
+
+        <div class="fork-checks">
+          <label class="runner-check-row">
+            <input type="checkbox" id="fork-auto-pull" />
+            <span>Pull changes from the source collection automatically</span>
+          </label>
+          <label class="runner-check-row">
+            <input type="checkbox" id="fork-watch-source" checked />
+            <span>Watch the source collection</span>
+          </label>
+        </div>
+
+        <div id="fork-status-msg" class="sync-status-msg hidden"></div>
+
+        <div class="modal-actions">
+          <button id="fork-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="fork-confirm-btn" type="button" class="btn btn-primary">Use Collection</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Move Collection Modal -->
+    <div id="move-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="move-modal-title">
+      <div class="modal-card move-modal-card">
+        <div class="modal-header">
+          <h2 id="move-modal-title" class="modal-title">Move Collection</h2>
+          <button id="move-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-subtitle">
+          Associated monitors will pause and stay in the current workspace. Scheduled runs will move with the collection and run as usual. Any pinned environments won't be moved. Linked requests will no longer follow updates from the original.
+        </p>
+
+        <div class="move-search-row">
+          <input id="move-ws-search" type="text" class="text-input" placeholder="Search workspaces" />
+        </div>
+        <div id="move-ws-list" class="move-ws-list"></div>
+
+        <div id="move-status-msg" class="sync-status-msg hidden"></div>
+
+        <div class="modal-actions">
+          <button id="move-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="move-confirm-btn" type="button" class="btn btn-primary" disabled>Move Collection</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rename Collection Modal -->
+    <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+      <div class="modal-card rename-modal-card">
+        <div class="modal-header">
+          <h2 id="rename-modal-title" class="modal-title">Rename Collection</h2>
+          <button id="rename-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-field">
+          <label for="rename-col-input" class="modal-label">New name</label>
+          <input id="rename-col-input" type="text" class="text-input" placeholder="Collection name" />
+        </div>
+        <div class="modal-actions">
+          <button id="rename-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="rename-confirm-btn" type="button" class="btn btn-primary">Rename</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Create Mock Server Modal -->
+    <div id="mock-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mock-modal-title">
+      <div class="modal-card mock-modal-card">
+        <div class="modal-header">
+          <h2 id="mock-modal-title" class="modal-title">Mock Server</h2>
+          <button id="mock-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-subtitle">
+          Configure local mock routes generated from this collection's endpoints.
+        </p>
+        <div class="modal-field">
+          <label for="mock-base-url" class="modal-label">Mock Base URL</label>
+          <input id="mock-base-url" type="text" class="text-input" value="http://localhost:4010" />
+        </div>
+        <div id="mock-routes-list" class="mock-routes-list"></div>
+        <div id="mock-status-msg" class="sync-status-msg hidden"></div>
+        <div class="modal-actions export-modal-actions">
+          <button id="mock-cancel-btn" type="button" class="btn btn-ghost">Close</button>
+          <div class="export-modal-actions-right">
+            <button id="mock-export-btn" type="button" class="btn btn-ghost">Copy Rules JSON</button>
+            <button id="mock-save-btn" type="button" class="btn btn-primary">Save Mock Config</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Create Monitor Modal -->
+    <div id="monitor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="monitor-modal-title">
+      <div class="modal-card monitor-modal-card">
+        <div class="modal-header">
+          <h2 id="monitor-modal-title" class="modal-title">Create Monitor</h2>
+          <button id="monitor-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-subtitle">
+          Monitors run this collection periodically while the app is open and track health status locally.
+        </p>
+        <div class="modal-field-row">
+          <div class="modal-field" style="flex: 2;">
+            <label for="monitor-name-input" class="modal-label">Monitor name</label>
+            <input id="monitor-name-input" type="text" class="text-input" placeholder="API Health Check" />
+          </div>
+          <div class="modal-field" style="flex: 1;">
+            <label for="monitor-interval-select" class="modal-label">Interval</label>
+            <select id="monitor-interval-select" class="select-input">
+              <option value="5">Every 5 min</option>
+              <option value="15">Every 15 min</option>
+              <option value="60" selected>Every hour</option>
+              <option value="1440">Every day</option>
+            </select>
+          </div>
+        </div>
+        <div id="monitor-existing-list" class="monitor-existing-list"></div>
+        <div id="monitor-status-msg" class="sync-status-msg hidden"></div>
+        <div class="modal-actions">
+          <button id="monitor-cancel-btn" type="button" class="btn btn-ghost">Close</button>
+          <button id="monitor-create-btn" type="button" class="btn btn-primary">Create Monitor</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Generate Tests Modal -->
+    <div id="gen-tests-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gen-tests-modal-title">
+      <div class="modal-card export-modal-card">
+        <div class="modal-header">
+          <h2 id="gen-tests-modal-title" class="modal-title">Generate Tests</h2>
+          <button id="gen-tests-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p id="gen-tests-meta" class="modal-subtitle">
+          Generated <code>pm.test(...)</code> assertions for requests in this collection.
+        </p>
+        <div id="gen-tests-list" class="gen-tests-list"></div>
+        <div id="gen-tests-status-msg" class="sync-status-msg hidden"></div>
+        <div class="modal-actions export-modal-actions">
+          <button id="gen-tests-cancel-btn" type="button" class="btn btn-ghost">Close</button>
+          <div class="export-modal-actions-right">
+            <button id="gen-tests-copy-btn" type="button" class="btn btn-ghost">Copy All</button>
+            <button id="gen-tests-apply-btn" type="button" class="btn btn-primary">Apply to Collection</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Generate Specification (OpenAPI 3.0.3) Modal -->
+    <div id="gen-spec-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gen-spec-modal-title">
+      <div class="modal-card export-modal-card">
+        <div class="modal-header">
+          <h2 id="gen-spec-modal-title" class="modal-title">Generate Specification</h2>
+          <button id="gen-spec-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <div class="spec-format-row">
+          <span class="modal-subtitle" style="margin: 0;">OpenAPI 3.0.3 specification generated from collection endpoints.</span>
+          <div class="runner-method-segment">
+            <button type="button" id="gen-spec-fmt-json" class="runner-method-btn active">JSON</button>
+            <button type="button" id="gen-spec-fmt-yaml" class="runner-method-btn">YAML</button>
+          </div>
+        </div>
+        <pre id="gen-spec-preview" class="code-view export-json-preview"></pre>
+        <div id="gen-spec-status-msg" class="sync-status-msg hidden"></div>
+        <div class="modal-actions export-modal-actions">
+          <button id="gen-spec-cancel-btn" type="button" class="btn btn-ghost">Close</button>
+          <div class="export-modal-actions-right">
+            <button id="gen-spec-copy-btn" type="button" class="btn btn-ghost">Copy</button>
+            <button id="gen-spec-download-btn" type="button" class="btn btn-primary">Download</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script src="theme.js"></script>
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
@@ -756,8 +1200,10 @@
     <script src="local-store.js"></script>
     <script src="cloud-cache.js"></script>
     <script src="export-collection.js"></script>
-    <script src="journey-engine.js"></script>
-    <script src="journey-studio.bundle.js"></script>
+    <script src="collection-ops.js"></script>
+    <script src="runner-engine.js"></script>
+    <script src="flows-engine.js"></script>
+    <script src="flows-studio.bundle.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
