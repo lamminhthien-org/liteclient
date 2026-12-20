@@ -1,8 +1,20 @@
-# Postman Lightweight v1.4.2 Release Notes
+# Postman Lightweight v1.4.3 Release Notes
 
-Release **v1.4.2** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.4.3** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.4.2
+## What's New in v1.4.3
+
+- **Postman Cloud Sync for Collection Edit & Delete (`src-tauri/src/cli.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `frontend/app.js`)**:
+  - Fixed a bug where editing (rename, add request/folder, sort, duplicate) or deleting a collection in a Postman Cloud workspace only updated local state and did not sync to Postman Cloud.
+  - Added native Rust/Tauri commands `delete_collection` (`postman collection delete <id> --yes --json`) and `update_collection` (stages `.postman/resources.yaml` with `cloudResources` mapping + recursive folder/request YAML and runs `postman workspace push --yes --json`).
+  - Wired frontend collection edit and delete actions to sync with Postman Cloud and keep `cloudCache` up to date.
+- **JSONPlaceholder API Journey Example (`examples/jsonplaceholder-journey.postman_collection.json`, `frontend/journey-engine.js`, `journey-studio/src/JourneyStudio.jsx`)**:
+  - Added a ready-to-run JSONPlaceholder example collection for the API Journey / Flows Studio.
+- **CRM CRUD API Example & E2E Verification (`examples/crm-crud-api/`)**:
+  - Added a zero-dependency Node.js CRM CRUD API (`contacts` & `deals`) and ready-to-import Postman v2.1 collection (`crm-crud.postman_collection.json`).
+  - Verified with **129/129** JS tests, **38/38** Rust tests, native release build, and live browser E2E testing against the CRM CRUD API.
+
+## Previous Release (v1.4.2)
 
 - **Restored Flows / API Journey Studio (`frontend/index.html`, `frontend/app.js`)**:
   - Re-enabled the **Flows / API Journey** visual workflow builder (inspired by Postman Flows and Postman `pm.test` scripting) in the navigation rail and workbench, removing the `FLOWS_ENABLED = false` gate.

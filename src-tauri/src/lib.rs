@@ -38,6 +38,8 @@ pub fn run() {
             commands::list_workspaces,
             commands::list_collections,
             commands::get_collection,
+            commands::delete_collection,
+            commands::update_collection,
             commands::list_environments,
             commands::get_environment,
             commands::sync_local_to_new_workspace,

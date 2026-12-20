@@ -4647,17 +4647,103 @@
     localStore.saveLocalData(state.localData);
   }
 
-  function syncCollectionIntoViewState(colObj, { insertAfterId = null } = {}) {
+  function isCloudWorkspaceActive() {
+    return Boolean(
+      invoke &&
+      state.selectedWorkspaceId &&
+      state.selectedWorkspaceId !== LOCAL_WORKSPACE_ID &&
+      !isLocalWorkspace()
+    );
+  }
+
+  function serializeCollectionItemsForCloud(items) {
+    if (!Array.isArray(items)) return [];
+    return items.map((item) => {
+      const isFolder =
+        item.$kind === "folder" ||
+        item.$kind === "collection" ||
+        (Array.isArray(item.items) && item.items.length > 0 && !item.method && !item.url);
+      if (isFolder) {
+        return {
+          id: item.id || "",
+          name: item.name || "Untitled Folder",
+          $kind: "folder",
+          description: item.description ?? null,
+          auth: item.auth ?? null,
+          scripts: item.scripts ?? null,
+          items: serializeCollectionItemsForCloud(item.items || []),
+        };
+      }
+      return {
+        id: item.id || "",
+        name: item.name || "Untitled Request",
+        $kind: "http-request",
+        method: item.method || "GET",
+        url: item.url || "",
+        description: item.description ?? null,
+        headers: item.headers ?? null,
+        queryParams: item.queryParams ?? null,
+        body: item.body ?? null,
+        auth: item.auth ?? null,
+        scripts: item.scripts ?? null,
+        items: [],
+      };
+    });
+  }
+
+  async function syncCloudCollectionUpdate(colObj, { isNew = false } = {}) {
+    if (!isCloudWorkspaceActive() || !colObj) return;
+    const workspaceId = state.selectedWorkspaceId;
+    const colId = colObj.id;
+    state.revalidatingIds.add(colId);
+    renderTree();
+    try {
+      const payload = {
+        workspaceId,
+        collectionId: isNew ? null : colId,
+        collection: {
+          name: colObj.name || "Untitled Collection",
+          description: colObj.description ?? null,
+          auth: colObj.auth ?? null,
+          variables: colObj.variables ?? null,
+          items: serializeCollectionItemsForCloud(colObj.items || []),
+        },
+      };
+      await invoke("update_collection", { payload });
+      if (isNew) {
+        await loadCollections(workspaceId, { forceRefresh: true });
+      }
+    } catch (err) {
+      console.error("Failed to sync collection update to Postman Cloud:", err);
+      window.alert(`Failed to sync collection "${colObj.name}" to Postman Cloud:\n${err}`);
+    } finally {
+      state.revalidatingIds.delete(colId);
+      renderTree();
+    }
+  }
+
+  function syncCollectionIntoViewState(
+    colObj,
+    { insertAfterId = null, syncCloud = true, isNew = false } = {}
+  ) {
+    const cloudMode = isCloudWorkspaceActive();
+    const isLocalCol = !cloudMode;
+    const workspaceId = cloudMode
+      ? state.selectedWorkspaceId
+      : colObj.workspaceId || LOCAL_WORKSPACE_ID;
+
     const summary = {
       id: colObj.id,
       name: colObj.name,
       $kind: "collection",
-      isLocal: true,
-      workspaceId: colObj.workspaceId || LOCAL_WORKSPACE_ID,
+      isLocal: isLocalCol,
+      workspaceId,
       forkedFrom: colObj.forkedFrom || null,
     };
     const detail = {
       ...colObj,
+      isLocal: isLocalCol,
+      workspaceId,
       loading: false,
       error: null,
       items: Array.isArray(colObj.items) ? colObj.items : [],
@@ -4676,8 +4762,22 @@
       state.collections.push(summary);
     }
     state.collectionDetails.set(colObj.id, detail);
-    persistLocalCollectionSnapshot(colObj);
-    renderTree();
+
+    if (cloudMode) {
+      state.collectionsByWorkspace.set(workspaceId, [...state.collections]);
+      if (cloudCacheMod) {
+        cloudCacheMod.setEntry(cloudCache.collectionsByWorkspace, workspaceId, [...state.collections], 25);
+        cloudCacheMod.setEntry(cloudCache.collectionDetails, colObj.id, detail);
+        persistCloudCache();
+      }
+      renderTree();
+      if (syncCloud) {
+        syncCloudCollectionUpdate(detail, { isNew });
+      }
+    } else {
+      persistLocalCollectionSnapshot(detail);
+      renderTree();
+    }
   }
 
   async function ensureEditableCollection(collectionId) {
@@ -4858,8 +4958,10 @@
       const editable = await ensureEditableCollection(colId);
       if (!editable) return;
       const cloned = collectionOps.duplicateCollection(editable);
-      cloned.isLocal = true;
-      syncCollectionIntoViewState(cloned, { insertAfterId: colId });
+      if (!isCloudWorkspaceActive()) {
+        cloned.isLocal = true;
+      }
+      syncCollectionIntoViewState(cloned, { insertAfterId: colId, isNew: true });
       state.expandedIds.add(cloned.id);
       renderTree();
       return;
@@ -4870,7 +4972,9 @@
       const editable = await ensureEditableCollection(colId);
       if (!editable) return;
       editable.items = collectionOps.sortCollectionItems(editable.items, mode, true);
-      editable.isLocal = true;
+      if (!isCloudWorkspaceActive()) {
+        editable.isLocal = true;
+      }
       syncCollectionIntoViewState(editable);
       return;
     }
@@ -4878,10 +4982,42 @@
     if (action === "delete") {
       const colObj = getCollectionObject(colId);
       if (!colObj) return;
-      if (!window.confirm(`Delete collection "${colObj.name}"? This cannot be undone.`)) return;
+      const cloudMode = isCloudWorkspaceActive();
+      const promptMsg = cloudMode
+        ? `Delete collection "${colObj.name}" from Postman Cloud? This cannot be undone.`
+        : `Delete collection "${colObj.name}"? This cannot be undone.`;
+      if (!window.confirm(promptMsg)) return;
+
+      if (cloudMode) {
+        state.revalidatingIds.add(colId);
+        renderTree();
+        try {
+          await invoke("delete_collection", { collectionId: colId });
+        } catch (err) {
+          state.revalidatingIds.delete(colId);
+          renderTree();
+          window.alert(`Failed to delete collection "${colObj.name}" from Postman Cloud:\n${err}`);
+          return;
+        }
+        state.revalidatingIds.delete(colId);
+      }
+
       state.collections = state.collections.filter((c) => c.id !== colId);
       state.collectionDetails.delete(colId);
-      if (state.localData && Array.isArray(state.localData.collections)) {
+      if (cloudMode) {
+        const wsId = state.selectedWorkspaceId;
+        state.collectionsByWorkspace.set(wsId, [...state.collections]);
+        if (cloudCacheMod) {
+          cloudCacheMod.setEntry(cloudCache.collectionsByWorkspace, wsId, [...state.collections], 25);
+          if (cloudCache.collectionDetails && cloudCache.collectionDetails[colId]) {
+            delete cloudCache.collectionDetails[colId];
+          }
+          persistCloudCache();
+        }
+        if (els.collectionCount) {
+          els.collectionCount.textContent = String(state.collections.length);
+        }
+      } else if (state.localData && Array.isArray(state.localData.collections)) {
         state.localData.collections = state.localData.collections.filter((c) => c.id !== colId);
         if (localStore) localStore.saveLocalData(state.localData);
       }

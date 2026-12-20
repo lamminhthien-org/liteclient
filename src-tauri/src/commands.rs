@@ -3,7 +3,8 @@ use tauri::State;
 
 use crate::cli::{
     self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, EnvironmentDetail,
-    EnvironmentSummary, LocalSyncPayload, SyncResult, WorkspaceSummary,
+    EnvironmentSummary, LocalSyncPayload, SyncResult, UpdateCollectionPayload,
+    UpdateCollectionResult, WorkspaceSummary,
 };
 use crate::demo_server::{DemoServerManager, DemoServerStatus};
 use crate::git_ops::{self, GitCollectionFile, GitCommitResult, GitStatusInfo};
@@ -93,6 +94,22 @@ pub async fn list_collections(workspace_id: String) -> Result<Vec<CollectionSumm
 #[tauri::command]
 pub async fn get_collection(collection_id: String) -> Result<CollectionDetail, String> {
     cli::get_collection(&collection_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_collection(collection_id: String) -> Result<String, String> {
+    cli::delete_collection(&collection_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn update_collection(
+    payload: UpdateCollectionPayload,
+) -> Result<UpdateCollectionResult, String> {
+    cli::update_collection(payload)
         .await
         .map_err(|err| err.to_string())
 }
