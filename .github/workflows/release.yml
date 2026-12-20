@@ -154,6 +154,9 @@ jobs:
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "Postman Lightweight $TAG" \
+              --notes-file RELEASE_NOTES.md
             gh release upload "$TAG" artifacts/* --clobber
           else
             gh release create "$TAG" artifacts/* \

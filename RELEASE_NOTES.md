@@ -1,8 +1,19 @@
-# Postman Lightweight v1.4.0 Release Notes
+# Postman Lightweight v1.4.1 Release Notes
 
-Release **v1.4.0** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.4.1** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.4.0
+## What's New in v1.4.1
+
+- **Collection Runner Fix (`frontend/app.js`)**:
+  - Fixed a runtime `ReferenceError: getActiveEnvVars is not defined` crash when clicking **Start run** in the Collection Runner.
+- **Browser Mode HTTP Fallback (`frontend/app.js`)**:
+  - Added a native `fetch()` fallback in the request sender when running outside the Tauri runtime.
+- **CI Release Pipeline Fix (`.github/workflows/release.yml`)**:
+  - Ensured the GitHub Actions release job always applies `--notes-file RELEASE_NOTES.md` and the release title even when uploading artifacts to an existing release.
+- **E2E Verification & Screenshots (`README.md`, `docs/screenshots/`)**:
+  - Verified HAR, OpenAPI 3.x YAML/JSON, Public Catalog, and Public URL imports, live requests, Code Snippets, Collection Runner, and Themes end-to-end, and updated `README.md` with new screenshots.
+
+## Previous Release (v1.4.0)
 
 - **Multi-Format Spec & Collection Importer (`frontend/import-collection.js`)**:
   - Added built-in YAML parser and converters for **OpenAPI 3.x (JSON/YAML)**, **Swagger 2.0 (JSON/YAML)**, and **HAR (`.har`)** files alongside Postman v2.1 / v2.0 JSON.
