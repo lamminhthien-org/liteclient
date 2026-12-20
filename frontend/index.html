@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Postman Lightweight</title>
+    <script>
+      (function () {
+        try {
+          var allowed = { dark: "dark", light: "light", nord: "dark", solarized: "dark" };
+          var raw = localStorage.getItem("postman-lightweight.theme");
+          var id = raw ? String(raw).trim().toLowerCase() : "dark";
+          if (!Object.prototype.hasOwnProperty.call(allowed, id)) id = "dark";
+          document.documentElement.setAttribute("data-theme", id);
+          document.documentElement.style.colorScheme = allowed[id];
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="journey-studio.bundle.css" />
   </head>
@@ -147,6 +161,21 @@
             <button id="env-vars-btn" class="btn btn-ghost btn-sm" title="Inspect & edit environment variables">
               Vars <span id="env-vars-count" class="badge">0</span>
             </button>
+          </div>
+          <div class="theme-switcher" id="theme-switcher">
+            <button
+              id="theme-switcher-btn"
+              type="button"
+              class="theme-switcher-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              title="Switch color theme"
+            >
+              <span id="theme-current-swatch" class="theme-swatch-dot" aria-hidden="true"></span>
+              <span id="theme-current-label">Dark</span>
+              <span class="theme-switcher-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="Color themes"></div>
           </div>
           <div class="cli-status" id="cli-status" title="Click to open Setup Pre-check">
             <span class="status-dot status-loading"></span>
@@ -687,6 +716,7 @@
       </div>
     </div>
 
+    <script src="theme.js"></script>
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
     <script src="body-engine.js"></script>

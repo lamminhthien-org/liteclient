@@ -40,7 +40,7 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba(179, 136, 255, 0.16);
-  color: #c8a6ff;
+  color: var(--purple-soft, #c8a6ff);
   border: 1px solid rgba(179, 136, 255, 0.4);
 }
 
@@ -71,7 +71,7 @@
 }
 .js-btn:hover:not(:disabled) {
   background: var(--bg-hover, #232836);
-  border-color: #3a4256;
+  border-color: var(--border-hover, #3a4256);
 }
 .js-btn:disabled {
   opacity: 0.45;
@@ -92,12 +92,12 @@
 .js-btn-secondary {
   background: rgba(88, 166, 255, 0.14);
   border-color: rgba(88, 166, 255, 0.4);
-  color: #8cc4ff;
+  color: var(--blue-soft, #8cc4ff);
 }
 .js-btn-run {
   background: rgba(61, 220, 132, 0.16);
   border-color: rgba(61, 220, 132, 0.5);
-  color: #3ddc84;
+  color: var(--green, #3ddc84);
   font-weight: 600;
 }
 .js-btn-run:hover:not(:disabled) {
@@ -106,7 +106,7 @@
 .js-btn-danger {
   background: rgba(255, 92, 108, 0.14);
   border-color: rgba(255, 92, 108, 0.4);
-  color: #ff7a87;
+  color: var(--red-soft, #ff7a87);
 }
 .js-btn-xs {
   padding: 2px 7px;
@@ -156,11 +156,11 @@
 }
 .js-run-banner.passed {
   background: rgba(61, 220, 132, 0.1);
-  color: #79eca9;
+  color: var(--green-soft, #79eca9);
 }
 .js-run-banner.failed {
   background: rgba(255, 92, 108, 0.12);
-  color: #ff8e99;
+  color: var(--red-soft, #ff8e99);
 }
 .js-run-banner-left,
 .js-run-banner-vars {
@@ -170,15 +170,15 @@
   flex-wrap: wrap;
 }
 .js-live-var-pill {
-  background: rgba(17, 19, 24, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--bg-code, rgba(17, 19, 24, 0.7));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
-  color: #e6eaf2;
+  color: var(--text, #e6eaf2);
 }
 .js-live-var-pill code {
-  color: #ff9c75;
+  color: var(--accent-soft, #ff9c75);
   margin-right: 2px;
 }
 
@@ -189,10 +189,10 @@
   right: 16px;
   z-index: 30;
   width: 340px;
-  background: var(--bg-panel, #1b1f28);
+  background: var(--bg-popover, #1b1f28);
   border: 1px solid var(--border, #282e3d);
   border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-popover, 0 12px 30px rgba(0, 0, 0, 0.45));
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -312,14 +312,14 @@
   padding: 2px 5px;
   border-radius: 4px;
   background: rgba(255, 108, 55, 0.15);
-  color: #ff9c75;
+  color: var(--accent-soft, #ff9c75);
   flex-shrink: 0;
 }
-.js-method-mini.m-get { color: #3ddc84; background: rgba(61, 220, 132, 0.14); }
-.js-method-mini.m-post { color: #f5b942; background: rgba(245, 185, 66, 0.14); }
-.js-method-mini.m-put { color: #58a6ff; background: rgba(88, 166, 255, 0.14); }
-.js-method-mini.m-patch { color: #b388ff; background: rgba(179, 136, 255, 0.14); }
-.js-method-mini.m-delete { color: #ff5c6c; background: rgba(255, 92, 108, 0.14); }
+.js-method-mini.m-get { color: var(--green, #3ddc84); background: rgba(61, 220, 132, 0.14); }
+.js-method-mini.m-post { color: var(--yellow, #f5b942); background: rgba(245, 185, 66, 0.14); }
+.js-method-mini.m-put { color: var(--blue, #58a6ff); background: rgba(88, 166, 255, 0.14); }
+.js-method-mini.m-patch { color: var(--purple, #b388ff); background: rgba(179, 136, 255, 0.14); }
+.js-method-mini.m-delete { color: var(--red, #ff5c6c); background: rgba(255, 92, 108, 0.14); }
 
 /* Center React Flow Canvas */
 .js-canvas {
@@ -333,27 +333,27 @@
 .js-api-node {
   min-width: 245px;
   max-width: 285px;
-  background: #1b1f28;
-  border: 1.5px solid #2e3648;
+  background: var(--bg-panel, #1b1f28);
+  border: 1.5px solid var(--border-hover, #2e3648);
   border-radius: 10px;
   padding: 9px 11px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  color: #e6eaf2;
+  box-shadow: var(--shadow-card, 0 6px 18px rgba(0, 0, 0, 0.35));
+  color: var(--text, #e6eaf2);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .js-api-node.js-node-selected {
-  border-color: #ff6c37;
+  border-color: var(--accent, #ff6c37);
   box-shadow: 0 0 0 2px rgba(255, 108, 55, 0.3);
 }
 .js-api-node.js-node-running {
-  border-color: #f5b942;
+  border-color: var(--yellow, #f5b942);
   box-shadow: 0 0 0 3px rgba(245, 185, 66, 0.25);
 }
 .js-api-node.js-node-passed {
-  border-color: #3ddc84;
+  border-color: var(--green, #3ddc84);
 }
 .js-api-node.js-node-failed {
-  border-color: #ff5c6c;
+  border-color: var(--red, #ff5c6c);
 }
 
 .js-node-header {
@@ -388,21 +388,21 @@
 }
 .js-status-pill.running {
   background: rgba(245, 185, 66, 0.2);
-  color: #f5b942;
+  color: var(--yellow, #f5b942);
 }
 .js-status-pill.passed {
   background: rgba(61, 220, 132, 0.18);
-  color: #3ddc84;
+  color: var(--green, #3ddc84);
 }
 .js-status-pill.failed {
   background: rgba(255, 92, 108, 0.2);
-  color: #ff5c6c;
+  color: var(--red, #ff5c6c);
 }
 
 .js-node-url {
   font-family: var(--font-mono, monospace);
   font-size: 11px;
-  color: #939db2;
+  color: var(--text-muted, #939db2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -423,16 +423,16 @@
   border-radius: 5px;
   background: rgba(255, 108, 55, 0.14);
   border: 1px solid rgba(255, 108, 55, 0.35);
-  color: #ffad8e;
+  color: var(--accent-soft-2, #ffad8e);
 }
 .js-ext-val {
-  color: #79eca9;
+  color: var(--green-soft, #79eca9);
   font-family: var(--font-mono, monospace);
 }
 .js-node-error {
   margin-top: 6px;
   font-size: 10.5px;
-  color: #ff8e99;
+  color: var(--red-soft, #ff8e99);
   background: rgba(255, 92, 108, 0.12);
   padding: 4px 6px;
   border-radius: 5px;
@@ -444,8 +444,8 @@
 .js-handle {
   width: 10px !important;
   height: 10px !important;
-  background: #ff6c37 !important;
-  border: 2px solid #111318 !important;
+  background: var(--accent, #ff6c37) !important;
+  border: 2px solid var(--bg, #111318) !important;
 }
 
 /* Right Inspector */
@@ -591,7 +591,7 @@
 }
 .js-picker-info code {
   font-size: 11.5px;
-  color: #8cc4ff;
+  color: var(--blue-soft, #8cc4ff);
   word-break: break-all;
 }
 .js-picker-actions {
@@ -603,13 +603,13 @@
 .js-code-block {
   margin: 0;
   padding: 10px;
-  background: #0d0f14;
+  background: var(--bg-code, #0d0f14);
   border: 1px solid var(--border, #282e3d);
   border-radius: 7px;
   font-family: var(--font-mono, monospace);
   font-size: 11.5px;
   line-height: 1.5;
-  color: #d6deeb;
+  color: var(--text, #d6deeb);
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
@@ -623,7 +623,7 @@
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(7, 9, 13, 0.72);
+  background: var(--backdrop-dim, rgba(7, 9, 13, 0.72));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -638,7 +638,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-popover, 0 20px 60px rgba(0, 0, 0, 0.6));
 }
 .js-modal-header {
   display: flex;
@@ -870,14 +870,14 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  background: #0d0f14;
+  background: var(--bg-code, #0d0f14);
   border: 1px solid var(--border, #282e3d);
   border-radius: 6px;
   font-size: 11px;
   overflow: hidden;
 }
 .js-resolved-url code {
-  color: #939db2;
+  color: var(--text-muted, #939db2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -893,10 +893,10 @@
   border: 1px solid var(--border, #282e3d);
 }
 .js-assert-row.passed {
-  color: #79eca9;
+  color: var(--green-soft, #79eca9);
   border-color: rgba(61, 220, 132, 0.25);
 }
 .js-assert-row.failed {
-  color: #ff8e99;
+  color: var(--red-soft, #ff8e99);
   border-color: rgba(255, 92, 108, 0.3);
 }
