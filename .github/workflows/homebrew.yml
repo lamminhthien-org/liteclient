@@ -55,10 +55,10 @@ jobs:
           TMP_DIR="release-downloads"
           mkdir -p "$TMP_DIR"
 
-          MACOS_ARM64="Postman.Lightweight_${VERSION}_aarch64.dmg"
-          MACOS_X64="Postman.Lightweight_${VERSION}_x64.dmg"
-          LINUX_AMD64="Postman.Lightweight_${VERSION}_amd64.AppImage"
-          LINUX_ARM64="Postman.Lightweight_${VERSION}_aarch64.AppImage"
+          MACOS_ARM64="LiteClient_${VERSION}_aarch64.dmg"
+          MACOS_X64="LiteClient_${VERSION}_x64.dmg"
+          LINUX_AMD64="LiteClient_${VERSION}_amd64.AppImage"
+          LINUX_ARM64="LiteClient_${VERSION}_aarch64.AppImage"
 
           gh release download "$TAG" \
             --repo "${{ github.repository }}" \
@@ -106,10 +106,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/postman-lightweight.rb Formula/postman-lightweight.rb
+          git add Casks/liteclient.rb Formula/liteclient.rb
           if git diff --cached --quiet; then
             echo "No changes to Homebrew tap."
             exit 0
           fi
-          git commit -m "chore: update postman-lightweight to ${{ steps.release.outputs.tag }}"
+          git commit -m "chore: update liteclient to ${{ steps.release.outputs.tag }}"
           git push origin HEAD:main

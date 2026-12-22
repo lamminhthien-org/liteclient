@@ -1,8 +1,10 @@
-# Postman Lightweight
+# LiteClient
 
-A fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** — designed to help you interact with Postman collections, environments, and workspaces, run requests, and sync seamlessly with Postman Cloud (or Git/local storage) with no Electron and no heavy browser overhead.
+**An unofficial, lightweight desktop GUI wrapper for Postman CLI (`postman`)** built with **Tauri v2 + Rust** — designed to help you interact with Postman collections, environments, and workspaces, run requests, and sync seamlessly with Postman Cloud (or Git/local storage) with no Electron and no heavy browser overhead.
 
-![Postman Lightweight Screenshot](docs/screenshots/app-demo.png)
+> **Disclaimer:** LiteClient is an independent, unofficial open-source project and is **not affiliated with, endorsed by, or sponsored by Postman, Inc.** `Postman` and `Postman CLI` are trademarks or registered trademarks of Postman, Inc. LiteClient does not bundle or redistribute Postman software; it acts solely as a desktop GUI wrapper around the official `postman` CLI installed by the user.
+
+![LiteClient Screenshot](docs/screenshots/app-demo.png)
 
 ## Features
 
@@ -139,14 +141,14 @@ Shows synced collections/APIs (green cloud-check icon) and active syncing state 
 
 ```bash
 brew tap lamminhthien-org/tap
-brew install --cask postman-lightweight
+brew install --cask liteclient
 ```
 
 ### Linux
 
 ```bash
 brew tap lamminhthien-org/tap
-brew install postman-lightweight
+brew install liteclient
 ```
 
 ## Prerequisites
@@ -168,7 +170,7 @@ npm run dev
 # Build installer/bundle for current platform
 npm run build
 
-# Build optimized release binary only (src-tauri/target/release/postman-lightweight)
+# Build optimized release binary only (src-tauri/target/release/liteclient)
 npm run build:rust
 ```
 
@@ -217,7 +219,7 @@ cargo test --manifest-path src-tauri/Cargo.toml live_demo_workspace_roundtrip --
 ## Project Structure
 
 ```text
-postman-lightweight/
+liteclient/
 ├── frontend/
 │   ├── index.html               # Native desktop UI + Welcome pre-check screen
 │   ├── styles.css               # Postman-inspired dark desktop theme
@@ -241,3 +243,12 @@ postman-lightweight/
 │       └── proxy/               # Native reqwest HTTP engine
 └── package.json
 ```
+
+
+## License
+
+MIT — see [LICENSE](LICENSE) for details.
+
+## Trademark Disclaimer
+
+LiteClient is an independent, unofficial open-source desktop GUI wrapper for Postman CLI and is not affiliated with, endorsed by, or sponsored by Postman, Inc. `Postman` and `Postman CLI` are trademarks or registered trademarks of Postman, Inc.

@@ -1,12 +1,13 @@
 [package]
-name = "postman-lightweight"
+name = "liteclient"
 version = "1.6.0"
-description = "Lightweight Tauri wrapper for Postman Web with a native Rust localhost/CORS proxy bridge"
+license = "MIT"
+description = "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust"
 authors = ["thienlam"]
 edition = "2021"
 
 [lib]
-name = "postman_lightweight_lib"
+name = "liteclient_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

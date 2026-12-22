@@ -17,7 +17,7 @@ pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("postman_lightweight_lib=info")),
+                .unwrap_or_else(|_| EnvFilter::new("liteclient_lib=info")),
         )
         .try_init();
 
@@ -58,10 +58,10 @@ pub fn run() {
             commands::git_pull,
         ])
         .setup(move |app| {
-            tracing::info!("Opening Postman Lightweight native CLI UI");
+            tracing::info!("Opening LiteClient (Postman CLI Wrapper) native UI");
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Postman Lightweight")
+                .title("LiteClient — Postman CLI Wrapper")
                 .inner_size(1360.0, 860.0)
                 .min_inner_size(900.0, 600.0)
                 .build()?;
@@ -69,7 +69,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building Postman Lightweight Tauri application");
+        .expect("error while building LiteClient Tauri application");
 
     app.run(|_app_handle, _event| {});
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Postman Lightweight</title>
+    <title>LiteClient — Unofficial Postman CLI Wrapper</title>
     <script>
       (function () {
         try {
@@ -28,14 +28,14 @@
         <div class="welcome-header">
           <div class="brand">
             <span class="brand-dot"></span>
-            <span class="brand-name">Postman Lightweight</span>
+            <span class="brand-name">LiteClient</span>
           </div>
-          <span class="welcome-pill">Setup Pre-check</span>
+          <span class="welcome-pill">Postman CLI Wrapper</span>
         </div>
 
-        <h1 class="welcome-title">Welcome to Postman Lightweight</h1>
+        <h1 class="welcome-title">Welcome to LiteClient</h1>
         <p class="welcome-subtitle">
-          Verifying your local Postman CLI installation and login session before opening your workspaces.
+          An unofficial, lightweight desktop GUI wrapper for <strong>Postman CLI</strong>. Verifying your local Postman CLI installation and login session before opening your workspaces.
         </p>
 
         <div class="check-list">
@@ -124,17 +124,20 @@
             <button id="continue-btn" class="btn btn-primary" disabled>Continue to Workspace →</button>
           </div>
         </div>
+        <p class="welcome-disclaimer" style="margin-top: 14px; font-size: 11px; color: var(--text-muted, #8b949e); text-align: center; line-height: 1.4;">
+          LiteClient is an independent, unofficial open-source GUI wrapper for Postman CLI and is not affiliated with, endorsed by, or sponsored by Postman, Inc. Postman and Postman CLI are trademarks of Postman, Inc.
+        </p>
       </div>
     </div>
 
-    <!-- Main Postman Desktop Layout -->
+    <!-- Main Desktop Layout -->
     <div id="app" class="app-shell hidden">
       <!-- Top Header Bar -->
       <header class="topbar">
         <div class="topbar-left">
-          <div class="brand">
+          <div class="brand" title="LiteClient — Unofficial Desktop Wrapper for Postman CLI">
             <span class="brand-dot"></span>
-            <span class="brand-name">Postman Lightweight</span>
+            <span class="brand-name">LiteClient</span>
           </div>
           <div class="workspace-controls">
             <label for="workspace-select" class="sr-only">Workspace</label>

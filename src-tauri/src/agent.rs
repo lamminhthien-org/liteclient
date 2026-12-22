@@ -11,7 +11,7 @@ pub const POSTMAN_AGENT_PORT: u16 = 10533;
 /// If an agent is already listening on `localhost:10533`, we reuse it without
 /// spawning a duplicate or terminating it on exit. Otherwise, we locate a
 /// bundled or installed `Postman Agent` binary, launch it, and stop it cleanly
-/// when Postman Lightweight exits.
+/// when LiteClient exits.
 pub struct PostmanAgentManager {
     child: Mutex<Option<Child>>,
 }

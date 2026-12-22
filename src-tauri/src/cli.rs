@@ -717,7 +717,7 @@ pub async fn sync_local_to_new_workspace(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let staging_dir = std::env::temp_dir().join(format!("postman-lightweight-sync-{nonce}"));
+    let staging_dir = std::env::temp_dir().join(format!("liteclient-sync-{nonce}"));
     fs::create_dir_all(&staging_dir)
         .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
 
@@ -962,7 +962,7 @@ pub async fn update_collection(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let staging_dir = std::env::temp_dir().join(format!("postman-lightweight-update-{nonce}"));
+    let staging_dir = std::env::temp_dir().join(format!("liteclient-update-{nonce}"));
     fs::create_dir_all(&staging_dir)
         .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
 
@@ -1083,7 +1083,7 @@ pub async fn install_postman_cli() -> Result<CliActionResult, CliError> {
             .arg("-s")
             .env("PATH", enriched_path())
             .env("POSTMAN_CLI_YES", "1")
-            .env("POSTMAN_CLI_INSTALL_SOURCE", "postman_lightweight")
+            .env("POSTMAN_CLI_INSTALL_SOURCE", "liteclient")
             .env("NO_COLOR", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1517,6 +1517,7 @@ mod tests {
                     body: None,
                     auth: None,
                     scripts: Some(serde_json::json!({ "postResponse": "pm.test('ok', () => {});" })),
+                    examples: None,
                     items: vec![],
                 }],
             }],

@@ -1,6 +1,6 @@
 # Social Feed Demo Backend (API Journey Example Project)
 
-A self-contained, zero-dependency Node.js backend for testing **Postman Lightweight**'s experimental **API Journey (Workflow)** feature end-to-end.
+A self-contained, zero-dependency Node.js backend for testing **LiteClient**'s experimental **API Journey (Workflow)** feature end-to-end.
 
 ![API Journey Demo Walkthrough](../../docs/screenshots/api-journey-demo.gif)
 
@@ -35,10 +35,10 @@ npm test        # Runs the 7-step end-to-end smoke test
 | — | `GET` | `/api/health` | None | Health check & active session count |
 | — | `POST` | `/api/reset` | None | Resets in-memory posts & sessions |
 
-## Testing with Postman Lightweight API Journey
+## Testing with LiteClient API Journey
 
 1. Start the demo server (`npm run demo:server`).
-2. Launch Postman Lightweight (`npm run dev`).
+2. Launch LiteClient (`npm run dev`).
 3. Click **Journey (`EXP`)** in the left activity rail.
 4. Click **✦ Load Social Demo** (already loaded by default on first open).
 5. Click **▶ Run Journey** — watch all 7 React Flow nodes execute in sequence, extract `token`, pick a random `postId` from `posts[*]`, fetch detail, like, comment, share, and logout.

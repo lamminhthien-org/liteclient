@@ -1,5 +1,5 @@
 /**
- * Postman Lightweight — Injected Fetch & XMLHttpRequest Proxy Bridge
+ * LiteClient — Injected Fetch & XMLHttpRequest Proxy Bridge
  *
  * Dual-mode vanilla JavaScript (zero dependencies, no build step):
  *  - WebView / Browser: auto-installs idempotently on `window` via Tauri v2
@@ -24,8 +24,8 @@
   // Constants & Default Configuration
   // ---------------------------------------------------------------------------
 
-  var BRIDGE_GLOBAL_KEY = '__POSTMAN_LIGHTWEIGHT_BRIDGE__';
-  var INITIAL_CONFIG_KEY = '__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__';
+  var BRIDGE_GLOBAL_KEY = '__LITECLIENT_BRIDGE__';
+  var INITIAL_CONFIG_KEY = '__LITECLIENT_INITIAL_CONFIG__';
   var VALID_MODES = ['localhost', 'all', 'disabled'];
   var MAX_RECENT_REQUESTS = 20;
   var HUD_RECENT_LIMIT = 5;
@@ -2259,7 +2259,7 @@
         }
 
         hostEl = doc.createElement('div');
-        hostEl.id = 'postman-lightweight-hud-host';
+        hostEl.id = 'liteclient-hud-host';
         hostEl.style.position = 'fixed';
         hostEl.style.left = '12px';
         hostEl.style.bottom = '12px';
@@ -2311,7 +2311,7 @@
         var popHeader = doc.createElement('div');
         popHeader.className = 'pop-header';
         var popTitle = doc.createElement('span');
-        popTitle.textContent = 'Postman Lightweight Proxy';
+        popTitle.textContent = 'LiteClient Proxy';
         var popHint = doc.createElement('span');
         popHint.style.color = '#71717a';
         popHint.style.fontWeight = '400';

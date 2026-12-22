@@ -1,6 +1,6 @@
-# Postman Lightweight v1.5.0 Release Notes
+# LiteClient v1.5.0 Release Notes
 
-Release **v1.5.0** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.5.0** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
 ## What's New in v1.5.0
 
@@ -60,7 +60,7 @@ Release **v1.5.0** of **Postman Lightweight** — a fast, native desktop **wrapp
   - Reorganized the Resources sidebar into **Private Resources** (Import Collection, Fork Collection, Git Sync) and **Public Resources** tabs.
   - Added a searchable **Public API Collections** catalog and **Import from Public URL** to fetch and import OpenAPI, Swagger, or Postman JSON/YAML specs directly into your workspace.
 - **Documentation Updates**:
-  - Updated `README.md` to highlight Postman Lightweight as a desktop wrapper UI for Postman CLI for interacting with Postman collections and syncing with Postman Cloud.
+  - Updated `README.md` to highlight LiteClient as a desktop wrapper UI for Postman CLI for interacting with Postman collections and syncing with Postman Cloud.
 
 ## Previous Release (v1.3.0)
 
@@ -135,7 +135,7 @@ Release **v1.5.0** of **Postman Lightweight** — a fast, native desktop **wrapp
 
 ## Prerequisites
 
-**No manual setup required** — Postman Lightweight can automatically install **Postman CLI** (a standalone binary; no Node.js required) and sign in via your browser on macOS, Windows, and Linux directly from the welcome screen, or you can use **Local Mode** without logging in.
+**No manual setup required** — LiteClient can automatically install **Postman CLI** (a standalone binary; no Node.js required) and sign in via your browser on macOS, Windows, and Linux directly from the welcome screen, or you can use **Local Mode** without logging in.
 
 If you prefer manual Terminal setup:
 
@@ -149,9 +149,9 @@ postman login
 
 ## Installation Notes
 
-- **macOS**: Open the `.dmg` and drag **Postman Lightweight** into Applications. Since this release is unsigned, if macOS blocks opening it, right-click the app → **Open**, or run:
+- **macOS**: Open the `.dmg` and drag **LiteClient** into Applications. Since this release is unsigned, if macOS blocks opening it, right-click the app → **Open**, or run:
   ```bash
-  xattr -cr "/Applications/Postman Lightweight.app"
+  xattr -cr "/Applications/LiteClient.app"
   ```
 - **Windows**: Run the `.msi` or `.exe` installer.
 - **Linux**: Install the `.deb` / `.rpm` package, or make the `.AppImage` executable (`chmod +x *.AppImage`) and run it.

@@ -8,7 +8,7 @@ pub fn build_initialization_script(initial_config: &ProxyConfig) -> String {
     let config_json =
         serde_json::to_string(initial_config).unwrap_or_else(|_| "{}".to_string());
     format!(
-        "window.__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__ = {config_json};\n{BRIDGE_SCRIPT_SOURCE}"
+        "window.__LITECLIENT_INITIAL_CONFIG__ = {config_json};\n{BRIDGE_SCRIPT_SOURCE}"
     )
 }
 
@@ -28,7 +28,7 @@ mod tests {
         };
 
         let script = build_initialization_script(&config);
-        assert!(script.contains("window.__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__ = "));
+        assert!(script.contains("window.__LITECLIENT_INITIAL_CONFIG__ = "));
         assert!(script.contains("\"mode\":\"localhost\""));
         assert!(script.contains("\"defaultTimeoutMs\":15000"));
         assert!(script.contains("api.dev.internal"));

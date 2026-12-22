@@ -1,8 +1,9 @@
 {
-  "name": "postman-lightweight",
+  "name": "liteclient",
   "version": "1.6.0",
+  "license": "MIT",
   "private": true,
-  "description": "Lightweight Tauri wrapper for Postman Web with a native Rust localhost/CORS proxy bridge",
+  "description": "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust",
   "scripts": {
     "test": "npm run test:js && npm run test:rust",
     "test:js": "node --test bridge/postman-bridge.test.mjs frontend/scripts-engine.test.mjs frontend/script-templates.test.mjs frontend/response-history.test.mjs frontend/body-engine.test.mjs frontend/body-search.test.mjs frontend/auth-engine.test.mjs frontend/docs-engine.test.mjs frontend/cookies.test.mjs frontend/local-store.test.mjs frontend/cloud-cache.test.mjs frontend/export-collection.test.mjs frontend/import-collection.test.mjs frontend/journey-engine.test.mjs frontend/flows-engine.test.mjs frontend/theme.test.mjs frontend/tab-dirty.test.mjs frontend/tab-history.test.mjs frontend/collection-ops.test.mjs frontend/runner-engine.test.mjs frontend/code-snippet-engine.test.mjs",

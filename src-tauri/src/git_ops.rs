@@ -479,7 +479,7 @@ mod tests {
             .expect("time went backwards")
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "postman_lightweight_git_ops_{label}_{}_{nanos}",
+            "liteclient_git_ops_{label}_{}_{nanos}",
             std::process::id()
         ));
         fs::create_dir_all(&dir).expect("create temp dir");

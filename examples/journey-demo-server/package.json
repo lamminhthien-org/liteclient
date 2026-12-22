@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Zero-dependency Social Feed example backend for testing Postman Lightweight API Journey workflows",
+  "description": "Zero-dependency Social Feed example backend for testing LiteClient API Journey workflows",
   "scripts": {
     "start": "node server.mjs",
     "test": "node smoke-test.mjs"

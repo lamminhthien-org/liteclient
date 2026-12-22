@@ -132,7 +132,7 @@ function createTestEnv({ invoke, initialConfig, seededConfig, locationHref = 'ht
   globalObj.top = globalObj;
 
   if (seededConfig) {
-    globalObj.__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__ = seededConfig;
+    globalObj.__LITECLIENT_INITIAL_CONFIG__ = seededConfig;
   }
   if (invoke) {
     globalObj.__TAURI_INTERNALS__ = { invoke };
@@ -988,7 +988,7 @@ describe('window.XMLHttpRequest hook', () => {
 // ---------------------------------------------------------------------------
 
 describe('Control API, config sync, idempotency, and uninstall', () => {
-  it('reads window.__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__ when present', () => {
+  it('reads window.__LITECLIENT_INITIAL_CONFIG__ when present', () => {
     const { bridgeApi } = createTestEnv({
       seededConfig: {
         mode: 'all',
@@ -1074,7 +1074,7 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     bridgeApi.uninstall();
     assert.equal(globalObj.fetch, nativeFetch);
     assert.equal(globalObj.XMLHttpRequest, NativeXHR);
-    assert.equal(globalObj.__POSTMAN_LIGHTWEIGHT_BRIDGE__, undefined);
+    assert.equal(globalObj.__LITECLIENT_BRIDGE__, undefined);
   });
 
   it('serializes direct serializeBodyToBase64 calls cleanly', async () => {
@@ -1137,7 +1137,7 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
   it('auto-installs idempotently when evaluated in a WebView-like window context', async () => {
     const scriptPath = fileURLToPath(new URL('./postman-bridge.js', import.meta.url));
     const source = fs.readFileSync(scriptPath, 'utf8');
-    const seeded = `window.__POSTMAN_LIGHTWEIGHT_INITIAL_CONFIG__ = {"mode":"localhost","allowInsecureLocalhostTls":true,"defaultTimeoutMs":12000,"extraProxyHosts":["api.dev.internal"],"bypassHosts":[]};\n`;
+    const seeded = `window.__LITECLIENT_INITIAL_CONFIG__ = {"mode":"localhost","allowInsecureLocalhostTls":true,"defaultTimeoutMs":12000,"extraProxyHosts":["api.dev.internal"],"bypassHosts":[]};\n`;
 
     const ipcCalls = [];
     const nativeFetch = async () => new Response('native');
@@ -1186,11 +1186,11 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     const ctx = vm.createContext(sandbox);
     vm.runInContext(seeded + source, ctx);
 
-    assert.ok(sandbox.__POSTMAN_LIGHTWEIGHT_BRIDGE__);
+    assert.ok(sandbox.__LITECLIENT_BRIDGE__);
     const hookedFetchOnce = sandbox.fetch;
     assert.notEqual(hookedFetchOnce, nativeFetch);
     assert.deepEqual(
-      Array.from(sandbox.__POSTMAN_LIGHTWEIGHT_BRIDGE__.getConfig().extraProxyHosts),
+      Array.from(sandbox.__LITECLIENT_BRIDGE__.getConfig().extraProxyHosts),
       ['api.dev.internal']
     );
 
@@ -1259,7 +1259,7 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     topWin.top = topWin;
     const topBridge = createPostmanBridge(topWin, { enableHud: true });
     assert.equal(topDoc.body.children.length, 1);
-    assert.equal(topDoc.body.children[0].id, 'postman-lightweight-hud-host');
+    assert.equal(topDoc.body.children[0].id, 'liteclient-hud-host');
 
     topBridge.uninstall();
     assert.equal(topDoc.body.children.length, 0);

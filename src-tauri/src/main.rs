@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    postman_lightweight_lib::run();
+    liteclient_lib::run();
 }

@@ -117,7 +117,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: postman-lightweight-${{ matrix.platform }}-${{ matrix.arch }}
+          name: liteclient-${{ matrix.platform }}-${{ matrix.arch }}
           path: release-artifacts/*
           if-no-files-found: warn
 
@@ -155,12 +155,12 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
-              --title "Postman Lightweight $TAG" \
+              --title "LiteClient $TAG" \
               --notes-file RELEASE_NOTES.md
             gh release upload "$TAG" artifacts/* --clobber
           else
             gh release create "$TAG" artifacts/* \
-              --title "Postman Lightweight $TAG" \
+              --title "LiteClient $TAG" \
               --notes-file RELEASE_NOTES.md \
               $DRAFT_FLAG
           fi
@@ -229,7 +229,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/postman-lightweight.rb Formula/postman-lightweight.rb
+          git add Casks/liteclient.rb Formula/liteclient.rb
           if git diff --cached --quiet; then
             echo "No Homebrew changes to commit."
             exit 0
@@ -238,5 +238,5 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
           fi
-          git commit -m "chore: update postman-lightweight to ${TAG}"
+          git commit -m "chore: update liteclient to ${TAG}"
           git push origin HEAD:main

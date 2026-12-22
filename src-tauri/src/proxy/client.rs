@@ -506,7 +506,7 @@ mod tests {
         let (base_url, server) = spawn_mock_server().await;
         let engine = ProxyEngine::new(ProxyConfig::default());
 
-        let payload = r#"{"name":"postman-lightweight"}"#;
+        let payload = r#"{"name":"liteclient"}"#;
         let req = ProxyRequest {
             url: format!("{base_url}/echo"),
             method: "POST".to_string(),

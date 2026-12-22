@@ -1,7 +1,7 @@
-# End-to-End Test Plan — Postman Lightweight
+# End-to-End Test Plan — LiteClient
 
 ## 1. Scope & Architecture Under Test
-`postman-lightweight` is a Tauri v2 + Rust desktop wrapper for Postman Web (`https://web.postman.co`) that injects `bridge/postman-bridge.js` into all WebView frames and proxies targeted `fetch` / `XMLHttpRequest` calls over Tauri IPC (`proxy_request`) to a native Rust `reqwest` backend (`src-tauri/src/proxy/`).
+`liteclient` is a Tauri v2 + Rust desktop wrapper for Postman Web (`https://web.postman.co`) that injects `bridge/postman-bridge.js` into all WebView frames and proxies targeted `fetch` / `XMLHttpRequest` calls over Tauri IPC (`proxy_request`) to a native Rust `reqwest` backend (`src-tauri/src/proxy/`).
 
 ## 2. Test Strategy & Parallel Agent Breakdown
 To keep context focused and avoid single-window context overflow, E2E testing is split across parallel subagents after the initial build and unit test gate:
@@ -18,10 +18,10 @@ To keep context focused and avoid single-window context overflow, E2E testing is
 ### 3.1 Build & Unit Test Gate
 - [ ] `npm run test:js` — all JS bridge unit tests pass (`bridge/postman-bridge.test.mjs`).
 - [ ] `npm run test:rust` — all Rust unit & local TCP integration tests pass (`src-tauri`).
-- [ ] `npm run build:rust` — release binary builds cleanly at `src-tauri/target/release/postman-lightweight` with no errors.
+- [ ] `npm run build:rust` — release binary builds cleanly at `src-tauri/target/release/liteclient` with no errors.
 
 ### 3.2 Desktop App Launch & Postman Web Integration (Agent 1)
-- [ ] Launch `src-tauri/target/release/postman-lightweight` with default `https://web.postman.co`.
+- [ ] Launch `src-tauri/target/release/liteclient` with default `https://web.postman.co`.
 - [ ] Verify process stays alive without panics or fatal WebView errors.
 - [ ] Capture screenshot of the running application window.
 - [ ] Collect and inspect stdout/stderr logs for any Rust panics, Tauri IPC errors, or capability denials.

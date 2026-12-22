@@ -126,12 +126,12 @@ function updateCargoLockVersion(filePath, nextVersion) {
   }
   const raw = fs.readFileSync(filePath, "utf8");
   const replaced = raw.replace(
-    /(\[\[package\]\]\nname = "postman-lightweight"\nversion = ")([^"]+)(")/,
+    /(\[\[package\]\]\nname = "liteclient"\nversion = ")([^"]+)(")/,
     `$1${nextVersion}$3`
   );
   if (replaced === raw) {
     throw new Error(
-      `Could not find postman-lightweight package version in ${path.relative(ROOT, filePath)}`
+      `Could not find liteclient package version in ${path.relative(ROOT, filePath)}`
     );
   }
   return replaced;
