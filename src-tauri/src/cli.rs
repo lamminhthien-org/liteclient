@@ -542,6 +542,58 @@ pub fn parse_created_workspace_json(raw: &str) -> Result<(String, String), CliEr
     Ok((id, name))
 }
 
+fn normalize_scripts_for_v3_yaml(scripts: &Value) -> Option<Value> {
+    if scripts.is_null() {
+        return None;
+    }
+    let mut out: Vec<Value> = Vec::new();
+    let push_script = |out: &mut Vec<Value>, kind: &str, code: &str, lang: Option<&str>| {
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let normalized_type = match kind {
+            "beforeRequest" | "preRequest" | "prerequest" => "beforeRequest",
+            "afterResponse" | "postResponse" | "test" => "afterResponse",
+            other => other,
+        };
+        out.push(serde_json::json!({
+            "type": normalized_type,
+            "code": code,
+            "language": lang.unwrap_or("text/javascript"),
+        }));
+    };
+
+    if let Some(arr) = scripts.as_array() {
+        for entry in arr {
+            if let Some(obj) = entry.as_object() {
+                let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let code = obj.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                let lang = obj.get("language").and_then(|v| v.as_str());
+                if !kind.is_empty() {
+                    push_script(&mut out, kind, code, lang);
+                }
+            }
+        }
+    } else if let Some(obj) = scripts.as_object() {
+        for (k, v) in obj {
+            if let Some(code) = v.as_str() {
+                push_script(&mut out, k, code, None);
+            } else if let Some(sub) = v.as_object() {
+                let code = sub.get("code").and_then(|c| c.as_str()).unwrap_or("");
+                let lang = sub.get("language").and_then(|l| l.as_str());
+                push_script(&mut out, k, code, lang);
+            }
+        }
+    }
+
+    if out.is_empty() {
+        None
+    } else {
+        Some(Value::Array(out))
+    }
+}
+
 pub fn write_local_sync_workspace_files(
     dir: &Path,
     payload: &LocalSyncPayload,
@@ -642,8 +694,8 @@ pub fn write_local_sync_workspace_files(
                 }
             }
             if let Some(scripts) = &item.scripts {
-                if !scripts.is_null() {
-                    req_obj.insert("scripts".to_string(), scripts.clone());
+                if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
+                    req_obj.insert("scripts".to_string(), norm);
                 }
             }
             if let Some(examples) = &item.examples {
@@ -793,8 +845,8 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
                 }
             }
             if let Some(scripts) = &item.scripts {
-                if !scripts.is_null() {
-                    def_obj.insert("scripts".to_string(), scripts.clone());
+                if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
+                    def_obj.insert("scripts".to_string(), norm);
                 }
             }
             fs::write(
@@ -839,8 +891,8 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
                 }
             }
             if let Some(scripts) = &item.scripts {
-                if !scripts.is_null() {
-                    req_obj.insert("scripts".to_string(), scripts.clone());
+                if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
+                    req_obj.insert("scripts".to_string(), norm);
                 }
             }
             if let Some(examples) = &item.examples {
@@ -1633,5 +1685,101 @@ mod tests {
             .expect("get_collection for first collection in Demo workspace");
         assert_eq!(detail.id, collections[0].id);
         assert_eq!(detail.name, collections[0].name);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires logged-in postman CLI with Demo workspace"]
+    async fn live_demo_workspace_save_api_and_scripts_roundtrip() {
+        let workspace_id = "035994b2-5c7c-4d2a-80d7-5ffa8fbca944";
+        let collections = list_collections(workspace_id)
+            .await
+            .expect("list_collections for Demo workspace");
+        assert!(!collections.is_empty(), "Demo workspace should have at least one collection");
+
+        let col_id = &collections[0].id;
+        let original = get_collection(col_id)
+            .await
+            .expect("get_collection original");
+
+        fn patch_first_request(items: &mut [CollectionItem], marker_url: &str, scripts: Value) -> Option<String> {
+            for item in items.iter_mut() {
+                if item.kind == "http-request" || item.url.is_some() {
+                    item.url = Some(marker_url.to_string());
+                    item.scripts = Some(scripts);
+                    return Some(item.name.clone());
+                }
+                if !item.items.is_empty() {
+                    if let Some(name) = patch_first_request(&mut item.items, marker_url, scripts.clone()) {
+                        return Some(name);
+                    }
+                }
+            }
+            None
+        }
+
+        fn find_request_by_name<'a>(items: &'a [CollectionItem], name: &str) -> Option<&'a CollectionItem> {
+            for item in items {
+                if item.name == name && (item.kind == "http-request" || item.url.is_some()) {
+                    return Some(item);
+                }
+                if !item.items.is_empty() {
+                    if let Some(found) = find_request_by_name(&item.items, name) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+
+        let mut modified_items = original.items.clone();
+        let marker_url = "https://httpbin.org/get?e2e_save_verify=1";
+        let test_scripts = serde_json::json!({
+            "beforeRequest": "console.log('e2e before');",
+            "afterResponse": "pm.test('e2e after', () => { pm.response.to.have.status(200); });"
+        });
+        let target_name = patch_first_request(&mut modified_items, marker_url, test_scripts)
+            .expect("Demo workspace collection should have at least one HTTP request");
+
+        let update_res = update_collection(UpdateCollectionPayload {
+            workspace_id: workspace_id.to_string(),
+            collection_id: Some(col_id.clone()),
+            collection: LocalSyncCollection {
+                name: original.name.clone(),
+                description: original.description.clone(),
+                auth: original.auth.clone(),
+                variables: original.variables.clone(),
+                items: modified_items,
+            },
+        })
+        .await;
+
+        let verify_result = match update_res {
+            Ok(_) => {
+                let reloaded = get_collection(col_id).await.expect("get_collection after update");
+                let saved_req = find_request_by_name(&reloaded.items, &target_name)
+                    .expect("saved request should exist after reload");
+                eprintln!("E2E reloaded request: url={:?}, scripts={:?}", saved_req.url, saved_req.scripts);
+                Ok((saved_req.url.clone(), saved_req.scripts.clone()))
+            }
+            Err(e) => Err(e),
+        };
+
+        // Always restore original collection
+        let _ = update_collection(UpdateCollectionPayload {
+            workspace_id: workspace_id.to_string(),
+            collection_id: Some(col_id.clone()),
+            collection: LocalSyncCollection {
+                name: original.name.clone(),
+                description: original.description.clone(),
+                auth: original.auth.clone(),
+                variables: original.variables.clone(),
+                items: original.items.clone(),
+            },
+        })
+        .await;
+
+        let (saved_url, saved_scripts) = verify_result.expect("update_collection should succeed");
+        assert_eq!(saved_url.as_deref(), Some(marker_url), "URL change must persist to Postman Cloud");
+        assert!(saved_scripts.is_some(), "Scripts must persist to Postman Cloud");
     }
 }

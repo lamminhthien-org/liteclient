@@ -1,8 +1,21 @@
-# LiteClient v1.5.0 Release Notes
+# LiteClient v1.6.1 Release Notes
 
-Release **v1.5.0** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.6.1** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.5.0
+## What's New in v1.6.1
+
+- **Code Snippet Tab & Cleaner Workspace Layout (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`)**:
+  - Moved **Code Snippet** into the response tabs right beside **Contracts**, removing the right sidebar column and its statusbar toggle to maximize request/response workspace width.
+- **Right-Click "Copy as ›" Code Snippet Submenu (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`)**:
+  - Added a **Copy as ›** submenu to the API request context menu listing all supported code snippet languages so any request in a collection can be copied directly to the clipboard with auth, headers, body, and snippet options applied.
+- **Script Editor Syntax Highlighting & Autocomplete (`frontend/script-editor-engine.js`, `frontend/script-editor-engine.test.mjs`, `frontend/app.js`)**:
+  - Added JavaScript syntax highlighting, console log highlighting, and `pm.*` / variable autocomplete for the script editor.
+- **Local Store & CLI Sync Improvements (`frontend/local-store.js`, `frontend/local-store.test.mjs`, `src-tauri/src/cli.rs`)**:
+  - Improved local store request persistence and Postman CLI workspace sync handling.
+- **Verification**:
+  - Verified with **158/158** JS tests and **38/38** Rust tests passing.
+
+## Previous Release (v1.5.0)
 
 - **Request & Response Body Search (`frontend/body-search.js`, `frontend/body-search.test.mjs`, `frontend/app.js`, `frontend/index.html`)**:
   - Added inline find bars (`⌘F` / `Ctrl+F`) for both the **Request Body** and **Response Body** editors.

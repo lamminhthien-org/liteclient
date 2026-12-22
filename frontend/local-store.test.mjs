@@ -62,6 +62,40 @@ test("LocalStore updates existing local request in-place when id matches", () =>
   assert.equal(col.items[0].url, "http://localhost:3000/v2/login");
 });
 
+test("LocalStore updates nested and imported requests in-place including scripts", () => {
+  const data = LocalStore.createDefaultData();
+  const col = LocalStore.createLocalCollection(data, "Imported API");
+  col.items.push({
+    id: "folder-1",
+    name: "Users",
+    $kind: "folder",
+    items: [
+      {
+        id: "imported-uuid-123",
+        name: "Get User",
+        $kind: "http-request",
+        method: "GET",
+        url: "https://api.example.com/users/1",
+      },
+    ],
+  });
+
+  const updated = LocalStore.saveRequestToLocalCollection(data, col.id, {
+    id: "imported-uuid-123",
+    name: "Get User",
+    method: "PUT",
+    url: "https://api.example.com/users/2",
+    scripts: { afterResponse: "pm.test('ok', () => {});" },
+  });
+
+  assert.equal(col.items.length, 1);
+  assert.equal(col.items[0].items.length, 1);
+  assert.equal(updated.id, "imported-uuid-123");
+  assert.equal(col.items[0].items[0].method, "PUT");
+  assert.equal(col.items[0].items[0].url, "https://api.example.com/users/2");
+  assert.deepEqual(col.items[0].items[0].scripts, { afterResponse: "pm.test('ok', () => {});" });
+});
+
 test("LocalStore builds selective sync payload for chosen collections and environments", () => {
   const data = LocalStore.createDefaultData();
   const col1 = LocalStore.createLocalCollection(data, "Users API");

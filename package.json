@@ -1,12 +1,12 @@
 {
   "name": "liteclient",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "license": "MIT",
   "private": true,
   "description": "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust",
   "scripts": {
     "test": "npm run test:js && npm run test:rust",
-    "test:js": "node --test bridge/postman-bridge.test.mjs frontend/scripts-engine.test.mjs frontend/script-templates.test.mjs frontend/response-history.test.mjs frontend/body-engine.test.mjs frontend/body-search.test.mjs frontend/auth-engine.test.mjs frontend/docs-engine.test.mjs frontend/cookies.test.mjs frontend/local-store.test.mjs frontend/cloud-cache.test.mjs frontend/export-collection.test.mjs frontend/import-collection.test.mjs frontend/journey-engine.test.mjs frontend/flows-engine.test.mjs frontend/theme.test.mjs frontend/tab-dirty.test.mjs frontend/tab-history.test.mjs frontend/collection-ops.test.mjs frontend/runner-engine.test.mjs frontend/code-snippet-engine.test.mjs",
+    "test:js": "node --test bridge/postman-bridge.test.mjs frontend/scripts-engine.test.mjs frontend/script-templates.test.mjs frontend/script-editor-engine.test.mjs frontend/response-history.test.mjs frontend/body-engine.test.mjs frontend/body-search.test.mjs frontend/auth-engine.test.mjs frontend/docs-engine.test.mjs frontend/cookies.test.mjs frontend/local-store.test.mjs frontend/cloud-cache.test.mjs frontend/export-collection.test.mjs frontend/import-collection.test.mjs frontend/journey-engine.test.mjs frontend/flows-engine.test.mjs frontend/theme.test.mjs frontend/tab-dirty.test.mjs frontend/tab-history.test.mjs frontend/collection-ops.test.mjs frontend/runner-engine.test.mjs frontend/code-snippet-engine.test.mjs",
     "build:flows": "node scripts/build-journey-studio.mjs",
     "build:journey": "node scripts/build-journey-studio.mjs",
     "demo:server": "node examples/journey-demo-server/server.mjs",

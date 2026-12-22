@@ -47,6 +47,7 @@
   };
 
   const scriptTemplates = window.ScriptTemplates || null;
+  const scriptEditorEngine = window.ScriptEditorEngine || null;
   const responseHistoryMod = window.ResponseHistory || null;
 
   const state = {
@@ -271,7 +272,14 @@
     scriptBeforeDot: document.getElementById("script-before-dot"),
     scriptAfterDot: document.getElementById("script-after-dot"),
     reqScriptBefore: document.getElementById("req-script-before"),
+    reqScriptBeforeWrap: document.getElementById("req-script-before-wrap"),
+    reqScriptBeforeBackdrop: document.getElementById("req-script-before-backdrop"),
+    reqScriptBeforeHighlight: document.getElementById("req-script-before-highlight"),
     reqScriptAfter: document.getElementById("req-script-after"),
+    reqScriptAfterWrap: document.getElementById("req-script-after-wrap"),
+    reqScriptAfterBackdrop: document.getElementById("req-script-after-backdrop"),
+    reqScriptAfterHighlight: document.getElementById("req-script-after-highlight"),
+    scriptAutocompletePopup: document.getElementById("script-autocomplete-popup"),
     scriptTemplatesToggle: document.getElementById("script-templates-toggle"),
     scriptTemplatesDrawer: document.getElementById("script-templates-drawer"),
     scriptCopyBtn: document.getElementById("script-copy-btn"),
@@ -2372,6 +2380,8 @@
     const scripts = tab.scripts || { beforeRequest: "", afterResponse: "" };
     els.reqScriptBefore.value = scripts.beforeRequest || "";
     els.reqScriptAfter.value = scripts.afterResponse || "";
+    updateScriptHighlight("before");
+    updateScriptHighlight("after");
     updateScriptIndicators();
   }
 
@@ -3729,7 +3739,11 @@
     }
     els.resConsoleCount.textContent = `(${logs.length})`;
     els.resConsoleLog.classList.remove("empty-code");
-    els.resConsoleLog.textContent = logs.join("\n");
+    if (scriptEditorEngine && typeof scriptEditorEngine.highlightConsoleHtml === "function") {
+      els.resConsoleLog.innerHTML = scriptEditorEngine.highlightConsoleHtml(logs);
+    } else {
+      els.resConsoleLog.textContent = logs.join("\n");
+    }
   }
 
   async function sendRequest() {
@@ -4278,7 +4292,6 @@
 
   const sidebarEl = document.querySelector(".sidebar");
   const mainPaneEl = document.querySelector(".main-pane");
-  const rightSidebarEl = document.getElementById("right-sidebar");
   const flowsStudioViewEl = document.getElementById("flows-studio-view");
   let flowsMounted = false;
 
@@ -4429,7 +4442,6 @@
 
       if (sidebarEl) sidebarEl.classList.toggle("hidden", isFlows);
       if (mainPaneEl) mainPaneEl.classList.toggle("hidden", isFlows);
-      if (rightSidebarEl) rightSidebarEl.classList.toggle("hidden", isFlows);
       if (flowsStudioViewEl) flowsStudioViewEl.classList.toggle("hidden", !isFlows);
 
       if (isFlows) {
@@ -4506,42 +4518,6 @@
     const method = isActive ? els.reqMethod.value : tab.method;
     const url = (isActive ? els.reqUrl.value : tab.url || "").trim();
 
-    let targetCol = null;
-    let reqName = tab.name || "Untitled Request";
-
-    if (tab.item?.isLocal) {
-      targetCol =
-        state.localData.collections.find((c) => c.id === tab.collectionId) ||
-        state.localData.collections.find((c) =>
-          (c.items || []).some((it) => it.id === tab.item.id)
-        ) ||
-        state.localData.collections[0];
-    }
-
-    if (!targetCol) {
-      targetCol = state.localData.collections[0];
-      if (!targetCol) {
-        targetCol = localStore.createLocalCollection(state.localData, "My Local Collection");
-      } else if (state.localData.collections.length > 1) {
-        const names = state.localData.collections.map((c, i) => `${i + 1}. ${c.name}`).join("\n");
-        const choice = window.prompt(`Choose collection number to save into:\n${names}`, "1");
-        const idx = Number.parseInt(choice || "", 10) - 1;
-        if (Number.isInteger(idx) && state.localData.collections[idx]) {
-          targetCol = state.localData.collections[idx];
-        } else if (choice === null) {
-          return false;
-        }
-      }
-
-      const defaultName =
-        tab.name && tab.name !== "Untitled Request"
-          ? tab.name
-          : url || "Untitled Request";
-      const prompted = window.prompt("Request name:", defaultName);
-      if (prompted === null) return false;
-      reqName = prompted.trim() || "Untitled Request";
-    }
-
     const bodyState = ensureTabBody(tab);
     let serializedBody = null;
     if (bodyState.mode === "raw" && bodyState.raw) {
@@ -4574,7 +4550,7 @@
               it.url = url;
               it.headers = normalizeKeyValueList(tab.item?.headers);
               it.queryParams = ensureTabParams(tab).filter((p) => p.key || p.value);
-              if (serializedBody !== null) it.body = serializedBody;
+              it.body = serializedBody;
               it.auth = authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : it.auth ?? null;
               it.description = getRequestDocs(tab);
               it.scripts = serializedScripts;
@@ -4592,13 +4568,66 @@
           tab.savedSnapshot = tabDirty ? tabDirty.computeTabSnapshot(tab) : null;
           syncCollectionIntoViewState(editable);
           renderOpenTabs();
+          updateSaveButtonDirtyState();
           return true;
         }
       }
     }
 
+    let targetCol = null;
+    let reqName = tab.name || "Untitled Request";
+
+    const findItemRecursive = (items, itemId) => {
+      if (!Array.isArray(items) || !itemId) return false;
+      for (const it of items) {
+        if (it && it.id === itemId) return true;
+        if (Array.isArray(it?.items) && findItemRecursive(it.items, itemId)) return true;
+      }
+      return false;
+    };
+
+    const isExistingLocal =
+      Boolean(tab.item?.isLocal) ||
+      Boolean(tab.collectionId && state.localData.collections.some((c) => c.id === tab.collectionId));
+
+    if (isExistingLocal) {
+      targetCol =
+        state.localData.collections.find((c) => c.id === tab.collectionId) ||
+        state.localData.collections.find((c) => findItemRecursive(c.items, tab.item?.id)) ||
+        state.localData.collections[0];
+    }
+
+    if (!targetCol) {
+      const inTauri = typeof window !== "undefined" && Boolean(window.__TAURI__);
+      targetCol = state.localData.collections[0];
+      if (!targetCol) {
+        targetCol = localStore.createLocalCollection(state.localData, "My Local Collection");
+      } else if (!inTauri && state.localData.collections.length > 1) {
+        const names = state.localData.collections.map((c, i) => `${i + 1}. ${c.name}`).join("\n");
+        const choice = window.prompt(`Choose collection number to save into:\n${names}`, "1");
+        const idx = Number.parseInt(choice || "", 10) - 1;
+        if (Number.isInteger(idx) && state.localData.collections[idx]) {
+          targetCol = state.localData.collections[idx];
+        } else if (choice === null) {
+          return false;
+        }
+      }
+
+      const defaultName =
+        tab.name && tab.name !== "Untitled Request"
+          ? tab.name
+          : url || "Untitled Request";
+      if (inTauri) {
+        reqName = defaultName;
+      } else {
+        const prompted = window.prompt("Request name:", defaultName);
+        if (prompted === null) return false;
+        reqName = prompted.trim() || "Untitled Request";
+      }
+    }
+
     const saved = localStore.saveRequestToLocalCollection(state.localData, targetCol.id, {
-      id: tab.item?.isLocal ? tab.item.id : undefined,
+      id: isExistingLocal && tab.item?.id ? tab.item.id : undefined,
       name: reqName,
       method,
       url,
@@ -4625,6 +4654,7 @@
       } else {
         renderOpenTabs();
       }
+      updateSaveButtonDirtyState();
       if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
         loadCollections(LOCAL_WORKSPACE_ID);
       }
@@ -5297,12 +5327,32 @@
     editor.focus();
   }
 
+  function updateScriptHighlight(which) {
+    const isAfter = which === "after";
+    const textarea = isAfter ? els.reqScriptAfter : els.reqScriptBefore;
+    const backdrop = isAfter ? els.reqScriptAfterBackdrop : els.reqScriptBeforeBackdrop;
+    const codeEl = isAfter ? els.reqScriptAfterHighlight : els.reqScriptBeforeHighlight;
+    if (!textarea || !backdrop || !codeEl) return;
+    if (scriptEditorEngine && typeof scriptEditorEngine.highlightJsHtml === "function") {
+      codeEl.innerHTML = scriptEditorEngine.highlightJsHtml(textarea.value);
+    } else {
+      codeEl.textContent = textarea.value;
+    }
+    backdrop.scrollTop = textarea.scrollTop;
+    backdrop.scrollLeft = textarea.scrollLeft;
+  }
+
   function updateScriptExampleBar() {
     if (!els.scriptExampleBar || !els.scriptExampleCode) return;
     const editor = getActiveScriptEditor();
     const isEmpty = !editor.value.trim();
     els.scriptExampleBar.classList.toggle("hidden", !isEmpty);
-    els.scriptExampleCode.textContent = getDefaultExampleForPhase(state.activeScriptSubtab);
+    const exampleCode = getDefaultExampleForPhase(state.activeScriptSubtab);
+    if (scriptEditorEngine && typeof scriptEditorEngine.highlightJsHtml === "function") {
+      els.scriptExampleCode.innerHTML = scriptEditorEngine.highlightJsHtml(exampleCode);
+    } else {
+      els.scriptExampleCode.textContent = exampleCode;
+    }
   }
 
   function renderScriptQuickSnippets() {
@@ -5629,7 +5679,12 @@
     const phase = state.activeScriptSubtab;
     const steps = state.scriptBuilderSteps[phase] || [];
     const code = scriptTemplates.generateScriptFromSteps(phase, steps);
-    els.scriptBuilderPreview.textContent = code || "// Add one or more steps above to generate a script";
+    const displayCode = code || "// Add one or more steps above to generate a script";
+    if (scriptEditorEngine && typeof scriptEditorEngine.highlightJsHtml === "function") {
+      els.scriptBuilderPreview.innerHTML = scriptEditorEngine.highlightJsHtml(displayCode);
+    } else {
+      els.scriptBuilderPreview.textContent = displayCode;
+    }
   }
 
   function renderScriptBuilder() {
@@ -5813,8 +5868,10 @@
       btn.classList.add("active");
       const which = btn.dataset.scriptTab;
       state.activeScriptSubtab = which;
-      els.reqScriptBefore.classList.toggle("hidden", which !== "before");
-      els.reqScriptAfter.classList.toggle("hidden", which !== "after");
+      els.reqScriptBeforeWrap.classList.toggle("hidden", which !== "before");
+      els.reqScriptAfterWrap.classList.toggle("hidden", which !== "after");
+      hideScriptAutocomplete();
+      updateScriptHighlight(which);
       renderScriptQuickSnippets();
       renderScriptTemplatesDrawer();
       updateScriptExampleBar();
@@ -5943,23 +6000,222 @@
   renderScriptQuickSnippets();
   updateScriptExampleBar();
 
-  els.reqScriptBefore.addEventListener("input", () => {
-    const active = state.openTabs.find((t) => t.id === state.activeTabId);
-    if (active) {
-      active.scripts = active.scripts || { beforeRequest: "", afterResponse: "" };
-      active.scripts.beforeRequest = els.reqScriptBefore.value;
-    }
-    updateScriptIndicators();
-  });
+  // ── Script Autocomplete Controller ────────────────────────────────────
+  const scriptAcState = {
+    open: false,
+    textarea: null,
+    phase: "before",
+    ctx: null,
+    items: [],
+    activeIndex: 0,
+  };
 
-  els.reqScriptAfter.addEventListener("input", () => {
-    const active = state.openTabs.find((t) => t.id === state.activeTabId);
-    if (active) {
-      active.scripts = active.scripts || { beforeRequest: "", afterResponse: "" };
-      active.scripts.afterResponse = els.reqScriptAfter.value;
+  function hideScriptAutocomplete() {
+    scriptAcState.open = false;
+    scriptAcState.items = [];
+    scriptAcState.ctx = null;
+    if (els.scriptAutocompletePopup) {
+      els.scriptAutocompletePopup.classList.add("hidden");
+      els.scriptAutocompletePopup.innerHTML = "";
     }
-    updateScriptIndicators();
-  });
+  }
+
+  function getCaretCoordinatesInScriptsView(textarea) {
+    const container = textarea.closest(".scripts-code-view");
+    if (!container) return { top: 40, left: 16 };
+    const style = window.getComputedStyle(textarea);
+    const mirror = document.createElement("div");
+    mirror.style.position = "absolute";
+    mirror.style.visibility = "hidden";
+    mirror.style.whiteSpace = "pre-wrap";
+    mirror.style.wordBreak = "break-word";
+    mirror.style.overflow = "hidden";
+    mirror.style.boxSizing = "border-box";
+    mirror.style.width = `${textarea.clientWidth}px`;
+    mirror.style.padding = style.padding;
+    mirror.style.fontFamily = style.fontFamily;
+    mirror.style.fontSize = style.fontSize;
+    mirror.style.lineHeight = style.lineHeight;
+    mirror.style.tabSize = style.tabSize;
+
+    const pos = textarea.selectionStart || 0;
+    mirror.textContent = textarea.value.slice(0, pos);
+    const marker = document.createElement("span");
+    marker.textContent = "\u200b";
+    mirror.appendChild(marker);
+    document.body.appendChild(mirror);
+
+    const taRect = textarea.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const lineHeight = parseFloat(style.lineHeight) || 18;
+    const rawTop = taRect.top - containerRect.top + marker.offsetTop - textarea.scrollTop + lineHeight + 4;
+    const rawLeft = taRect.left - containerRect.left + marker.offsetLeft - textarea.scrollLeft;
+
+    document.body.removeChild(mirror);
+
+    const maxLeft = Math.max(8, container.clientWidth - 260);
+    return {
+      top: Math.max(8, rawTop),
+      left: Math.max(8, Math.min(rawLeft, maxLeft)),
+    };
+  }
+
+  function renderScriptAutocomplete() {
+    const popup = els.scriptAutocompletePopup;
+    if (!popup || !scriptAcState.open || !scriptAcState.items.length) {
+      hideScriptAutocomplete();
+      return;
+    }
+
+    popup.innerHTML = scriptAcState.items
+      .map((item, idx) => {
+        const activeCls = idx === scriptAcState.activeIndex ? " active" : "";
+        const kindCls = `script-ac-kind script-ac-kind-${escapeHtml(item.kind || "prop")}`;
+        return `<div class="script-ac-item${activeCls}" role="option" data-ac-idx="${idx}" aria-selected="${idx === scriptAcState.activeIndex}"><span class="${kindCls}">${escapeHtml(item.kind || "")}</span><span class="script-ac-label">${escapeHtml(item.label)}</span><span class="script-ac-detail">${escapeHtml(item.detail || "")}</span></div>`;
+      })
+      .join("");
+
+    const coords = getCaretCoordinatesInScriptsView(scriptAcState.textarea);
+    popup.style.top = `${coords.top}px`;
+    popup.style.left = `${coords.left}px`;
+    popup.classList.remove("hidden");
+
+    const activeEl = popup.querySelector(".script-ac-item.active");
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function acceptScriptCompletion(index) {
+    if (!scriptAcState.open || !scriptAcState.textarea || !scriptEditorEngine) return;
+    const item = scriptAcState.items[index ?? scriptAcState.activeIndex];
+    if (!item) return;
+    const ta = scriptAcState.textarea;
+    const applied = scriptEditorEngine.applyCompletion(ta.value, scriptAcState.ctx, item);
+    ta.value = applied.value;
+    ta.setSelectionRange(applied.cursorPos, applied.cursorPos);
+    hideScriptAutocomplete();
+    ta.dispatchEvent(new Event("input"));
+    ta.focus();
+    // If the inserted text ends with '.', immediately open member completions
+    if (applied.value.slice(0, applied.cursorPos).endsWith(".")) {
+      triggerScriptAutocomplete(ta, scriptAcState.phase, false);
+    }
+  }
+
+  function triggerScriptAutocomplete(textarea, phase, force = false) {
+    if (!scriptEditorEngine || !els.scriptAutocompletePopup) return;
+    const { merged } = getEffectiveVariables();
+    const variables = Object.keys(merged || {});
+    const ctx = scriptEditorEngine.getScriptCompletions(textarea.value, textarea.selectionStart, {
+      phase,
+      variables,
+      force,
+    });
+    if (!ctx.items.length) {
+      hideScriptAutocomplete();
+      return;
+    }
+    scriptAcState.open = true;
+    scriptAcState.textarea = textarea;
+    scriptAcState.phase = phase;
+    scriptAcState.ctx = ctx;
+    scriptAcState.items = ctx.items.slice(0, 14);
+    scriptAcState.activeIndex = 0;
+    renderScriptAutocomplete();
+  }
+
+  if (els.scriptAutocompletePopup) {
+    els.scriptAutocompletePopup.addEventListener("mousedown", (e) => {
+      const row = e.target.closest(".script-ac-item");
+      if (!row) return;
+      e.preventDefault();
+      acceptScriptCompletion(Number(row.dataset.acIdx));
+    });
+  }
+
+  function bindScriptEditor(textarea, phase) {
+    if (!textarea) return;
+    textarea.addEventListener("input", () => {
+      const active = state.openTabs.find((t) => t.id === state.activeTabId);
+      if (active) {
+        active.scripts = active.scripts || { beforeRequest: "", afterResponse: "" };
+        if (phase === "after") active.scripts.afterResponse = textarea.value;
+        else active.scripts.beforeRequest = textarea.value;
+        refreshTabDirtyState(active);
+      }
+      updateScriptHighlight(phase);
+      updateScriptIndicators();
+      triggerScriptAutocomplete(textarea, phase, false);
+    });
+
+    textarea.addEventListener("scroll", () => {
+      const backdrop = phase === "after" ? els.reqScriptAfterBackdrop : els.reqScriptBeforeBackdrop;
+      if (backdrop) {
+        backdrop.scrollTop = textarea.scrollTop;
+        backdrop.scrollLeft = textarea.scrollLeft;
+      }
+      if (scriptAcState.open && scriptAcState.textarea === textarea) {
+        renderScriptAutocomplete();
+      }
+    });
+
+    textarea.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+        e.preventDefault();
+        triggerScriptAutocomplete(textarea, phase, true);
+        return;
+      }
+
+      if (scriptAcState.open && scriptAcState.textarea === textarea) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          scriptAcState.activeIndex = (scriptAcState.activeIndex + 1) % scriptAcState.items.length;
+          renderScriptAutocomplete();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          scriptAcState.activeIndex =
+            (scriptAcState.activeIndex - 1 + scriptAcState.items.length) % scriptAcState.items.length;
+          renderScriptAutocomplete();
+          return;
+        }
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          acceptScriptCompletion(scriptAcState.activeIndex);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          hideScriptAutocomplete();
+          return;
+        }
+      } else if (e.key === "Tab" && !e.shiftKey) {
+        e.preventDefault();
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        textarea.value = textarea.value.slice(0, start) + "  " + textarea.value.slice(end);
+        textarea.setSelectionRange(start + 2, start + 2);
+        textarea.dispatchEvent(new Event("input"));
+      }
+    });
+
+    textarea.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (scriptAcState.textarea === textarea) hideScriptAutocomplete();
+      }, 120);
+    });
+
+    textarea.addEventListener("click", () => {
+      hideScriptAutocomplete();
+    });
+  }
+
+  bindScriptEditor(els.reqScriptBefore, "before");
+  bindScriptEditor(els.reqScriptAfter, "after");
+  updateScriptHighlight("before");
+  updateScriptHighlight("after");
 
   // Body mode & editor listeners
   document.querySelectorAll('input[name="body-mode"]').forEach((radio) => {
@@ -6499,15 +6755,39 @@
 
   // --- Request Context Menu ---
   const reqCtxMenu = document.getElementById("request-context-menu");
+  const reqCopyAsSubmenu = document.getElementById("req-copy-as-submenu");
+
+  function renderRequestCopyAsSubmenu() {
+    if (!reqCopyAsSubmenu) return;
+    const snippetEngine = window.PostmanCodeSnippetEngine || null;
+    if (!snippetEngine) return;
+    const langs = snippetEngine.getLanguages();
+    reqCopyAsSubmenu.innerHTML = "";
+    for (const lang of langs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ctx-menu-item";
+      btn.dataset.action = "copy-as";
+      btn.dataset.lang = lang.id;
+      btn.setAttribute("role", "menuitem");
+      btn.innerHTML = `<span class="ctx-label">${escapeHtml(lang.label)}</span>`;
+      reqCopyAsSubmenu.appendChild(btn);
+    }
+  }
 
   function closeRequestContextMenu() {
     if (reqCtxMenu) reqCtxMenu.classList.add("hidden");
+    if (reqCopyAsSubmenu) reqCopyAsSubmenu.classList.add("hidden");
     colUiState.contextReq = null;
   }
 
   function openRequestContextMenu(collectionId, requestId, requestName, pathParts, clientX, clientY) {
     if (!reqCtxMenu || !collectionId || !requestId) return;
     closeCollectionContextMenu();
+    if (reqCopyAsSubmenu) {
+      if (!reqCopyAsSubmenu.childElementCount) renderRequestCopyAsSubmenu();
+      reqCopyAsSubmenu.classList.add("hidden");
+    }
     colUiState.contextReq = {
       collectionId,
       requestId,
@@ -6516,17 +6796,121 @@
     };
     reqCtxMenu.classList.remove("hidden");
 
-    const menuWidth = 180;
-    const menuHeight = 130;
+    const menuWidth = 215;
+    const menuHeight = 165;
     const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
     const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
     reqCtxMenu.style.left = `${Math.min(Math.max(8, clientX), maxLeft)}px`;
     reqCtxMenu.style.top = `${Math.min(Math.max(8, clientY), maxTop)}px`;
   }
 
-  async function handleRequestAction(action, ctx) {
+  async function copyRequestAsSnippet(collectionId, requestId, langId) {
+    const snippetEngine = window.PostmanCodeSnippetEngine || null;
+    if (!snippetEngine || !langId) return;
+
+    const openTab = state.openTabs.find((t) => t.kind === "request" && t.id === requestId) || null;
+    const isActiveTab = Boolean(openTab && openTab.id === state.activeTabId);
+    const col = getCollectionObject(collectionId);
+    const storedItem = col ? findRequestItemById(col.items || [], requestId) : null;
+    const sourceReq = openTab?.request || storedItem;
+    if (!sourceReq) return;
+
+    const optResolveVars = document.getElementById("cs-opt-resolve-vars");
+    const optFollowRedirects = document.getElementById("cs-opt-follow-redirects");
+    const optMultiline = document.getElementById("cs-opt-multiline");
+    const optTrimBody = document.getElementById("cs-opt-trim-body");
+
+    const resolveVars = Boolean(optResolveVars?.checked);
+    const effectiveVars = getEffectiveVariables(collectionId).merged;
+    const interpolateFn = resolveVars && engine ? engine.interpolateVariables : null;
+
+    let reqUrl = (isActiveTab ? els.reqUrl?.value : sourceReq.url || "").trim() || "https://example.com";
+    const reqMethod = (isActiveTab ? els.reqMethod?.value : sourceReq.method || "GET") || "GET";
+    let reqHeadersObj = {};
+    for (const h of normalizeKeyValueList(sourceReq.headers)) {
+      reqHeadersObj[h.key] = h.value;
+    }
+
+    if (interpolateFn) {
+      reqUrl = interpolateFn(reqUrl, effectiveVars);
+      const interpolatedHeaders = {};
+      for (const [k, v] of Object.entries(reqHeadersObj)) {
+        interpolatedHeaders[interpolateFn(k, effectiveVars)] = interpolateFn(String(v), effectiveVars);
+      }
+      reqHeadersObj = interpolatedHeaders;
+    }
+
+    if (authEngine) {
+      try {
+        const reqAuth = openTab ? getRequestAuth(openTab) : authEngine.parsePostmanAuth(sourceReq.auth);
+        const colAuth = collectionId ? getCollectionAuth(collectionId) : null;
+        const authRes = await authEngine.applyAuthToRequest({
+          url: reqUrl,
+          headers: reqHeadersObj,
+          auth: reqAuth,
+          collectionAuth: colAuth,
+          vars: resolveVars ? effectiveVars : {},
+          interpolate: interpolateFn,
+        });
+        reqUrl = authRes.url;
+        reqHeadersObj = authRes.headers;
+      } catch {
+        // keep base headers/url if auth fails
+      }
+    }
+
+    let bodyState = null;
+    if (openTab) {
+      bodyState = ensureTabBody(openTab);
+    } else if (bodyEngine) {
+      bodyState = bodyEngine.parsePostmanBody(sourceReq.body);
+    }
+
+    const payload = bodyEngine && bodyState
+      ? bodyEngine.buildRequestBodyPayload(bodyState, resolveVars ? effectiveVars : {}, interpolateFn)
+      : { hasBody: false, bodyText: "", defaultContentType: "" };
+
+    const canSendBody = !["GET", "HEAD"].includes(reqMethod);
+    const hasBody = canSendBody && payload.hasBody;
+    if (hasBody && payload.defaultContentType) {
+      const hasCt = Object.keys(reqHeadersObj).some((k) => k.toLowerCase() === "content-type");
+      if (!hasCt) {
+        reqHeadersObj["Content-Type"] = payload.defaultContentType;
+      }
+    }
+
+    const snippetReq = {
+      method: reqMethod,
+      url: reqUrl,
+      headers: reqHeadersObj,
+      bodyMode: hasBody ? bodyState.mode || "raw" : "none",
+      body: hasBody ? payload.bodyText || "" : "",
+      formFields: hasBody && bodyState.mode === "formdata" ? bodyState.formdata || [] : [],
+      urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? bodyState.urlencoded || [] : [],
+    };
+
+    const options = {
+      followRedirects: optFollowRedirects ? optFollowRedirects.checked : true,
+      multiline: optMultiline ? optMultiline.checked : true,
+      trimBody: optTrimBody ? optTrimBody.checked : false,
+    };
+
+    const code = snippetEngine.generateCodeSnippet(langId, snippetReq, options);
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  async function handleRequestAction(action, ctx, extra) {
     if (!collectionOps || !ctx || !ctx.collectionId || !ctx.requestId) return;
     const { collectionId, requestId, requestName, pathParts } = ctx;
+
+    if (action === "copy-as") {
+      await copyRequestAsSnippet(collectionId, requestId, extra?.lang);
+      return;
+    }
 
     if (action === "rename") {
       openRenameRequestModal(collectionId, requestId, requestName);
@@ -6570,14 +6954,39 @@
   }
 
   if (reqCtxMenu) {
+    renderRequestCopyAsSubmenu();
+
+    reqCtxMenu.querySelectorAll(".ctx-submenu-wrap").forEach((wrap) => {
+      const trigger = wrap.querySelector(".ctx-has-sub");
+      const sub = wrap.querySelector(".ctx-submenu");
+      if (!trigger || !sub) return;
+      wrap.addEventListener("mouseenter", () => {
+        sub.style.top = "-6px";
+        sub.style.left = "calc(100% + 4px)";
+        sub.classList.remove("hidden");
+        const rect = sub.getBoundingClientRect();
+        if (rect.right > window.innerWidth - 8) {
+          sub.style.left = `-${rect.width + 4}px`;
+        }
+        if (rect.bottom > window.innerHeight - 8) {
+          const overflow = rect.bottom - (window.innerHeight - 8);
+          sub.style.top = `${-6 - overflow}px`;
+        }
+      });
+      wrap.addEventListener("mouseleave", () => {
+        sub.classList.add("hidden");
+      });
+    });
+
     reqCtxMenu.addEventListener("click", async (e) => {
       const item = e.target.closest(".ctx-menu-item");
-      if (!item) return;
+      if (!item || item.classList.contains("ctx-has-sub")) return;
       const action = item.dataset.action;
+      const lang = item.dataset.lang;
       const ctx = colUiState.contextReq;
       closeRequestContextMenu();
       if (!ctx || !action) return;
-      await handleRequestAction(action, ctx);
+      await handleRequestAction(action, ctx, { lang });
     });
 
     document.addEventListener("click", (e) => {
@@ -7733,15 +8142,7 @@
   function initSidebarsAndCodeSnippet() {
     const snippetEngine = window.PostmanCodeSnippetEngine || null;
     const leftSidebar = document.getElementById("left-sidebar");
-    const rightSidebar = document.getElementById("right-sidebar");
     const toggleLeftBtn = document.getElementById("toggle-left-sidebar-btn");
-    const toggleRightBtn = document.getElementById("toggle-right-sidebar-btn");
-    const rightCloseBtn = document.getElementById("right-sidebar-close-btn");
-    const rightTabCode = document.getElementById("right-tab-code");
-    const rightTabInfo = document.getElementById("right-tab-info");
-    const rightPanelCode = document.getElementById("right-panel-code");
-    const rightPanelInfo = document.getElementById("right-panel-info");
-    const rightInfoContent = document.getElementById("right-info-content");
 
     const langBtn = document.getElementById("code-snippet-lang-btn");
     const langLabel = document.getElementById("code-snippet-lang-label");
@@ -7757,20 +8158,15 @@
     const optTrimBody = document.getElementById("cs-opt-trim-body");
 
     const LS_LEFT = "postman-lightweight.left-sidebar-open";
-    const LS_RIGHT = "postman-lightweight.right-sidebar-open";
     const LS_LANG = "postman-lightweight.code-snippet-lang";
 
     let leftOpen = true;
-    let rightOpen = true;
     let selectedLang = "curl";
     let lastGeneratedCode = "";
-    let activeRightTab = "code";
 
     try {
       const savedLeft = localStorage.getItem(LS_LEFT);
       if (savedLeft === "0") leftOpen = false;
-      const savedRight = localStorage.getItem(LS_RIGHT);
-      if (savedRight === "0") rightOpen = false;
       const savedLang = localStorage.getItem(LS_LANG);
       if (savedLang && snippetEngine && snippetEngine.getLanguageById(savedLang)) {
         selectedLang = savedLang;
@@ -7791,36 +8187,6 @@
       } catch {
         // ignore
       }
-    }
-
-    function applyRightSidebar(open) {
-      rightOpen = Boolean(open);
-      if (rightSidebar) rightSidebar.classList.toggle("collapsed", !rightOpen);
-      if (toggleRightBtn) {
-        toggleRightBtn.classList.toggle("active", rightOpen);
-        toggleRightBtn.setAttribute("aria-pressed", String(rightOpen));
-      }
-      try {
-        localStorage.setItem(LS_RIGHT, rightOpen ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      if (rightOpen) scheduleCodeSnippetRefresh();
-    }
-
-    function setRightTab(tab) {
-      activeRightTab = tab === "info" ? "info" : "code";
-      if (rightTabCode) {
-        rightTabCode.classList.toggle("active", activeRightTab === "code");
-        rightTabCode.setAttribute("aria-selected", String(activeRightTab === "code"));
-      }
-      if (rightTabInfo) {
-        rightTabInfo.classList.toggle("active", activeRightTab === "info");
-        rightTabInfo.setAttribute("aria-selected", String(activeRightTab === "info"));
-      }
-      if (rightPanelCode) rightPanelCode.classList.toggle("hidden", activeRightTab !== "code");
-      if (rightPanelInfo) rightPanelInfo.classList.toggle("hidden", activeRightTab !== "info");
-      scheduleCodeSnippetRefresh();
     }
 
     function closeLangMenu() {
@@ -7858,7 +8224,7 @@
     }
 
     async function refreshCodeSnippet() {
-      if (!rightOpen || !snippetEngine || !codeEl) return;
+      if (!snippetEngine || !codeEl) return;
 
       const activeTab = getActiveTab();
       const activeCollectionId = activeTab?.collectionId || null;
@@ -7933,25 +8299,6 @@
 
       lastGeneratedCode = snippetEngine.generateCodeSnippet(selectedLang, snippetReq, options);
       codeEl.innerHTML = snippetEngine.highlightSnippetHtml(lastGeneratedCode, selectedLang);
-
-      if (rightInfoContent && activeRightTab === "info") {
-        const headerCount = Object.keys(reqHeadersObj).length;
-        const reqName = (els.activeRequestName?.textContent || "Untitled Request").trim();
-        rightInfoContent.innerHTML = `
-          <div class="right-info-card">
-            <span class="right-info-label">Request</span>
-            <span class="right-info-value">${escapeHtml(reqName)}</span>
-          </div>
-          <div class="right-info-card">
-            <span class="right-info-label">Endpoint</span>
-            <span class="right-info-value">${escapeHtml(reqMethod)} ${escapeHtml(reqUrl)}</span>
-          </div>
-          <div class="right-info-card">
-            <span class="right-info-label">Summary</span>
-            <span class="right-info-value">Headers: ${headerCount} · Body: ${escapeHtml(snippetReq.bodyMode)}</span>
-          </div>
-        `;
-      }
     }
 
     let refreshTimer = null;
@@ -7965,18 +8312,6 @@
 
     if (toggleLeftBtn) {
       toggleLeftBtn.addEventListener("click", () => applyLeftSidebar(!leftOpen));
-    }
-    if (toggleRightBtn) {
-      toggleRightBtn.addEventListener("click", () => applyRightSidebar(!rightOpen));
-    }
-    if (rightCloseBtn) {
-      rightCloseBtn.addEventListener("click", () => applyRightSidebar(false));
-    }
-    if (rightTabCode) {
-      rightTabCode.addEventListener("click", () => setRightTab("code"));
-    }
-    if (rightTabInfo) {
-      rightTabInfo.addEventListener("click", () => setRightTab("info"));
     }
 
     if (langBtn && langMenu) {
@@ -8024,15 +8359,11 @@
       });
     }
 
-    // Keyboard shortcuts matching Postman: Cmd/Ctrl + \ (left), Cmd/Ctrl + Shift + \ (right), Cmd/Ctrl + S (save)
+    // Keyboard shortcuts matching Postman: Cmd/Ctrl + \ (left sidebar), Cmd/Ctrl + S (save)
     document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "\\") {
         e.preventDefault();
-        if (e.shiftKey) {
-          applyRightSidebar(!rightOpen);
-        } else {
-          applyLeftSidebar(!leftOpen);
-        }
+        applyLeftSidebar(!leftOpen);
       } else if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
         const active = getActiveTab();
         if (active && active.kind === "request") {
@@ -8064,8 +8395,7 @@
 
     renderLangMenu();
     applyLeftSidebar(leftOpen);
-    applyRightSidebar(rightOpen);
-    setRightTab("code");
+    scheduleCodeSnippetRefresh();
   }
 
   // =========================================================================

@@ -728,18 +728,25 @@
                           </div>
                           <pre id="script-example-code" class="script-example-code"></pre>
                         </div>
-                        <textarea
-                          id="req-script-before"
-                          class="code-editor script-editor"
-                          placeholder="// Runs before the request is sent — type JS or click Templates / Builder above"
-                          spellcheck="false"
-                        ></textarea>
-                        <textarea
-                          id="req-script-after"
-                          class="code-editor script-editor hidden"
-                          placeholder="// Runs after the response is received — type JS or click Templates / Builder above"
-                          spellcheck="false"
-                        ></textarea>
+                        <div id="req-script-before-wrap" class="code-highlight-wrap has-highlight script-editor-wrap">
+                          <pre id="req-script-before-backdrop" class="code-highlight-backdrop" aria-hidden="true"><code id="req-script-before-highlight"></code></pre>
+                          <textarea
+                            id="req-script-before"
+                            class="code-editor code-highlight-input script-editor"
+                            placeholder="// Runs before the request is sent — type JS or click Templates / Builder above"
+                            spellcheck="false"
+                          ></textarea>
+                        </div>
+                        <div id="req-script-after-wrap" class="code-highlight-wrap has-highlight script-editor-wrap hidden">
+                          <pre id="req-script-after-backdrop" class="code-highlight-backdrop" aria-hidden="true"><code id="req-script-after-highlight"></code></pre>
+                          <textarea
+                            id="req-script-after"
+                            class="code-editor code-highlight-input script-editor"
+                            placeholder="// Runs after the response is received — type JS or click Templates / Builder above"
+                            spellcheck="false"
+                          ></textarea>
+                        </div>
+                        <div id="script-autocomplete-popup" class="script-autocomplete-popup hidden" role="listbox" aria-label="Code suggestions"></div>
                       </div>
                       <div id="scripts-builder-view" class="scripts-builder-view hidden">
                         <div class="script-builder-contract-bar">
@@ -783,6 +790,7 @@
                   <button class="tab" data-tab="res-tests">Test Results <span class="tab-count" id="res-tests-count"></span></button>
                   <button class="tab" data-tab="res-console">Console <span class="tab-count" id="res-console-count"></span></button>
                   <button class="tab" data-tab="res-contracts">Contracts <span class="tab-count" id="res-contracts-count"></span></button>
+                  <button class="tab" data-tab="res-code">Code Snippet</button>
                 </div>
                 <div id="response-stats" class="response-stats hidden">
                   <span id="res-status" class="status-pill"></span>
@@ -822,6 +830,80 @@
                 <div class="tab-panel" id="tab-res-contracts">
                   <div id="res-contracts-list" class="contracts-list">
                     <div class="empty-state">No API contracts saved yet. Send a request and click <strong>Save Contract</strong> to save response, query params, or payload.</div>
+                  </div>
+                </div>
+                <div class="tab-panel" id="tab-res-code">
+                  <div class="code-snippet-panel">
+                    <div class="code-snippet-toolbar">
+                      <div class="code-snippet-dropdown" id="code-snippet-dropdown">
+                        <button
+                          type="button"
+                          id="code-snippet-lang-btn"
+                          class="code-snippet-lang-btn"
+                          aria-haspopup="listbox"
+                          aria-expanded="false"
+                        >
+                          <span id="code-snippet-lang-label">cURL</span>
+                          <svg class="code-snippet-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                          </svg>
+                        </button>
+                        <div
+                          id="code-snippet-lang-menu"
+                          class="code-snippet-lang-menu hidden"
+                          role="listbox"
+                          aria-label="Code snippet language"
+                        ></div>
+                      </div>
+                      <div class="code-snippet-actions">
+                        <button
+                          type="button"
+                          id="code-snippet-settings-btn"
+                          class="right-sidebar-icon-btn"
+                          title="Code snippet settings"
+                          aria-expanded="false"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M6.7 2.2h2.6l.4 1.6c.4.1.8.3 1.1.5l1.5-.6 1.3 2.2-1.2 1.1c.1.3.1.7.1 1s0 .7-.1 1l1.2 1.1-1.3 2.2-1.5-.6c-.3.2-.7.4-1.1.5l-.4 1.6H6.7l-.4-1.6c-.4-.1-.8-.3-1.1-.5l-1.5.6-1.3-2.2 1.2-1.1c-.1-.3-.1-.7-.1-1s0-.7.1-1L2.4 5.9l1.3-2.2 1.5.6c.3-.2.7-.4 1.1-.5l.4-1.6z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+                            <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.2"/>
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          id="code-snippet-copy-btn"
+                          class="right-sidebar-icon-btn"
+                          title="Copy snippet"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.3"/>
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="code-snippet-settings-panel" class="code-snippet-settings hidden">
+                      <label class="code-snippet-setting-row">
+                        <input type="checkbox" id="cs-opt-resolve-vars" />
+                        <span>Resolve <code>{{variables}}</code></span>
+                      </label>
+                      <label class="code-snippet-setting-row">
+                        <input type="checkbox" id="cs-opt-follow-redirects" checked />
+                        <span>Follow redirects</span>
+                      </label>
+                      <label class="code-snippet-setting-row">
+                        <input type="checkbox" id="cs-opt-multiline" checked />
+                        <span>Multiline command</span>
+                      </label>
+                      <label class="code-snippet-setting-row">
+                        <input type="checkbox" id="cs-opt-trim-body" />
+                        <span>Trim request body</span>
+                      </label>
+                    </div>
+
+                    <div class="code-snippet-viewer">
+                      <pre id="code-snippet-output" class="code-snippet-pre"><code id="code-snippet-code"></code></pre>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1061,129 +1143,6 @@
           </div>
         </main>
 
-        <!-- Right Sidebar (Postman-style Code Snippet & Info Panel) -->
-        <aside id="right-sidebar" class="right-sidebar" aria-label="Right sidebar">
-          <div class="right-sidebar-tabs">
-            <div class="right-sidebar-tab-group" role="tablist" aria-label="Right sidebar tools">
-              <button
-                type="button"
-                id="right-tab-code"
-                class="right-sidebar-tab active"
-                role="tab"
-                aria-selected="true"
-                title="Code snippet"
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4M9.2 3L6.8 13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <button
-                type="button"
-                id="right-tab-info"
-                class="right-sidebar-tab"
-                role="tab"
-                aria-selected="false"
-                title="Request info"
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/>
-                  <path d="M8 7.2V11M8 5.2v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-              </button>
-            </div>
-            <button
-              type="button"
-              id="right-sidebar-close-btn"
-              class="right-sidebar-icon-btn"
-              title="Close right sidebar"
-              aria-label="Close right sidebar"
-            >✕</button>
-          </div>
-
-          <!-- Code Snippet Panel -->
-          <div id="right-panel-code" class="right-sidebar-panel">
-            <div class="right-sidebar-heading">Code snippet</div>
-            <div class="code-snippet-toolbar">
-              <div class="code-snippet-dropdown" id="code-snippet-dropdown">
-                <button
-                  type="button"
-                  id="code-snippet-lang-btn"
-                  class="code-snippet-lang-btn"
-                  aria-haspopup="listbox"
-                  aria-expanded="false"
-                >
-                  <span id="code-snippet-lang-label">cURL</span>
-                  <svg class="code-snippet-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                    <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </button>
-                <div
-                  id="code-snippet-lang-menu"
-                  class="code-snippet-lang-menu hidden"
-                  role="listbox"
-                  aria-label="Code snippet language"
-                ></div>
-              </div>
-              <div class="code-snippet-actions">
-                <button
-                  type="button"
-                  id="code-snippet-settings-btn"
-                  class="right-sidebar-icon-btn"
-                  title="Code snippet settings"
-                  aria-expanded="false"
-                >
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M6.7 2.2h2.6l.4 1.6c.4.1.8.3 1.1.5l1.5-.6 1.3 2.2-1.2 1.1c.1.3.1.7.1 1s0 .7-.1 1l1.2 1.1-1.3 2.2-1.5-.6c-.3.2-.7.4-1.1.5l-.4 1.6H6.7l-.4-1.6c-.4-.1-.8-.3-1.1-.5l-1.5.6-1.3-2.2 1.2-1.1c-.1-.3-.1-.7-.1-1s0-.7.1-1L2.4 5.9l1.3-2.2 1.5.6c.3-.2.7-.4 1.1-.5l.4-1.6z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-                    <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.2"/>
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  id="code-snippet-copy-btn"
-                  class="right-sidebar-icon-btn"
-                  title="Copy snippet"
-                >
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
-                    <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.3"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div id="code-snippet-settings-panel" class="code-snippet-settings hidden">
-              <label class="code-snippet-setting-row">
-                <input type="checkbox" id="cs-opt-resolve-vars" />
-                <span>Resolve <code>{{variables}}</code></span>
-              </label>
-              <label class="code-snippet-setting-row">
-                <input type="checkbox" id="cs-opt-follow-redirects" checked />
-                <span>Follow redirects</span>
-              </label>
-              <label class="code-snippet-setting-row">
-                <input type="checkbox" id="cs-opt-multiline" checked />
-                <span>Multiline command</span>
-              </label>
-              <label class="code-snippet-setting-row">
-                <input type="checkbox" id="cs-opt-trim-body" />
-                <span>Trim request body</span>
-              </label>
-            </div>
-
-            <div class="code-snippet-viewer">
-              <pre id="code-snippet-output" class="code-snippet-pre"><code id="code-snippet-code"></code></pre>
-            </div>
-          </div>
-
-          <!-- Request Info Panel -->
-          <div id="right-panel-info" class="right-sidebar-panel hidden">
-            <div class="right-sidebar-heading">Request info</div>
-            <div id="right-info-content" class="right-info-content">
-              <div class="empty-state">Select or edit a request to inspect its summary.</div>
-            </div>
-          </div>
-        </aside>
-
         <!-- Postman Flows / API Journey Studio -->
         <section id="flows-studio-view" class="flows-studio-view hidden" aria-label="Postman Flows Studio"></section>
       </div>
@@ -1209,20 +1168,6 @@
         </div>
         <div class="statusbar-right">
           <button id="status-precheck-btn" class="statusbar-link">CLI Setup Check</button>
-          <span class="statusbar-divider" aria-hidden="true"></span>
-          <button
-            type="button"
-            id="toggle-right-sidebar-btn"
-            class="statusbar-icon-btn active"
-            title="Toggle Right Sidebar (⌘⇧\)"
-            aria-label="Toggle Right Sidebar"
-            aria-pressed="true"
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.8" stroke="currentColor" stroke-width="1.3"/>
-              <path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/>
-            </svg>
-          </button>
         </div>
       </footer>
     </div>
@@ -1400,6 +1345,13 @@
       <button type="button" class="ctx-menu-item" data-action="duplicate" role="menuitem">
         <span class="ctx-label">Duplicate</span>
       </button>
+      <div class="ctx-submenu-wrap">
+        <button type="button" class="ctx-menu-item ctx-has-sub" data-submenu="copy-as" role="menuitem" aria-haspopup="menu">
+          <span class="ctx-label">Copy as</span>
+          <span class="ctx-chevron">›</span>
+        </button>
+        <div id="req-copy-as-submenu" class="ctx-submenu ctx-submenu-scroll hidden" role="menu" aria-label="Copy request as code snippet"></div>
+      </div>
       <div class="ctx-sep"></div>
       <button type="button" class="ctx-menu-item ctx-danger" data-action="delete" role="menuitem">
         <span class="ctx-label">Delete</span>
@@ -1725,6 +1677,7 @@
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
     <script src="script-templates.js"></script>
+    <script src="script-editor-engine.js"></script>
     <script src="body-engine.js"></script>
     <script src="body-search.js"></script>
     <script src="auth-engine.js"></script>

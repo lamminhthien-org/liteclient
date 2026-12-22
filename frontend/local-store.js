@@ -61,8 +61,8 @@
     const col = data.collections.find((c) => c.id === collectionId);
     if (!col) return null;
 
-    const reqId = reqInput.id && String(reqInput.id).startsWith("local-req-")
-      ? reqInput.id
+    const reqId = reqInput.id
+      ? String(reqInput.id)
       : `local-req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const item = {
@@ -80,10 +80,22 @@
       scripts: reqInput.scripts ?? null,
     };
 
-    const existingIdx = col.items.findIndex((i) => i.id === reqId);
-    if (existingIdx >= 0) {
-      col.items[existingIdx] = item;
-    } else {
+    const replaceRecursive = (items) => {
+      if (!Array.isArray(items)) return false;
+      for (let i = 0; i < items.length; i += 1) {
+        if (items[i] && items[i].id === reqId) {
+          items[i] = item;
+          return true;
+        }
+        if (Array.isArray(items[i]?.items) && replaceRecursive(items[i].items)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (!Array.isArray(col.items)) col.items = [];
+    if (!replaceRecursive(col.items)) {
       col.items.push(item);
     }
     return item;
