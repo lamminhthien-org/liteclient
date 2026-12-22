@@ -46,6 +46,9 @@
     "status-200": `pm.test("Status code is 200", () => {\n  pm.expect(pm.response.code).to.equal(200);\n});`,
   };
 
+  const scriptTemplates = window.ScriptTemplates || null;
+  const responseHistoryMod = window.ResponseHistory || null;
+
   const state = {
     isLoggedIn: false,
     isOfflineMode: Boolean(persistedLocal.preferOffline),
@@ -106,13 +109,18 @@
     recentlyClosedTabs: tabHistory ? tabHistory.loadRecentlyClosed() : [],
     activeTabId: null,
     activeScriptSubtab: "before", // "before" | "after"
+    activeScriptMode: "code", // "code" | "builder"
+    scriptBuilderSteps: { before: [], after: [] },
     environments: persistedLocal.environments || {
       default: { name: "Default Env", vars: {} },
       local: { name: "Local Dev", vars: { baseUrl: "http://127.0.0.1:4321" } },
       staging: { name: "Staging", vars: { baseUrl: "https://staging.example.com" } },
     },
     activeEnvKey: "default",
-    history: [], // { method, url, status, durationMs, time }
+    history: responseHistoryMod ? responseHistoryMod.loadHistory() : [], // persisted response history
+    localContracts: responseHistoryMod ? responseHistoryMod.loadLocalContracts() : [],
+    lastExecution: null,
+    pendingContractSource: null,
     filterText: "",
   };
 
@@ -264,7 +272,38 @@
     scriptAfterDot: document.getElementById("script-after-dot"),
     reqScriptBefore: document.getElementById("req-script-before"),
     reqScriptAfter: document.getElementById("req-script-after"),
+    scriptTemplatesToggle: document.getElementById("script-templates-toggle"),
+    scriptTemplatesDrawer: document.getElementById("script-templates-drawer"),
+    scriptCopyBtn: document.getElementById("script-copy-btn"),
+    scriptsCodeView: document.getElementById("scripts-code-view"),
+    scriptsBuilderView: document.getElementById("scripts-builder-view"),
+    scriptQuickSnippets: document.getElementById("script-quick-snippets"),
+    scriptExampleBar: document.getElementById("script-example-bar"),
+    scriptExampleCode: document.getElementById("script-example-code"),
+    scriptExampleCopyBtn: document.getElementById("script-example-copy-btn"),
+    scriptExampleUseBtn: document.getElementById("script-example-use-btn"),
+    scriptBuilderActionSelect: document.getElementById("script-builder-action-select"),
+    scriptBuilderAddBtn: document.getElementById("script-builder-add-btn"),
+    scriptBuilderSteps: document.getElementById("script-builder-steps"),
+    scriptBuilderPreview: document.getElementById("script-builder-preview"),
+    scriptBuilderCopyBtn: document.getElementById("script-builder-copy-btn"),
+    scriptBuilderAppendBtn: document.getElementById("script-builder-append-btn"),
+    scriptBuilderApplyBtn: document.getElementById("script-builder-apply-btn"),
+    scriptBuilderContractSelect: document.getElementById("script-builder-contract-select"),
+    scriptBuilderFromContractBtn: document.getElementById("script-builder-from-contract-btn"),
     responseStats: document.getElementById("response-stats"),
+    saveContractBtn: document.getElementById("save-contract-btn"),
+    resContractsCount: document.getElementById("res-contracts-count"),
+    resContractsList: document.getElementById("res-contracts-list"),
+    saveContractModal: document.getElementById("save-contract-modal"),
+    saveContractModalClose: document.getElementById("save-contract-modal-close"),
+    contractTargetInfo: document.getElementById("contract-target-info"),
+    contractNameInput: document.getElementById("contract-name-input"),
+    contractIncParams: document.getElementById("contract-inc-params"),
+    contractIncPayload: document.getElementById("contract-inc-payload"),
+    contractIncResponse: document.getElementById("contract-inc-response"),
+    contractCancelBtn: document.getElementById("contract-cancel-btn"),
+    contractConfirmBtn: document.getElementById("contract-confirm-btn"),
     resStatus: document.getElementById("res-status"),
     resTime: document.getElementById("res-time"),
     resSize: document.getElementById("res-size"),
@@ -2355,19 +2394,82 @@
     activateTab(id);
   }
 
+  function restoreHistoryEntry(entry) {
+    if (!entry) return;
+    els.reqMethod.value = entry.method || "GET";
+    els.reqUrl.value = entry.url || "";
+    if (Array.isArray(entry.queryParams)) {
+      syncQueryParamsFromUrl();
+    }
+    if (Array.isArray(entry.requestHeaders) && entry.requestHeaders.length > 0) {
+      renderEditableHeaders(entry.requestHeaders);
+    }
+    if (entry.requestBody && entry.requestBody.mode && entry.requestBody.mode !== "none") {
+      applyBodyToUi(entry.requestBody);
+    }
+    // Restore saved response into Response panel
+    state.lastExecution = entry;
+    els.responseStats.classList.remove("hidden");
+    const ok = entry.status >= 200 && entry.status < 300;
+    els.resStatus.textContent = `${entry.status || 0} ${entry.statusText || ""}`.trim();
+    els.resStatus.className = `status-pill ${ok ? "status-ok" : "status-err"}`;
+    els.resTime.textContent = `${entry.durationMs || 0} ms`;
+    const bodyStr = entry.responseBody || "";
+    els.resSize.textContent = `${new Blob([bodyStr]).size} B`;
+    let formatted = bodyStr;
+    let isJson = false;
+    try {
+      const parsed = JSON.parse(bodyStr);
+      formatted = JSON.stringify(parsed, null, 2);
+      isJson = true;
+    } catch (_) {
+      // plain text
+    }
+    if (isJson && bodyEngine && typeof bodyEngine.highlightJsonHtml === "function") {
+      setResponseBodyContent(bodyEngine.highlightJsonHtml(formatted), { isHtml: true, isEmpty: false });
+    } else {
+      setResponseBodyContent(formatted || "(empty response body)", { isHtml: false, isEmpty: !formatted });
+    }
+    const resHeaders = Array.isArray(entry.responseHeaders) ? entry.responseHeaders : [];
+    els.resHeadersCount.textContent = resHeaders.length ? `(${resHeaders.length})` : "";
+    renderKeyValueTable(els.resHeadersTable, resHeaders, "No response headers.");
+  }
+
   function renderHistory() {
     if (!state.history.length) {
       els.historyList.innerHTML = `<div class="empty-state">Requests you send will appear here.</div>`;
       return;
     }
     els.historyList.innerHTML = "";
+    const bar = document.createElement("div");
+    bar.className = "history-header-bar";
+    bar.innerHTML = `<span>${state.history.length} saved response(s)</span><button type="button" class="btn btn-ghost btn-xs" id="clear-history-btn">Clear</button>`;
+    bar.querySelector("#clear-history-btn").addEventListener("click", () => {
+      state.history = [];
+      if (responseHistoryMod) responseHistoryMod.saveHistory([]);
+      renderHistory();
+    });
+    els.historyList.appendChild(bar);
+
     for (const entry of state.history) {
       const row = document.createElement("div");
-      row.className = "tree-row";
-      row.innerHTML = `<span class="method-badge method-${escapeHtml(entry.method)}">${escapeHtml(entry.method)}</span><span class="tree-label">${escapeHtml(entry.url)}</span>`;
-      row.addEventListener("click", () => {
-        els.reqMethod.value = entry.method;
-        els.reqUrl.value = entry.url;
+      row.className = "tree-row history-row";
+      const ok = entry.status >= 200 && entry.status < 300;
+      row.innerHTML = `
+        <span class="method-badge method-${escapeHtml(entry.method)}">${escapeHtml(entry.method)}</span>
+        <span class="tree-label" title="${escapeHtml(entry.url)}">${escapeHtml(entry.url)}</span>
+        <span class="history-meta">
+          <span class="history-status ${ok ? "is-ok" : "is-err"}">${escapeHtml(String(entry.status || ""))}</span>
+          <button type="button" class="btn btn-ghost btn-xs history-contract-btn" title="Save as API Contract">Contract</button>
+        </span>
+      `;
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".history-contract-btn")) return;
+        restoreHistoryEntry(entry);
+      });
+      row.querySelector(".history-contract-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openSaveContractModal(entry);
       });
       els.historyList.appendChild(row);
     }
@@ -3588,6 +3690,9 @@
     els.scriptBeforeDot.classList.toggle("hidden", !hasBefore);
     els.scriptAfterDot.classList.toggle("hidden", !hasAfter);
     els.scriptsDot.classList.toggle("hidden", !(hasBefore || hasAfter));
+    if (typeof updateScriptExampleBar === "function") {
+      updateScriptExampleBar();
+    }
   }
 
   function renderTestResults(tests, scriptErrors) {
@@ -3879,15 +3984,43 @@
       renderTestResults(allTests, scriptErrors);
       renderConsoleLogs(allLogs);
 
-      state.history.unshift({
+      const activeReqTab = getActiveTab();
+      const parsedQueryParams = bodyEngine && typeof bodyEngine.parseQueryParamsFromUrl === "function"
+        ? bodyEngine.parseQueryParamsFromUrl(reqUrl)
+        : [];
+      const historyInput = {
         method: reqMethod,
         url: reqUrl,
+        requestName: activeReqTab ? activeReqTab.name : "",
+        collectionId: activeCollectionId || null,
+        requestId: activeReqTab ? activeReqTab.id : null,
+        queryParams: parsedQueryParams,
+        requestHeaders: reqHeadersObj,
+        requestBody: {
+          mode: state.activeBody ? state.activeBody.mode : (reqBodyText ? "raw" : "none"),
+          raw: reqBodyText || "",
+          language: (state.activeBody && state.activeBody.language) || "json",
+        },
         status: response.status,
+        statusText: response.statusText || "",
         durationMs: response.durationMs,
+        responseHeaders: resHeaders,
+        responseBody: decodedText,
         time: new Date().toLocaleTimeString(),
-      });
-      if (state.history.length > 50) state.history.pop();
+      };
+      if (responseHistoryMod) {
+        const resRecord = responseHistoryMod.recordHistoryEntry(state.history, historyInput, {
+          storage: localStorage,
+        });
+        state.history = resRecord.history;
+        state.lastExecution = resRecord.entry;
+      } else {
+        state.history.unshift(historyInput);
+        if (state.history.length > 50) state.history.pop();
+        state.lastExecution = historyInput;
+      }
       renderHistory();
+      renderContractsTab();
     } catch (err) {
       els.responseStats.classList.add("hidden");
       setResponseBodyContent(`Request failed:\n${err}`, { isHtml: false, isEmpty: false });
@@ -4414,6 +4547,55 @@
     if (bodyState.mode === "raw" && bodyState.raw) {
       serializedBody = { type: "text", content: bodyState.raw };
     }
+    const serializedScripts = scriptTemplates
+      ? scriptTemplates.serializeScriptsForStorage(tab.scripts)
+      : (() => {
+          const b = String(tab.scripts?.beforeRequest || "").trim();
+          const a = String(tab.scripts?.afterResponse || "").trim();
+          if (!b && !a) return null;
+          const out = {};
+          if (b) out.beforeRequest = b;
+          if (a) out.afterResponse = a;
+          return out;
+        })();
+
+    // If this is a Postman Cloud request in an active cloud workspace, update the cloud collection & push via Postman CLI
+    if (tab.item && !tab.item.isLocal && tab.collectionId && isCloudWorkspaceActive()) {
+      const colObj = state.collectionDetails.get(tab.collectionId);
+      if (colObj) {
+        const editable = JSON.parse(JSON.stringify(colObj));
+        const targetId = tab.item.id;
+        let updatedItem = null;
+        const patchInItems = (items) => {
+          if (!Array.isArray(items)) return false;
+          for (const it of items) {
+            if (it && it.id === targetId) {
+              it.method = method;
+              it.url = url;
+              it.headers = normalizeKeyValueList(tab.item?.headers);
+              it.queryParams = ensureTabParams(tab).filter((p) => p.key || p.value);
+              if (serializedBody !== null) it.body = serializedBody;
+              it.auth = authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : it.auth ?? null;
+              it.description = getRequestDocs(tab);
+              it.scripts = serializedScripts;
+              updatedItem = it;
+              return true;
+            }
+            if (Array.isArray(it?.items) && patchInItems(it.items)) return true;
+          }
+          return false;
+        };
+        if (patchInItems(editable.items)) {
+          tab.method = method;
+          tab.url = url;
+          tab.item = updatedItem;
+          tab.savedSnapshot = tabDirty ? tabDirty.computeTabSnapshot(tab) : null;
+          syncCollectionIntoViewState(editable);
+          renderOpenTabs();
+          return true;
+        }
+      }
+    }
 
     const saved = localStore.saveRequestToLocalCollection(state.localData, targetCol.id, {
       id: tab.item?.isLocal ? tab.item.id : undefined,
@@ -4425,6 +4607,7 @@
       body: serializedBody,
       auth: authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : null,
       description: getRequestDocs(tab),
+      scripts: serializedScripts,
     });
 
     if (saved) {
@@ -5063,7 +5246,567 @@
     renderEnvVars();
   });
 
-  // Scripts sub-tabs & editors
+  // Scripts sub-tabs, templates, copy, & low-code visual builder
+  async function copyTextWithFeedback(text, btn) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch (__) {
+        // ignore
+      }
+      document.body.removeChild(ta);
+    }
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => {
+        btn.textContent = orig;
+      }, 1200);
+    }
+  }
+
+  function getActiveScriptEditor() {
+    return state.activeScriptSubtab === "after" ? els.reqScriptAfter : els.reqScriptBefore;
+  }
+
+  function getDefaultExampleForPhase(phase) {
+    if (phase === "after") {
+      return `pm.test("Status code is 200", () => {\n  pm.expect(pm.response.code).to.equal(200);\n});`;
+    }
+    return `pm.environment.set("timestamp", String(Date.now()));`;
+  }
+
+  function insertCodeIntoActiveScript(code, { replace = false } = {}) {
+    if (!code) return;
+    const editor = getActiveScriptEditor();
+    if (replace || !editor.value.trim()) {
+      editor.value = `${code.trimEnd()}\n`;
+    } else {
+      editor.value = `${editor.value.trimEnd()}\n\n${code.trimEnd()}\n`;
+    }
+    editor.dispatchEvent(new Event("input"));
+    editor.focus();
+  }
+
+  function updateScriptExampleBar() {
+    if (!els.scriptExampleBar || !els.scriptExampleCode) return;
+    const editor = getActiveScriptEditor();
+    const isEmpty = !editor.value.trim();
+    els.scriptExampleBar.classList.toggle("hidden", !isEmpty);
+    els.scriptExampleCode.textContent = getDefaultExampleForPhase(state.activeScriptSubtab);
+  }
+
+  function renderScriptQuickSnippets() {
+    if (!els.scriptQuickSnippets || !scriptTemplates) return;
+    const list = scriptTemplates.getTemplatesForPhase(state.activeScriptSubtab).slice(0, 4);
+    els.scriptQuickSnippets.innerHTML = `<span class="snippets-label">Quick Insert:</span>`;
+    for (const tpl of list) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "snippet-btn";
+      btn.textContent = tpl.name;
+      btn.title = tpl.description;
+      btn.addEventListener("click", () => insertCodeIntoActiveScript(tpl.code));
+      els.scriptQuickSnippets.appendChild(btn);
+    }
+  }
+
+  function findRequestItemById(items, reqId) {
+    if (!Array.isArray(items) || !reqId) return null;
+    for (const item of items) {
+      if (!item) continue;
+      if (item.id === reqId) return item;
+      if (Array.isArray(item.items)) {
+        const found = findRequestItemById(item.items, reqId);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function getAvailableContracts() {
+    const out = [];
+    const seen = new Set();
+    const activeTab = getActiveTab();
+    if (activeTab && activeTab.collectionId && responseHistoryMod) {
+      const col = getCollectionObject(activeTab.collectionId);
+      const item = col ? findRequestItemById(col.items || [], activeTab.id) : null;
+      const rawExamples = item && Array.isArray(item.examples) ? item.examples : [];
+      for (const ex of rawExamples) {
+        const c = responseHistoryMod.postmanExampleToContract(ex, {
+          collectionId: activeTab.collectionId,
+          requestId: activeTab.id,
+        });
+        if (c && !seen.has(c.id)) {
+          seen.add(c.id);
+          out.push(c);
+        }
+      }
+    }
+    for (const c of state.localContracts || []) {
+      if (c && !seen.has(c.id)) {
+        seen.add(c.id);
+        out.push(c);
+      }
+    }
+    return out;
+  }
+
+  function applyContractToRequest(contract) {
+    if (!contract || !contract.request) return;
+    const req = contract.request;
+    if (req.method) els.reqMethod.value = req.method;
+    if (req.url) {
+      let targetUrl = req.url;
+      if (
+        contract.includeQueryParams !== false &&
+        Array.isArray(req.queryParams) &&
+        req.queryParams.length > 0 &&
+        bodyEngine &&
+        typeof bodyEngine.buildUrlWithQueryParams === "function"
+      ) {
+        targetUrl = bodyEngine.buildUrlWithQueryParams(req.url, req.queryParams);
+      }
+      els.reqUrl.value = targetUrl;
+      syncQueryParamsFromUrl();
+    }
+    if (contract.includePayload !== false && req.body && req.body.raw) {
+      applyBodyToUi(req.body);
+    }
+  }
+
+  async function deleteContract(contract) {
+    if (!contract) return;
+    if (contract.collectionId && contract.requestId) {
+      const editable = await ensureEditableCollection(contract.collectionId);
+      if (editable) {
+        const item = findRequestItemById(editable.items || [], contract.requestId);
+        if (item && Array.isArray(item.examples)) {
+          item.examples = item.examples.filter((ex) => ex && ex.id !== contract.id);
+          syncCollectionIntoViewState(editable);
+        }
+      }
+    }
+    state.localContracts = (state.localContracts || []).filter((c) => c.id !== contract.id);
+    if (responseHistoryMod) responseHistoryMod.saveLocalContracts(state.localContracts);
+    renderContractsTab();
+    renderScriptTemplatesDrawer();
+    renderScriptBuilderContractOptions();
+  }
+
+  function renderContractsTab() {
+    if (!els.resContractsList) return;
+    const contracts = getAvailableContracts();
+    if (els.resContractsCount) {
+      els.resContractsCount.textContent = contracts.length ? `(${contracts.length})` : "";
+    }
+    if (!contracts.length) {
+      els.resContractsList.innerHTML = `<div class="empty-state">No API contracts saved yet. Send a request and click <strong>Save Contract</strong> to save response, query params, or payload.</div>`;
+      return;
+    }
+    els.resContractsList.innerHTML = "";
+    for (const c of contracts) {
+      const card = document.createElement("div");
+      card.className = "contract-card";
+      const badges = [];
+      if (c.collectionId) badges.push(isCloudWorkspaceActive() ? "Postman Cloud" : "Collection");
+      else badges.push("Local");
+      if (c.includeQueryParams && c.request?.queryParams?.length) {
+        badges.push(`${c.request.queryParams.length} Query Param(s)`);
+      }
+      if (c.includePayload && c.request?.body?.raw) badges.push("Payload");
+      if (c.includeResponse && c.response) {
+        badges.push(`HTTP ${c.response.status}`);
+        if (c.schema?.responseFields?.length) {
+          badges.push(`${c.schema.responseFields.length} Field(s)`);
+        }
+      }
+      card.innerHTML = `
+        <div class="contract-card-head">
+          <span class="contract-card-title">
+            <span class="method-badge method-${escapeHtml(c.request?.method || "GET")}">${escapeHtml(c.request?.method || "GET")}</span>
+            ${escapeHtml(c.name)}
+          </span>
+          <div class="contract-card-actions">
+            <button type="button" class="btn btn-ghost btn-xs contract-load-btn">Load Request</button>
+            <button type="button" class="btn btn-ghost btn-xs contract-snippet-btn">Use in Script Builder</button>
+            <button type="button" class="btn btn-ghost btn-xs contract-del-btn">Delete</button>
+          </div>
+        </div>
+        <div class="contract-card-badges">${badges.map((b) => `<span class="contract-badge">${escapeHtml(b)}</span>`).join("")}</div>
+      `;
+      card.querySelector(".contract-load-btn").addEventListener("click", () => applyContractToRequest(c));
+      card.querySelector(".contract-snippet-btn").addEventListener("click", () => {
+        if (!scriptTemplates) return;
+        const phase = state.activeScriptSubtab;
+        const genSteps = scriptTemplates.buildBuilderStepsFromContract(c, phase);
+        if (genSteps.length > 0) {
+          state.scriptBuilderSteps[phase] = [...(state.scriptBuilderSteps[phase] || []), ...genSteps];
+        }
+        setScriptMode("builder");
+        const scriptsTabBtn = document.querySelector('.panel.request-panel .tab[data-tab="scripts"]');
+        if (scriptsTabBtn) scriptsTabBtn.click();
+      });
+      card.querySelector(".contract-del-btn").addEventListener("click", () => deleteContract(c));
+      els.resContractsList.appendChild(card);
+    }
+  }
+
+  function openSaveContractModal(source = null) {
+    if (!els.saveContractModal) return;
+    const src = source || state.lastExecution;
+    if (!src) {
+      window.alert("Send a request first before saving an API contract.");
+      return;
+    }
+    state.pendingContractSource = src;
+    const activeTab = getActiveTab();
+    const targetColId = src.collectionId || (activeTab ? activeTab.collectionId : null);
+    const isCloud = Boolean(targetColId && isCloudWorkspaceActive());
+    if (els.contractTargetInfo) {
+      els.contractTargetInfo.textContent = isCloud
+        ? "This contract will be attached to the request and synced directly to Postman Cloud."
+        : targetColId
+          ? "This contract will be saved to the request in your local collection."
+          : "This scratch request is not in a collection yet — the contract will be saved locally and available in Script Builder.";
+    }
+    if (els.contractNameInput) {
+      const pathPart = (() => {
+        try {
+          return new URL(src.url).pathname;
+        } catch (_) {
+          return src.url || "";
+        }
+      })();
+      els.contractNameInput.value = `${src.status || 200} ${src.method || "GET"} ${pathPart}`.trim();
+    }
+    if (els.contractIncParams) els.contractIncParams.checked = true;
+    if (els.contractIncPayload) els.contractIncPayload.checked = Boolean(src.requestBody && src.requestBody.raw);
+    if (els.contractIncResponse) els.contractIncResponse.checked = true;
+    els.saveContractModal.classList.remove("hidden");
+  }
+
+  function closeSaveContractModal() {
+    if (els.saveContractModal) els.saveContractModal.classList.add("hidden");
+    state.pendingContractSource = null;
+  }
+
+  async function saveContractFromModal() {
+    if (!responseHistoryMod || !state.pendingContractSource) return;
+    const src = state.pendingContractSource;
+    const activeTab = getActiveTab();
+    const targetColId = src.collectionId || (activeTab ? activeTab.collectionId : null);
+    const targetReqId = src.requestId || (activeTab ? activeTab.id : null);
+
+    const contract = responseHistoryMod.buildApiContract({
+      name: els.contractNameInput ? els.contractNameInput.value.trim() : "",
+      method: src.method,
+      url: src.url,
+      collectionId: targetColId,
+      requestId: targetReqId,
+      includeQueryParams: els.contractIncParams ? els.contractIncParams.checked : true,
+      includePayload: els.contractIncPayload ? els.contractIncPayload.checked : true,
+      includeResponse: els.contractIncResponse ? els.contractIncResponse.checked : true,
+      queryParams: src.queryParams || [],
+      requestHeaders: src.requestHeaders || [],
+      requestBody: src.requestBody || null,
+      responseStatus: src.status,
+      responseStatusText: src.statusText,
+      responseHeaders: src.responseHeaders || [],
+      responseBody: src.responseBody || "",
+    });
+
+    if (targetColId && targetReqId) {
+      const editable = await ensureEditableCollection(targetColId);
+      if (editable) {
+        const item = findRequestItemById(editable.items || [], targetReqId);
+        if (item) {
+          const example = responseHistoryMod.contractToPostmanExample(contract);
+          item.examples = Array.isArray(item.examples) ? [...item.examples, example] : [example];
+          syncCollectionIntoViewState(editable);
+        }
+      }
+    } else {
+      state.localContracts = [contract, ...(state.localContracts || [])];
+      responseHistoryMod.saveLocalContracts(state.localContracts);
+    }
+
+    closeSaveContractModal();
+    renderContractsTab();
+    renderScriptTemplatesDrawer();
+    renderScriptBuilderContractOptions();
+  }
+
+  function renderScriptBuilderContractOptions() {
+    if (!els.scriptBuilderContractSelect) return;
+    const contracts = getAvailableContracts();
+    const prev = els.scriptBuilderContractSelect.value;
+    els.scriptBuilderContractSelect.innerHTML =
+      `<option value="">Use saved API Contract as snippet (${contracts.length})...</option>` +
+      contracts
+        .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+        .join("");
+    if (prev && contracts.some((c) => c.id === prev)) {
+      els.scriptBuilderContractSelect.value = prev;
+    }
+    if (els.scriptBuilderFromContractBtn) {
+      els.scriptBuilderFromContractBtn.disabled = !els.scriptBuilderContractSelect.value;
+    }
+  }
+
+  function renderScriptTemplatesDrawer() {
+    if (!els.scriptTemplatesDrawer || !scriptTemplates) return;
+    const baseList = scriptTemplates.getTemplatesForPhase(state.activeScriptSubtab);
+    const contractSnippets = [];
+    if (typeof scriptTemplates.buildContractSnippets === "function") {
+      for (const c of getAvailableContracts()) {
+        contractSnippets.push(...scriptTemplates.buildContractSnippets(c, state.activeScriptSubtab));
+      }
+    }
+    const list = [...contractSnippets, ...baseList];
+    els.scriptTemplatesDrawer.innerHTML = "";
+    for (const tpl of list) {
+      const card = document.createElement("div");
+      card.className = "script-template-card";
+      card.innerHTML = `
+        <div class="script-template-card-head">
+          <span class="script-template-name">${escapeHtml(tpl.name)}</span>
+          <span class="script-template-cat">${escapeHtml(tpl.category)}</span>
+        </div>
+        <div class="script-template-desc">${escapeHtml(tpl.description)}</div>
+        <pre class="script-template-preview">${escapeHtml(tpl.code)}</pre>
+        <div class="script-template-actions">
+          <button type="button" class="snippet-btn tpl-copy-btn">Copy</button>
+          <button type="button" class="snippet-btn snippet-btn-accent tpl-insert-btn">Insert</button>
+        </div>
+      `;
+      const copyBtn = card.querySelector(".tpl-copy-btn");
+      const insertBtn = card.querySelector(".tpl-insert-btn");
+      copyBtn.addEventListener("click", () => copyTextWithFeedback(tpl.code, copyBtn));
+      insertBtn.addEventListener("click", () => {
+        setScriptMode("code");
+        insertCodeIntoActiveScript(tpl.code);
+      });
+      els.scriptTemplatesDrawer.appendChild(card);
+    }
+  }
+
+  function setScriptMode(mode) {
+    state.activeScriptMode = mode === "builder" ? "builder" : "code";
+    document.querySelectorAll(".scripts-mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.scriptMode === state.activeScriptMode);
+    });
+    if (els.scriptsCodeView) {
+      els.scriptsCodeView.classList.toggle("hidden", state.activeScriptMode !== "code");
+    }
+    if (els.scriptsBuilderView) {
+      els.scriptsBuilderView.classList.toggle("hidden", state.activeScriptMode !== "builder");
+    }
+    if (state.activeScriptMode === "builder") {
+      renderScriptBuilder();
+    }
+  }
+
+  function renderScriptBuilderActionOptions() {
+    if (!els.scriptBuilderActionSelect || !scriptTemplates) return;
+    const actions = scriptTemplates.getBuilderActionsForPhase(state.activeScriptSubtab);
+    els.scriptBuilderActionSelect.innerHTML = actions
+      .map((a) => `<option value="${escapeHtml(a.type)}">${escapeHtml(a.label)}</option>`)
+      .join("");
+  }
+
+  function updateScriptBuilderPreview() {
+    if (!els.scriptBuilderPreview || !scriptTemplates) return;
+    const phase = state.activeScriptSubtab;
+    const steps = state.scriptBuilderSteps[phase] || [];
+    const code = scriptTemplates.generateScriptFromSteps(phase, steps);
+    els.scriptBuilderPreview.textContent = code || "// Add one or more steps above to generate a script";
+  }
+
+  function renderScriptBuilder() {
+    if (!els.scriptBuilderSteps || !scriptTemplates) return;
+    renderScriptBuilderActionOptions();
+    renderScriptBuilderContractOptions();
+    const phase = state.activeScriptSubtab;
+    const steps = state.scriptBuilderSteps[phase] || [];
+    const actions = scriptTemplates.getBuilderActionsForPhase(phase);
+    const labelByType = new Map(actions.map((a) => [a.type, a.label]));
+
+    els.scriptBuilderSteps.innerHTML = "";
+    if (!steps.length) {
+      els.scriptBuilderSteps.innerHTML = `<div class="script-builder-empty">No steps yet. Choose an action above and click <strong>+ Add Step</strong> to build a script without writing code.</div>`;
+      updateScriptBuilderPreview();
+      return;
+    }
+
+    steps.forEach((step, idx) => {
+      const card = document.createElement("div");
+      card.className = "script-builder-step";
+
+      const head = document.createElement("div");
+      head.className = "script-builder-step-head";
+      head.innerHTML = `<span class="script-builder-step-title">${idx + 1}. ${escapeHtml(labelByType.get(step.type) || step.type)}</span>`;
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "snippet-btn";
+      removeBtn.textContent = "Remove";
+      removeBtn.addEventListener("click", () => {
+        steps.splice(idx, 1);
+        renderScriptBuilder();
+      });
+      head.appendChild(removeBtn);
+      card.appendChild(head);
+
+      const fields = document.createElement("div");
+      fields.className = "script-builder-fields";
+
+      const addInput = (label, fieldKey, placeholder = "") => {
+        const wrap = document.createElement("div");
+        wrap.className = "script-builder-field";
+        const lbl = document.createElement("label");
+        lbl.textContent = label;
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.value = step[fieldKey] ?? "";
+        inp.placeholder = placeholder;
+        inp.addEventListener("input", () => {
+          step[fieldKey] = inp.value;
+          updateScriptBuilderPreview();
+        });
+        wrap.appendChild(lbl);
+        wrap.appendChild(inp);
+        fields.appendChild(wrap);
+      };
+
+      const addSelect = (label, fieldKey, options, onChangeRender = false) => {
+        const wrap = document.createElement("div");
+        wrap.className = "script-builder-field";
+        const lbl = document.createElement("label");
+        lbl.textContent = label;
+        const sel = document.createElement("select");
+        for (const [val, text] of options) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = text;
+          if (step[fieldKey] === val) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.addEventListener("change", () => {
+          step[fieldKey] = sel.value;
+          if (onChangeRender) renderScriptBuilder();
+          else updateScriptBuilderPreview();
+        });
+        wrap.appendChild(lbl);
+        wrap.appendChild(sel);
+        fields.appendChild(wrap);
+      };
+
+      if (step.type === "set_env") {
+        addInput("Variable Name", "key", "authToken");
+        addSelect(
+          "Value Source",
+          "valueType",
+          [
+            ["string", "Fixed Text"],
+            ["timestamp", "Current Timestamp"],
+            ["random_email", "Random Email"],
+            ["random_id", "Random ID"],
+          ],
+          true
+        );
+        if (!step.valueType || step.valueType === "string") {
+          addInput("Value", "value", "myValue");
+        }
+      } else if (step.type === "set_col_var" || step.type === "set_header") {
+        addInput(step.type === "set_header" ? "Header Name" : "Variable Name", "key");
+        addInput("Value", "value");
+      } else if (step.type === "remove_header") {
+        addInput("Header Name", "key", "X-Custom-Header");
+      } else if (step.type === "log_message") {
+        addInput("Message", "message", "Sending request...");
+      } else if (step.type === "assert_status") {
+        addSelect(
+          "Condition",
+          "operator",
+          [
+            ["equals", "Equals"],
+            ["is_2xx", "Is 2xx Success"],
+            ["not_equals", "Not Equals"],
+          ],
+          true
+        );
+        if (step.operator !== "is_2xx") {
+          addInput("Status Code", "expected", "200");
+        }
+      } else if (step.type === "assert_json_field") {
+        addInput("JSON Path", "path", "data.id or 0.email");
+        addSelect(
+          "Condition",
+          "operator",
+          [
+            ["exists", "Exists"],
+            ["equals", "Equals"],
+            ["not_equals", "Not Equals"],
+            ["includes", "Includes"],
+            ["is_array", "Is Array"],
+            ["not_empty", "Not Empty"],
+          ],
+          true
+        );
+        if (step.operator === "equals" || step.operator === "not_equals" || step.operator === "includes") {
+          addInput("Expected Value", "expected", "ok");
+        }
+      } else if (step.type === "extract_json_to_env") {
+        addInput("JSON Path", "path", "token or data.access_token");
+        addInput("Save As Variable", "varName", "authToken");
+        addSelect("Scope", "scope", [
+          ["environment", "Environment"],
+          ["collection", "Collection"],
+        ]);
+      } else if (step.type === "assert_body_contains") {
+        addInput("Expected Text", "text", "success");
+      } else if (step.type === "assert_header") {
+        addInput("Header Name", "headerName", "content-type");
+        addSelect(
+          "Condition",
+          "operator",
+          [
+            ["exists", "Exists"],
+            ["equals", "Equals"],
+            ["includes", "Includes"],
+          ],
+          true
+        );
+        if (step.operator === "equals" || step.operator === "includes") {
+          addInput("Expected Value", "expected", "application/json");
+        }
+      } else if (step.type === "extract_header_to_env") {
+        addInput("Header Name", "headerName", "x-request-id");
+        addInput("Save As Variable", "varName", "lastRequestId");
+        addSelect("Scope", "scope", [
+          ["environment", "Environment"],
+          ["collection", "Collection"],
+        ]);
+      } else if (step.type === "log_response") {
+        addInput("JSON Path (optional)", "path", "leave empty for full response");
+      }
+
+      card.appendChild(fields);
+      els.scriptBuilderSteps.appendChild(card);
+    });
+
+    updateScriptBuilderPreview();
+  }
+
   document.querySelectorAll(".script-subtab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".script-subtab").forEach((b) => b.classList.remove("active"));
@@ -5072,8 +5815,133 @@
       state.activeScriptSubtab = which;
       els.reqScriptBefore.classList.toggle("hidden", which !== "before");
       els.reqScriptAfter.classList.toggle("hidden", which !== "after");
+      renderScriptQuickSnippets();
+      renderScriptTemplatesDrawer();
+      updateScriptExampleBar();
+      if (state.activeScriptMode === "builder") {
+        renderScriptBuilder();
+      }
     });
   });
+
+  document.querySelectorAll(".scripts-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setScriptMode(btn.dataset.scriptMode));
+  });
+
+  if (els.scriptTemplatesToggle && els.scriptTemplatesDrawer) {
+    els.scriptTemplatesToggle.addEventListener("click", () => {
+      const opening = els.scriptTemplatesDrawer.classList.contains("hidden");
+      els.scriptTemplatesDrawer.classList.toggle("hidden", !opening);
+      els.scriptTemplatesToggle.textContent = opening ? "Templates ▴" : "Templates ▾";
+      if (opening) renderScriptTemplatesDrawer();
+    });
+  }
+
+  if (els.scriptCopyBtn) {
+    els.scriptCopyBtn.addEventListener("click", () => {
+      const editor = getActiveScriptEditor();
+      const text = editor.value.trim() ? editor.value : getDefaultExampleForPhase(state.activeScriptSubtab);
+      copyTextWithFeedback(text, els.scriptCopyBtn);
+    });
+  }
+
+  if (els.scriptExampleCopyBtn) {
+    els.scriptExampleCopyBtn.addEventListener("click", () => {
+      copyTextWithFeedback(getDefaultExampleForPhase(state.activeScriptSubtab), els.scriptExampleCopyBtn);
+    });
+  }
+
+  if (els.scriptExampleUseBtn) {
+    els.scriptExampleUseBtn.addEventListener("click", () => {
+      insertCodeIntoActiveScript(getDefaultExampleForPhase(state.activeScriptSubtab), { replace: true });
+    });
+  }
+
+  if (els.scriptBuilderAddBtn) {
+    els.scriptBuilderAddBtn.addEventListener("click", () => {
+      if (!scriptTemplates || !els.scriptBuilderActionSelect) return;
+      const phase = state.activeScriptSubtab;
+      const type = els.scriptBuilderActionSelect.value;
+      const actionDef = scriptTemplates.getBuilderActionsForPhase(phase).find((a) => a.type === type);
+      if (!actionDef) return;
+      state.scriptBuilderSteps[phase].push({ type, ...(actionDef.defaults || {}) });
+      renderScriptBuilder();
+    });
+  }
+
+  if (els.scriptBuilderContractSelect) {
+    els.scriptBuilderContractSelect.addEventListener("change", () => {
+      if (els.scriptBuilderFromContractBtn) {
+        els.scriptBuilderFromContractBtn.disabled = !els.scriptBuilderContractSelect.value;
+      }
+    });
+  }
+
+  if (els.scriptBuilderFromContractBtn) {
+    els.scriptBuilderFromContractBtn.addEventListener("click", () => {
+      if (!scriptTemplates || !els.scriptBuilderContractSelect) return;
+      const selectedId = els.scriptBuilderContractSelect.value;
+      if (!selectedId) return;
+      const contract = getAvailableContracts().find((c) => c.id === selectedId);
+      if (!contract) return;
+      const phase = state.activeScriptSubtab;
+      const genSteps = scriptTemplates.buildBuilderStepsFromContract(contract, phase);
+      if (genSteps.length > 0) {
+        state.scriptBuilderSteps[phase] = [...(state.scriptBuilderSteps[phase] || []), ...genSteps];
+        renderScriptBuilder();
+      }
+    });
+  }
+
+  if (els.saveContractBtn) {
+    els.saveContractBtn.addEventListener("click", () => openSaveContractModal());
+  }
+  if (els.saveContractModalClose) {
+    els.saveContractModalClose.addEventListener("click", closeSaveContractModal);
+  }
+  if (els.contractCancelBtn) {
+    els.contractCancelBtn.addEventListener("click", closeSaveContractModal);
+  }
+  if (els.contractConfirmBtn) {
+    els.contractConfirmBtn.addEventListener("click", () => saveContractFromModal());
+  }
+
+  renderHistory();
+  renderContractsTab();
+
+  if (els.scriptBuilderCopyBtn) {
+    els.scriptBuilderCopyBtn.addEventListener("click", () => {
+      if (!scriptTemplates) return;
+      const phase = state.activeScriptSubtab;
+      const code = scriptTemplates.generateScriptFromSteps(phase, state.scriptBuilderSteps[phase]);
+      if (code) copyTextWithFeedback(code, els.scriptBuilderCopyBtn);
+    });
+  }
+
+  if (els.scriptBuilderAppendBtn) {
+    els.scriptBuilderAppendBtn.addEventListener("click", () => {
+      if (!scriptTemplates) return;
+      const phase = state.activeScriptSubtab;
+      const code = scriptTemplates.generateScriptFromSteps(phase, state.scriptBuilderSteps[phase]);
+      if (!code) return;
+      setScriptMode("code");
+      insertCodeIntoActiveScript(code, { replace: false });
+    });
+  }
+
+  if (els.scriptBuilderApplyBtn) {
+    els.scriptBuilderApplyBtn.addEventListener("click", () => {
+      if (!scriptTemplates) return;
+      const phase = state.activeScriptSubtab;
+      const code = scriptTemplates.generateScriptFromSteps(phase, state.scriptBuilderSteps[phase]);
+      if (!code) return;
+      setScriptMode("code");
+      insertCodeIntoActiveScript(code, { replace: true });
+    });
+  }
+
+  renderScriptQuickSnippets();
+  updateScriptExampleBar();
 
   els.reqScriptBefore.addEventListener("input", () => {
     const active = state.openTabs.find((t) => t.id === state.activeTabId);
@@ -5091,17 +5959,6 @@
       active.scripts.afterResponse = els.reqScriptAfter.value;
     }
     updateScriptIndicators();
-  });
-
-  document.querySelectorAll(".snippet-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const code = SNIPPETS[btn.dataset.snippet];
-      if (!code) return;
-      const editor = state.activeScriptSubtab === "after" ? els.reqScriptAfter : els.reqScriptBefore;
-      editor.value = editor.value.trim() ? `${editor.value.trimEnd()}\n\n${code}\n` : `${code}\n`;
-      editor.dispatchEvent(new Event("input"));
-      editor.focus();
-    });
   });
 
   // Body mode & editor listeners
@@ -5387,9 +6244,9 @@
   function isCloudWorkspaceActive() {
     return Boolean(
       invoke &&
+      !state.isOfflineMode &&
       state.selectedWorkspaceId &&
-      state.selectedWorkspaceId !== LOCAL_WORKSPACE_ID &&
-      !isLocalWorkspace()
+      state.selectedWorkspaceId !== LOCAL_WORKSPACE_ID
     );
   }
 
@@ -5423,6 +6280,7 @@
         body: item.body ?? null,
         auth: item.auth ?? null,
         scripts: item.scripts ?? null,
+        examples: item.examples ?? null,
         items: [],
       };
     });

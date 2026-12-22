@@ -509,16 +509,29 @@
           const code = extractScriptText(s);
           if (kind === "beforerequest" || kind === "before_request" || kind === "prerequest") {
             result.beforeRequest = code;
-          } else if (kind === "afterresponse" || kind === "after_response" || kind === "test") {
+          } else if (
+            kind === "afterresponse" ||
+            kind === "after_response" ||
+            kind === "postresponse" ||
+            kind === "post_response" ||
+            kind === "test"
+          ) {
             result.afterResponse = code;
           }
         }
       } else if (typeof item.scripts === "object") {
         result.beforeRequest = extractScriptText(
-          item.scripts.beforeRequest ?? item.scripts.prerequest ?? item.scripts.before_request
+          item.scripts.beforeRequest ??
+            item.scripts.preRequest ??
+            item.scripts.prerequest ??
+            item.scripts.before_request
         );
         result.afterResponse = extractScriptText(
-          item.scripts.afterResponse ?? item.scripts.test ?? item.scripts.after_response
+          item.scripts.afterResponse ??
+            item.scripts.postResponse ??
+            item.scripts.test ??
+            item.scripts.after_response ??
+            item.scripts.post_response
         );
       }
     }

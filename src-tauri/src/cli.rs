@@ -99,6 +99,8 @@ pub struct CollectionItem {
     pub auth: Option<Value>,
     #[serde(default)]
     pub scripts: Option<Value>,
+    #[serde(default, alias = "response")]
+    pub examples: Option<Value>,
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
@@ -644,6 +646,11 @@ pub fn write_local_sync_workspace_files(
                     req_obj.insert("scripts".to_string(), scripts.clone());
                 }
             }
+            if let Some(examples) = &item.examples {
+                if !examples.is_null() {
+                    req_obj.insert("examples".to_string(), examples.clone());
+                }
+            }
 
             fs::write(
                 col_dir.join(req_filename),
@@ -834,6 +841,11 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
             if let Some(scripts) = &item.scripts {
                 if !scripts.is_null() {
                     req_obj.insert("scripts".to_string(), scripts.clone());
+                }
+            }
+            if let Some(examples) = &item.examples {
+                if !examples.is_null() {
+                    req_obj.insert("examples".to_string(), examples.clone());
                 }
             }
 

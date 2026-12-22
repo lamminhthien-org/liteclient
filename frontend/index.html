@@ -702,25 +702,66 @@
                       </button>
                     </div>
                     <div class="scripts-editor-pane">
-                      <div class="snippets-bar">
-                        <span class="snippets-label">Snippets:</span>
-                        <button class="snippet-btn" data-snippet="set-env">Set Env Var</button>
-                        <button class="snippet-btn" data-snippet="save-token">Save Token from JSON</button>
-                        <button class="snippet-btn" data-snippet="gen-payload">Generate Payload</button>
-                        <button class="snippet-btn" data-snippet="status-200">Status 200 Test</button>
+                      <div class="scripts-toolbar">
+                        <div class="scripts-mode-toggle" role="tablist" aria-label="Script editor mode">
+                          <button type="button" class="scripts-mode-btn active" data-script-mode="code">Code</button>
+                          <button type="button" class="scripts-mode-btn" data-script-mode="builder">Builder (No-Code)</button>
+                        </div>
+                        <div class="scripts-toolbar-actions">
+                          <button type="button" id="script-templates-toggle" class="snippet-btn">Templates ▾</button>
+                          <button type="button" id="script-copy-btn" class="snippet-btn" title="Copy current script or example">Copy</button>
+                        </div>
                       </div>
-                      <textarea
-                        id="req-script-before"
-                        class="code-editor script-editor"
-                        placeholder="// Runs before the request is sent&#10;// Example: pm.environment.set('timestamp', Date.now());"
-                        spellcheck="false"
-                      ></textarea>
-                      <textarea
-                        id="req-script-after"
-                        class="code-editor script-editor hidden"
-                        placeholder="// Runs after the response is received&#10;// Example: pm.test('Status is 200', () => pm.expect(pm.response.code).to.equal(200));"
-                        spellcheck="false"
-                      ></textarea>
+                      <div id="script-templates-drawer" class="script-templates-drawer hidden"></div>
+                      <div id="scripts-code-view" class="scripts-code-view">
+                        <div id="script-quick-snippets" class="snippets-bar"></div>
+                        <div id="script-example-bar" class="script-example-bar">
+                          <div class="script-example-header">
+                            <span class="script-example-label">Example</span>
+                            <div class="script-example-actions">
+                              <button type="button" id="script-example-copy-btn" class="snippet-btn">Copy</button>
+                              <button type="button" id="script-example-use-btn" class="snippet-btn snippet-btn-accent">Use Example</button>
+                            </div>
+                          </div>
+                          <pre id="script-example-code" class="script-example-code"></pre>
+                        </div>
+                        <textarea
+                          id="req-script-before"
+                          class="code-editor script-editor"
+                          placeholder="// Runs before the request is sent — type JS or click Templates / Builder above"
+                          spellcheck="false"
+                        ></textarea>
+                        <textarea
+                          id="req-script-after"
+                          class="code-editor script-editor hidden"
+                          placeholder="// Runs after the response is received — type JS or click Templates / Builder above"
+                          spellcheck="false"
+                        ></textarea>
+                      </div>
+                      <div id="scripts-builder-view" class="scripts-builder-view hidden">
+                        <div class="script-builder-contract-bar">
+                          <select id="script-builder-contract-select" class="select-input script-builder-select">
+                            <option value="">Use saved API Contract as snippet...</option>
+                          </select>
+                          <button type="button" id="script-builder-from-contract-btn" class="btn btn-ghost btn-xs" disabled>Generate Steps</button>
+                        </div>
+                        <div class="script-builder-controls">
+                          <select id="script-builder-action-select" class="select-input script-builder-select"></select>
+                          <button type="button" id="script-builder-add-btn" class="btn btn-primary btn-xs">+ Add Step</button>
+                        </div>
+                        <div id="script-builder-steps" class="script-builder-steps"></div>
+                        <div class="script-builder-preview-wrap">
+                          <div class="script-builder-preview-header">
+                            <span class="snippets-label">Generated Script Preview</span>
+                            <div class="script-example-actions">
+                              <button type="button" id="script-builder-copy-btn" class="snippet-btn">Copy Code</button>
+                              <button type="button" id="script-builder-append-btn" class="snippet-btn">Append to Script</button>
+                              <button type="button" id="script-builder-apply-btn" class="snippet-btn snippet-btn-accent">Replace Script</button>
+                            </div>
+                          </div>
+                          <pre id="script-builder-preview" class="script-builder-preview"></pre>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -738,11 +779,13 @@
                   <button class="tab" data-tab="res-headers">Headers <span class="tab-count" id="res-headers-count"></span></button>
                   <button class="tab" data-tab="res-tests">Test Results <span class="tab-count" id="res-tests-count"></span></button>
                   <button class="tab" data-tab="res-console">Console <span class="tab-count" id="res-console-count"></span></button>
+                  <button class="tab" data-tab="res-contracts">Contracts <span class="tab-count" id="res-contracts-count"></span></button>
                 </div>
                 <div id="response-stats" class="response-stats hidden">
                   <span id="res-status" class="status-pill"></span>
                   <span id="res-time" class="stat-item"></span>
                   <span id="res-size" class="stat-item"></span>
+                  <button id="save-contract-btn" type="button" class="btn btn-ghost btn-xs" title="Save response, query params or payload as API Contract">Save Contract</button>
                 </div>
               </div>
               <div class="tab-panels">
@@ -772,6 +815,11 @@
                 </div>
                 <div class="tab-panel" id="tab-res-console">
                   <pre id="res-console-log" class="code-view empty-code">Console output from scripts will appear here.</pre>
+                </div>
+                <div class="tab-panel" id="tab-res-contracts">
+                  <div id="res-contracts-list" class="contracts-list">
+                    <div class="empty-state">No API contracts saved yet. Send a request and click <strong>Save Contract</strong> to save response, query params, or payload.</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1632,11 +1680,48 @@
       </div>
     </div>
 
+    <!-- Save API Contract Modal -->
+    <div id="save-contract-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-contract-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="save-contract-modal-title" class="modal-title">Save API Contract</h2>
+          <button id="save-contract-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p id="contract-target-info" class="modal-subtitle">
+          Save this execution as an API contract (synced to Postman Cloud when in a cloud collection) and reuse it as a script snippet.
+        </p>
+        <div class="modal-field">
+          <label for="contract-name-input" class="modal-label">Contract Name</label>
+          <input id="contract-name-input" type="text" class="text-input" placeholder="e.g. 200 OK — Get Users" />
+        </div>
+        <div class="modal-field contract-checkboxes">
+          <label class="unsaved-discard-pref">
+            <input id="contract-inc-params" type="checkbox" checked />
+            <span>Include Request Query Params</span>
+          </label>
+          <label class="unsaved-discard-pref">
+            <input id="contract-inc-payload" type="checkbox" checked />
+            <span>Include Request Payload / Body</span>
+          </label>
+          <label class="unsaved-discard-pref">
+            <input id="contract-inc-response" type="checkbox" checked />
+            <span>Include Response (Status, Headers &amp; Body)</span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button id="contract-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="contract-confirm-btn" type="button" class="btn btn-primary">Save Contract</button>
+        </div>
+      </div>
+    </div>
+
     <script src="theme.js"></script>
     <script src="tab-dirty.js"></script>
     <script src="tab-history.js"></script>
+    <script src="response-history.js"></script>
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
+    <script src="script-templates.js"></script>
     <script src="body-engine.js"></script>
     <script src="body-search.js"></script>
     <script src="auth-engine.js"></script>

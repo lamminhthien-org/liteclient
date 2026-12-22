@@ -562,7 +562,11 @@
     const exported = {
       name: String(item.name || "Untitled Request"),
       request,
-      response: [],
+      response: Array.isArray(item.examples)
+        ? item.examples
+        : Array.isArray(item.response)
+          ? item.response
+          : [],
     };
     const events = buildPostmanEvents(item);
     if (events.length > 0) {

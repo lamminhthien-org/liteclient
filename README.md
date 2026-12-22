@@ -20,6 +20,8 @@ A fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **T
 - **Collection Runner**: Run collections in configurable order with Functional & Performance modes, JSON/CSV iteration data, delays, variable/cookie persistence, and generated Postman CLI / CI-CD snippets.
 - **Code Snippet Generator**: Generate ready-to-run request snippets in multiple languages and HTTP clients directly from the active request.
 - **Multiple Themes & Full Workbench**: Switch between **Dark**, **Light**, **Nord**, and **Solarized** themes; edit Params, Auth (Bearer, Basic, API Key, OAuth 2.0, JWT), Headers, Body (`none`, `form-data`, `x-www-form-urlencoded`, `raw`, `binary`, `GraphQL`), and Pre-request / Post-response `pm` scripts with inline `{{variable}}` inspection.
+- **Script Templates & No-Code Visual Script Builder**: Write `Before request` and `After response` `pm` scripts using one-click copy/insert templates, an interactive example bar, or a low-code/no-code **Visual Builder** (assertions, JSON/header extraction to variables, headers, and console logs) — stored and synced along with requests to Postman Cloud via Postman CLI.
+- **Response History & API Contracts (Postman Cloud Sync + Script Snippets)**: Automatically persist executed request/response history (status, timing, headers, query params, payload, and body) across restarts; save any response, query params, or payload as an **API Contract** (synced to **Postman Cloud** as request examples) and reuse it directly as **Script Templates** or **Visual Script Builder** steps.
 - **Bundled Demo Backend**: Includes an embedded Social Feed / JSON demo server inside the single Tauri binary (plus standalone `npm run demo:server`) so you can test requests and workflows locally with zero setup.
 
 ## API Journey Demo (Experimental)
@@ -46,6 +48,37 @@ End-to-end visual workflow (`Login → List Posts → Pick Random Post ID → Po
 > ```
 
 ## Screenshots
+
+### Response History, API Contracts (Postman Cloud) & Contract Script Snippets (E2E with JSONPlaceholder)
+End-to-end walkthrough tested against live **JSONPlaceholder** (`https://jsonplaceholder.typicode.com/posts?userId=1`):
+
+1. **Send Request & Inspect Live Response**
+![Step 1: GET JSONPlaceholder Posts](docs/screenshots/e2e-1-jsonplaceholder-get.png)
+
+2. **Persisted Response History (Click to Restore Request & Response)**
+![Step 2: Saved Response History](docs/screenshots/e2e-2-response-history.png)
+
+3. **Save API Contract (Query Params, Payload, Response) & Sync to Postman Cloud**
+![Step 3: Save API Contract Modal](docs/screenshots/e2e-3-save-contract-modal.png)
+
+4. **Manage Saved Contracts (Load Request / Use in Script Builder)**
+![Step 4: Contracts Tab](docs/screenshots/e2e-4-contracts-tab.png)
+
+5. **Generate Visual Script Builder Steps from Saved Contract**
+![Step 5: Script Builder Generated from Contract](docs/screenshots/e2e-5-script-builder-from-contract.png)
+
+6. **Re-run Request & Verify Contract Assertions Pass**
+![Step 6: Contract Assertions Passed](docs/screenshots/e2e-6-contract-tests-passed.png)
+
+### Script Templates & No-Code Visual Builder (Before Request & After Response)
+Build `pm` scripts with one-click templates or the no-code Visual Builder, run live assertions, inspect console logs, and automatically populate environment variables (synced with Postman Cloud via Postman CLI):
+
+![Before Request Script Templates](docs/screenshots/scripts-templates.png)
+![Before Request Visual Builder (No-Code)](docs/screenshots/scripts-builder-before.png)
+![After Response Visual Builder (No-Code)](docs/screenshots/scripts-builder-after.png)
+![Test Results Passing](docs/screenshots/scripts-test-results.png)
+![Console Output (Before & After Logs)](docs/screenshots/scripts-console-output.png)
+![Environment Variables Updated by Scripts](docs/screenshots/scripts-env-variables.png)
 
 ### Private & Public Resources (Import, Fork, Git Sync & Public Catalog)
 ![Private and Public Resources Panel](docs/screenshots/resources-public-private.png)
