@@ -42,6 +42,7 @@ pub fn run() {
             commands::update_collection,
             commands::list_environments,
             commands::get_environment,
+            commands::update_environment,
             commands::sync_local_to_new_workspace,
             commands::install_postman_cli,
             commands::update_postman_cli,

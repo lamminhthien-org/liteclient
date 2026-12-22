@@ -4,7 +4,7 @@ use tauri::State;
 use crate::cli::{
     self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, EnvironmentDetail,
     EnvironmentSummary, LocalSyncPayload, SyncResult, UpdateCollectionPayload,
-    UpdateCollectionResult, WorkspaceSummary,
+    UpdateCollectionResult, UpdateEnvironmentPayload, UpdateEnvironmentResult, WorkspaceSummary,
 };
 use crate::demo_server::{DemoServerManager, DemoServerStatus};
 use crate::git_ops::{self, GitCollectionFile, GitCommitResult, GitStatusInfo};
@@ -124,6 +124,15 @@ pub async fn list_environments(workspace_id: String) -> Result<Vec<EnvironmentSu
 #[tauri::command]
 pub async fn get_environment(environment_id: String) -> Result<EnvironmentDetail, String> {
     cli::get_environment(&environment_id)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub async fn update_environment(
+    payload: UpdateEnvironmentPayload,
+) -> Result<UpdateEnvironmentResult, String> {
+    cli::update_environment(payload)
         .await
         .map_err(|err| err.to_string())
 }

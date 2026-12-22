@@ -207,6 +207,23 @@ pub struct UpdateCollectionResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct UpdateEnvironmentPayload {
+    pub workspace_id: String,
+    #[serde(default)]
+    pub environment_id: Option<String>,
+    pub environment: LocalSyncEnvironment,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEnvironmentResult {
+    pub workspace_id: String,
+    pub environment_id: Option<String>,
+    pub push_output: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct CliActionResult {
     pub status: CliStatus,
     pub output: Option<String>,
@@ -1038,6 +1055,100 @@ pub async fn update_collection(
     result
 }
 
+pub fn write_update_environment_workspace_files(
+    dir: &Path,
+    payload: &UpdateEnvironmentPayload,
+) -> Result<(), CliError> {
+    let env = &payload.environment;
+    let envs_root = dir.join("postman").join("environments");
+    fs::create_dir_all(&envs_root)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create environments dir: {e}")))?;
+
+    let env_base = sanitize_fs_name(&env.name);
+    let env_filename = format!("{env_base}.environment.yaml");
+
+    let postman_meta_dir = dir.join(".postman");
+    fs::create_dir_all(&postman_meta_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create .postman dir: {e}")))?;
+
+    let mut resources_yaml = format!("workspace:\n  id: {}\n", payload.workspace_id.trim());
+    if let Some(env_id) = payload
+        .environment_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        resources_yaml.push_str("\ncloudResources:\n  environments:\n");
+        let escaped_key = format!("../postman/environments/{env_filename}").replace('"', "\\\"");
+        resources_yaml.push_str(&format!("    \"{escaped_key}\": {env_id}\n"));
+    }
+    fs::write(postman_meta_dir.join("resources.yaml"), resources_yaml)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write .postman/resources.yaml: {e}")))?;
+
+    let values: Vec<Value> = env
+        .vars
+        .iter()
+        .map(|(k, v)| {
+            serde_json::json!({
+                "key": k,
+                "value": v,
+                "enabled": true
+            })
+        })
+        .collect();
+    let env_json = serde_json::json!({
+        "$kind": "environment",
+        "name": env.name,
+        "values": values
+    });
+    fs::write(
+        envs_root.join(&env_filename),
+        serde_json::to_string_pretty(&env_json).unwrap_or_default(),
+    )
+    .map_err(|e| CliError::SpawnFailed(format!("Failed to write environment file: {e}")))?;
+
+    Ok(())
+}
+
+pub async fn update_environment(
+    payload: UpdateEnvironmentPayload,
+) -> Result<UpdateEnvironmentResult, CliError> {
+    let ws_id = payload.workspace_id.trim().to_string();
+    if ws_id.is_empty() {
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: "workspaceId must not be empty".to_string(),
+        });
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let staging_dir = std::env::temp_dir().join(format!("liteclient-env-update-{nonce}"));
+    fs::create_dir_all(&staging_dir)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+
+    let result = async {
+        write_update_environment_workspace_files(&staging_dir, &payload)?;
+        let out = run_postman_in_dir(
+            &["workspace", "push", "--yes", "--json"],
+            Some(&staging_dir),
+        )
+        .await?;
+
+        Ok(UpdateEnvironmentResult {
+            workspace_id: ws_id,
+            environment_id: payload.environment_id.clone(),
+            push_output: out,
+        })
+    }
+    .await;
+
+    let _ = fs::remove_dir_all(&staging_dir);
+    result
+}
+
 /// Returns an enriched PATH string so GUI-launched child processes can find system tools
 /// (e.g. `/usr/bin/open`, `curl`, `tar`, `brew`) and user-local binaries (`~/.local/bin`).
 pub fn enriched_path() -> String {
@@ -1653,6 +1764,52 @@ mod tests {
         let parsed: Value = serde_json::from_str(&def_text).expect("valid json");
         assert_eq!(parsed["variables"][0]["key"], "HOST");
         assert_eq!(parsed["variables"][0]["value"], "http://localhost:3000");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_update_environment_workspace_files_to_staging_dir() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("postman-lw-env-update-test-{nonce}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert("BASE_URL".to_string(), "https://api.example.com".to_string());
+        vars.insert("TOKEN".to_string(), "secret-123".to_string());
+
+        let payload = UpdateEnvironmentPayload {
+            workspace_id: "ws-123".to_string(),
+            environment_id: Some("env-456".to_string()),
+            environment: LocalSyncEnvironment {
+                name: "Staging".to_string(),
+                vars,
+            },
+        };
+
+        write_update_environment_workspace_files(&dir, &payload).expect("write env staging files");
+
+        let resources = fs::read_to_string(dir.join(".postman/resources.yaml"))
+            .expect("read resources.yaml");
+        assert!(resources.contains("id: ws-123"));
+        assert!(resources.contains("environments:"));
+        assert!(resources.contains("\"../postman/environments/Staging.environment.yaml\": env-456"));
+
+        let env_text = fs::read_to_string(dir.join("postman/environments/Staging.environment.yaml"))
+            .expect("read environment yaml");
+        let parsed: Value = serde_json::from_str(&env_text).expect("valid json");
+        assert_eq!(parsed["$kind"], "environment");
+        assert_eq!(parsed["name"], "Staging");
+        let values = parsed["values"].as_array().expect("values array");
+        assert_eq!(values.len(), 2);
+        assert_eq!(values[0]["key"], "BASE_URL");
+        assert_eq!(values[0]["value"], "https://api.example.com");
+        assert_eq!(values[0]["enabled"], true);
+        assert_eq!(values[1]["key"], "TOKEN");
+        assert_eq!(values[1]["value"], "secret-123");
 
         let _ = fs::remove_dir_all(&dir);
     }

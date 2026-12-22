@@ -2540,6 +2540,66 @@
     return state.environments[state.activeEnvKey] || state.environments.default;
   }
 
+  const cloudEnvSyncTimers = new Map();
+  const cloudColVarsSyncTimers = new Map();
+
+  function scheduleCloudEnvironmentSync(env) {
+    if (!env || !env.isCloud || !env.id || !isCloudWorkspaceActive() || !invoke) return;
+    const workspaceId = state.selectedWorkspaceId;
+    const envId = env.id;
+    state.cloudEnvDetails.set(envId, env);
+    if (cloudCacheMod) {
+      cloudCacheMod.setEntry(cloudCache.envDetails, envId, env);
+      persistCloudCache();
+    }
+    const existing = cloudEnvSyncTimers.get(envId);
+    if (existing) clearTimeout(existing);
+    cloudEnvSyncTimers.set(
+      envId,
+      setTimeout(async () => {
+        cloudEnvSyncTimers.delete(envId);
+        try {
+          const latest = state.cloudEnvDetails.get(envId) || env;
+          await invoke("update_environment", {
+            payload: {
+              workspaceId,
+              environmentId: envId,
+              environment: {
+                name: latest.name || "Cloud Environment",
+                vars: latest.vars || {},
+              },
+            },
+          });
+        } catch (err) {
+          console.error("Failed to sync environment variables to Postman Cloud:", err);
+        }
+      }, 600)
+    );
+  }
+
+  function scheduleCloudCollectionVarsSync(collectionId) {
+    if (!collectionId || !isCloudWorkspaceActive() || !invoke) return;
+    const detail = state.collectionDetails.get(collectionId);
+    if (!detail || detail.isLocal) return;
+    detail.variables = getCollectionVars(collectionId);
+    if (cloudCacheMod) {
+      cloudCacheMod.setEntry(cloudCache.collectionDetails, collectionId, detail);
+      persistCloudCache();
+    }
+    const existing = cloudColVarsSyncTimers.get(collectionId);
+    if (existing) clearTimeout(existing);
+    cloudColVarsSyncTimers.set(
+      collectionId,
+      setTimeout(async () => {
+        cloudColVarsSyncTimers.delete(collectionId);
+        const latest = state.collectionDetails.get(collectionId);
+        if (!latest || latest.isLocal) return;
+        latest.variables = getCollectionVars(collectionId);
+        await syncCloudCollectionUpdate(latest);
+      }, 600)
+    );
+  }
+
   function renderEnvVars() {
     const env = getActiveEnv();
     const entries = Object.entries(env.vars);
@@ -2559,6 +2619,7 @@
       row.querySelector("button").addEventListener("click", () => {
         delete env.vars[k];
         persistLocalState();
+        scheduleCloudEnvironmentSync(env);
         renderEnvVars();
         refreshAllVarHighlights();
       });
@@ -2608,6 +2669,8 @@
     if (localCol) {
       localCol.variables = getCollectionVars(collectionId);
       persistLocalState();
+    } else {
+      scheduleCloudCollectionVarsSync(collectionId);
     }
     if (state.activeColVarsId === collectionId) {
       renderCollectionVarsPopover(collectionId);
@@ -2633,6 +2696,8 @@
     if (localCol) {
       localCol.variables = getCollectionVars(collectionId);
       persistLocalState();
+    } else {
+      scheduleCloudCollectionVarsSync(collectionId);
     }
     if (state.activeColVarsId === collectionId) {
       renderCollectionVarsPopover(collectionId);
@@ -3790,7 +3855,12 @@
           body: reqBodyText,
         },
       });
+      const prevEnvVarsJson = JSON.stringify(env.vars || {});
       env.vars = preRes.updatedVars;
+      if (JSON.stringify(env.vars || {}) !== prevEnvVarsJson) {
+        persistLocalState();
+        scheduleCloudEnvironmentSync(env);
+      }
       if (activeCollectionId && preRes.updatedCollectionVars) {
         collectionVars = preRes.updatedCollectionVars;
         for (const [k, v] of Object.entries(collectionVars)) {
@@ -3979,7 +4049,12 @@
             body: decodedText,
           },
         });
+        const prevPostEnvVarsJson = JSON.stringify(env.vars || {});
         env.vars = postRes.updatedVars;
+        if (JSON.stringify(env.vars || {}) !== prevPostEnvVarsJson) {
+          persistLocalState();
+          scheduleCloudEnvironmentSync(env);
+        }
         if (activeCollectionId && postRes.updatedCollectionVars) {
           collectionVars = postRes.updatedCollectionVars;
           for (const [k, v] of Object.entries(collectionVars)) {
@@ -5014,8 +5089,10 @@
     if (scope === "collection" && collectionId) {
       setCollectionVar(collectionId, varName, nextVal);
     } else {
-      getActiveEnv().vars[varName] = nextVal;
+      const activeEnv = getActiveEnv();
+      activeEnv.vars[varName] = nextVal;
       persistLocalState();
+      scheduleCloudEnvironmentSync(activeEnv);
       renderEnvVars();
     }
     refreshAllVarHighlights();
@@ -5269,10 +5346,12 @@
   els.envAddBtn.addEventListener("click", () => {
     const k = els.envAddKey.value.trim();
     if (!k) return;
-    getActiveEnv().vars[k] = els.envAddVal.value;
+    const activeEnv = getActiveEnv();
+    activeEnv.vars[k] = els.envAddVal.value;
     els.envAddKey.value = "";
     els.envAddVal.value = "";
     persistLocalState();
+    scheduleCloudEnvironmentSync(activeEnv);
     renderEnvVars();
   });
 
@@ -6556,7 +6635,7 @@
           name: colObj.name || "Untitled Collection",
           description: colObj.description ?? null,
           auth: colObj.auth ?? null,
-          variables: colObj.variables ?? null,
+          variables: colObj.id ? getCollectionVars(colObj.id) : (colObj.variables ?? null),
           items: serializeCollectionItemsForCloud(colObj.items || []),
         },
       };

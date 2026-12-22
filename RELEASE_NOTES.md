@@ -1,8 +1,17 @@
-# LiteClient v1.6.2 Release Notes
+# LiteClient v1.6.3 Release Notes
 
-Release **v1.6.2** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.6.3** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.6.2
+## What's New in v1.6.3
+
+- **Postman Cloud Variable Sync Fix (`src-tauri/src/cli.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `frontend/app.js`)**:
+  - Added native Rust/Tauri command `update_environment` to stage `.postman/resources.yaml` and `postman/environments/<name>.environment.yaml` and push environment variable updates to Postman Cloud via `postman workspace push --yes --json`.
+  - Wired debounced Postman Cloud sync for cloud environment variables on add, delete, inline variable inspector edits, and pre/post-request script updates (`pm.environment.set`).
+  - Wired debounced Postman Cloud sync for cloud collection variables on `setCollectionVar` / `deleteCollectionVar`, and ensured `syncCloudCollectionUpdate` always merges active collection variable overrides.
+- **Verification**:
+  - Verified with **158/158** JS tests and **39/39** Rust tests passing.
+
+## Previous Release (v1.6.2)
 
 - **Code Snippet Variable Resolution Fix (`frontend/index.html`, `frontend/app.js`)**:
   - Enabled **Resolve `{{variables}}`** by default in the Code Snippet settings so collection and environment variables (e.g. `{{url}}`) resolve automatically in generated snippets.
