@@ -213,6 +213,90 @@
     return cloned;
   }
 
+  function renameRequestInItems(items, requestId, newName) {
+    const nextItems = deepClone(Array.isArray(items) ? items : []);
+    const trimmed = String(newName || "").trim();
+    if (!requestId || !trimmed) return { items: nextItems, request: null };
+    let updated = null;
+    function walk(list) {
+      if (!Array.isArray(list)) return false;
+      for (const item of list) {
+        if (!item || typeof item !== "object") continue;
+        if (!isFolderItem(item) && item.id === requestId) {
+          item.name = trimmed;
+          updated = item;
+          return true;
+        }
+        const children = Array.isArray(item.items)
+          ? item.items
+          : Array.isArray(item.item)
+            ? item.item
+            : null;
+        if (children && walk(children)) return true;
+      }
+      return false;
+    }
+    walk(nextItems);
+    return { items: nextItems, request: updated };
+  }
+
+  function duplicateRequestInItems(items, requestId) {
+    const nextItems = deepClone(Array.isArray(items) ? items : []);
+    if (!requestId) return { items: nextItems, request: null };
+    let clonedReq = null;
+    function walk(list) {
+      if (!Array.isArray(list)) return false;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item || typeof item !== "object") continue;
+        if (!isFolderItem(item) && item.id === requestId) {
+          const copy = regenerateItemIds(item);
+          const baseName = String(item.name || "Untitled Request").trim() || "Untitled Request";
+          copy.name = `${baseName} Copy`;
+          copy.isLocal = true;
+          list.splice(i + 1, 0, copy);
+          clonedReq = copy;
+          return true;
+        }
+        const children = Array.isArray(item.items)
+          ? item.items
+          : Array.isArray(item.item)
+            ? item.item
+            : null;
+        if (children && walk(children)) return true;
+      }
+      return false;
+    }
+    walk(nextItems);
+    return { items: nextItems, request: clonedReq };
+  }
+
+  function deleteRequestFromItems(items, requestId) {
+    const nextItems = deepClone(Array.isArray(items) ? items : []);
+    if (!requestId) return { items: nextItems, deleted: null };
+    let deleted = null;
+    function walk(list) {
+      if (!Array.isArray(list)) return false;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item || typeof item !== "object") continue;
+        if (!isFolderItem(item) && item.id === requestId) {
+          deleted = list.splice(i, 1)[0];
+          return true;
+        }
+        const children = Array.isArray(item.items)
+          ? item.items
+          : Array.isArray(item.item)
+            ? item.item
+            : null;
+        if (children && walk(children)) return true;
+      }
+      return false;
+    }
+    walk(nextItems);
+    return { items: nextItems, deleted };
+  }
+
   function duplicateCollection(col, { name } = {}) {
     const source = col && typeof col === "object" ? col : {};
     const cloned = deepClone(source);
@@ -1119,6 +1203,9 @@
     flattenCollectionRequests,
     addFolderToItems,
     addRequestToItems,
+    renameRequestInItems,
+    duplicateRequestInItems,
+    deleteRequestFromItems,
     duplicateCollection,
     sortCollectionItems,
     forkCollection,

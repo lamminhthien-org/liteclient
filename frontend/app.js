@@ -13,6 +13,8 @@
   const importCollection = window.ImportCollection;
   const collectionOps = window.CollectionOps;
   const collectionRunner = window.CollectionRunner;
+  const tabDirty = window.PostmanTabDirty;
+  const tabHistory = window.PostmanTabHistory;
   const LOCAL_WORKSPACE_ID = localStore ? localStore.LOCAL_WORKSPACE_ID : "__local__";
   const persistedLocal = localStore ? localStore.loadLocalData() : { collections: [], environments: null, preferOffline: false };
   const cloudCache = cloudCacheMod
@@ -101,6 +103,7 @@
     selectedRequestId: null,
     activeRequest: null,
     openTabs: [], // { id, name, method, url, path, item, scripts: { beforeRequest, afterResponse } }
+    recentlyClosedTabs: tabHistory ? tabHistory.loadRecentlyClosed() : [],
     activeTabId: null,
     activeScriptSubtab: "before", // "before" | "after"
     environments: persistedLocal.environments || {
@@ -135,6 +138,14 @@
     continueOfflineBtn: document.getElementById("continue-offline-btn"),
     continueBtn: document.getElementById("continue-btn"),
     workspaceSelect: document.getElementById("workspace-select"),
+    workspaceSwitcherBtn: document.getElementById("workspace-switcher-btn"),
+    workspaceCurrentName: document.getElementById("workspace-current-name"),
+    workspaceCurrentIcon: document.getElementById("workspace-current-icon"),
+    workspaceSyncDot: document.getElementById("workspace-sync-dot"),
+    workspacePopover: document.getElementById("workspace-popover"),
+    workspaceSearchInput: document.getElementById("workspace-search-input"),
+    workspaceList: document.getElementById("workspace-list"),
+    workspacePopoverFooter: document.getElementById("workspace-popover-footer"),
     refreshBtn: document.getElementById("refresh-btn"),
     syncLocalBtn: document.getElementById("sync-local-btn"),
     newLocalColBtn: document.getElementById("new-local-col-btn"),
@@ -190,6 +201,15 @@
     resourcesPanel: document.getElementById("resources-panel"),
     openTabs: document.getElementById("open-tabs"),
     newTabBtn: document.getElementById("new-tab-btn"),
+    tabsOverflowBtn: document.getElementById("tabs-overflow-btn"),
+    tabsSwitcherPopover: document.getElementById("tabs-switcher-popover"),
+    tabsSwitcherSearch: document.getElementById("tabs-switcher-search"),
+    tabsSwitcherShortcut: document.getElementById("tabs-switcher-shortcut"),
+    tabsSwitcherOpenList: document.getElementById("tabs-switcher-open-list"),
+    tabsSwitcherClosedSection: document.getElementById("tabs-switcher-closed-section"),
+    tabsSwitcherClosedToggle: document.getElementById("tabs-switcher-closed-toggle"),
+    tabsSwitcherClosedList: document.getElementById("tabs-switcher-closed-list"),
+    tabsSwitcherEmpty: document.getElementById("tabs-switcher-empty"),
     statusPrecheckBtn: document.getElementById("status-precheck-btn"),
     reqMethod: document.getElementById("req-method"),
     reqUrl: document.getElementById("req-url"),
@@ -214,6 +234,13 @@
     reqBodyWrap: document.getElementById("req-body-wrap"),
     reqBodyBackdrop: document.getElementById("req-body-backdrop"),
     reqBodyHighlight: document.getElementById("req-body-highlight"),
+    reqBodySearchBar: document.getElementById("req-body-search-bar"),
+    reqBodySearchInput: document.getElementById("req-body-search-input"),
+    reqBodySearchCount: document.getElementById("req-body-search-count"),
+    reqBodySearchCase: document.getElementById("req-body-search-case"),
+    reqBodySearchPrev: document.getElementById("req-body-search-prev"),
+    reqBodySearchNext: document.getElementById("req-body-search-next"),
+    reqBodySearchClose: document.getElementById("req-body-search-close"),
     bodyDot: document.getElementById("body-dot"),
     bodyRawControls: document.getElementById("body-raw-controls"),
     bodyRawFormat: document.getElementById("body-raw-format"),
@@ -242,6 +269,13 @@
     resTime: document.getElementById("res-time"),
     resSize: document.getElementById("res-size"),
     resBody: document.getElementById("res-body"),
+    resBodySearchBar: document.getElementById("res-body-search-bar"),
+    resBodySearchInput: document.getElementById("res-body-search-input"),
+    resBodySearchCount: document.getElementById("res-body-search-count"),
+    resBodySearchCase: document.getElementById("res-body-search-case"),
+    resBodySearchPrev: document.getElementById("res-body-search-prev"),
+    resBodySearchNext: document.getElementById("res-body-search-next"),
+    resBodySearchClose: document.getElementById("res-body-search-close"),
     resCookiesCount: document.getElementById("res-cookies-count"),
     resCookiesTable: document.getElementById("res-cookies-table"),
     resHeadersCount: document.getElementById("res-headers-count"),
@@ -333,24 +367,147 @@
     return tab.body;
   }
 
-  function updateRawHighlight() {
+  const bodySearchState = {
+    req: { open: false, query: "", caseSensitive: false, activeIndex: 0, total: 0 },
+    res: { open: false, query: "", caseSensitive: false, activeIndex: 0, total: 0, baseContent: "", isHtml: false, isEmpty: true },
+  };
+
+  function updateSearchCountBadge(countEl, query, activeIndex, total) {
+    if (!countEl) return;
+    if (!query) {
+      countEl.textContent = "";
+      countEl.classList.remove("no-results");
+      return;
+    }
+    if (total === 0) {
+      countEl.textContent = "0/0";
+      countEl.classList.add("no-results");
+    } else {
+      countEl.textContent = `${activeIndex + 1}/${total}`;
+      countEl.classList.remove("no-results");
+    }
+  }
+
+  function scrollReqBodyToActiveMatch() {
+    if (!els.reqBodyHighlight || !els.reqBody || !els.reqBodyBackdrop) return;
+    const mark = els.reqBodyHighlight.querySelector("mark.search-match.is-active");
+    if (!mark) return;
+    const targetTop = Math.max(0, mark.offsetTop - els.reqBody.clientHeight / 2);
+    els.reqBody.scrollTop = targetTop;
+    els.reqBodyBackdrop.scrollTop = targetTop;
+  }
+
+  function scrollResBodyToActiveMatch() {
+    if (!els.resBody) return;
+    const mark = els.resBody.querySelector("mark.search-match.is-active");
+    if (mark && typeof mark.scrollIntoView === "function") {
+      mark.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }
+
+  function renderResponseBodyWithSearch(shouldScroll = false) {
+    const st = bodySearchState.res;
+    const searchApi = window.PostmanBodySearch;
+    if (!els.resBody) return;
+
+    els.resBody.classList.toggle("empty-code", Boolean(st.isEmpty));
+
+    if (st.open && st.query && searchApi && !st.isEmpty) {
+      const res = st.isHtml
+        ? searchApi.applySearchHighlightsToHtml(st.baseContent, st.query, {
+            caseSensitive: st.caseSensitive,
+            activeIndex: st.activeIndex,
+          })
+        : searchApi.highlightPlainText(st.baseContent, st.query, {
+            caseSensitive: st.caseSensitive,
+            activeIndex: st.activeIndex,
+          });
+      st.total = res.matches.length;
+      st.activeIndex = res.activeIndex >= 0 ? res.activeIndex : 0;
+      els.resBody.innerHTML = res.html;
+      updateSearchCountBadge(els.resBodySearchCount, st.query, st.activeIndex, st.total);
+      if (shouldScroll && st.total > 0) {
+        scrollResBodyToActiveMatch();
+      }
+      return;
+    }
+
+    st.total = 0;
+    st.activeIndex = 0;
+    updateSearchCountBadge(els.resBodySearchCount, st.query, 0, 0);
+    if (st.isHtml) {
+      els.resBody.innerHTML = st.baseContent;
+    } else {
+      els.resBody.textContent = st.baseContent;
+    }
+  }
+
+  function setResponseBodyContent(content, { isHtml = false, isEmpty = false } = {}) {
+    bodySearchState.res.baseContent = content;
+    bodySearchState.res.isHtml = isHtml;
+    bodySearchState.res.isEmpty = isEmpty;
+    bodySearchState.res.activeIndex = 0;
+    renderResponseBodyWithSearch(false);
+  }
+
+  function updateRawHighlight(shouldScrollToMatch = false) {
     const tab = getActiveTab();
     const body = ensureTabBody(tab);
     const text = els.reqBody.value || "";
     const isJson = body.mode === "raw" && body.rawFormat === "json";
     const hasVar = /\{\{\s*[^{}\s]+\s*\}\}/.test(text);
+    const searchSt = bodySearchState.req;
+    const searchActive = Boolean(searchSt.open && searchSt.query && window.PostmanBodySearch);
+
     els.reqBodyWrap.classList.toggle("is-json", isJson);
-    els.reqBodyWrap.classList.toggle("has-highlight", isJson || hasVar);
+    els.reqBodyWrap.classList.toggle("has-highlight", isJson || hasVar || searchActive);
     els.bodyBeautifyBtn.classList.toggle("hidden", !isJson);
     const { details } = getEffectiveVariables();
+
+    let baseHtml = "";
+    let hasBaseHtml = false;
     if (isJson) {
-      els.reqBodyHighlight.innerHTML = bodyEngine.highlightJsonHtml(text, details);
-      els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
-      els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
+      baseHtml = bodyEngine.highlightJsonHtml(text, details);
+      hasBaseHtml = true;
     } else if (hasVar) {
       let html = bodyEngine.highlightVarsInText(text, details);
       if (text.endsWith("\n")) html += " ";
-      els.reqBodyHighlight.innerHTML = html;
+      baseHtml = html;
+      hasBaseHtml = true;
+    }
+
+    if (searchActive) {
+      const res = hasBaseHtml
+        ? window.PostmanBodySearch.applySearchHighlightsToHtml(baseHtml, searchSt.query, {
+            caseSensitive: searchSt.caseSensitive,
+            activeIndex: searchSt.activeIndex,
+          })
+        : window.PostmanBodySearch.highlightPlainText(
+            text.endsWith("\n") ? text + " " : text,
+            searchSt.query,
+            {
+              caseSensitive: searchSt.caseSensitive,
+              activeIndex: searchSt.activeIndex,
+            }
+          );
+      searchSt.total = res.matches.length;
+      searchSt.activeIndex = res.activeIndex >= 0 ? res.activeIndex : 0;
+      els.reqBodyHighlight.innerHTML = res.html;
+      els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
+      els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
+      updateSearchCountBadge(els.reqBodySearchCount, searchSt.query, searchSt.activeIndex, searchSt.total);
+      if (shouldScrollToMatch && searchSt.total > 0) {
+        scrollReqBodyToActiveMatch();
+      }
+      return;
+    }
+
+    searchSt.total = 0;
+    searchSt.activeIndex = 0;
+    updateSearchCountBadge(els.reqBodySearchCount, searchSt.query, 0, 0);
+
+    if (hasBaseHtml) {
+      els.reqBodyHighlight.innerHTML = baseHtml;
       els.reqBodyBackdrop.scrollTop = els.reqBody.scrollTop;
       els.reqBodyBackdrop.scrollLeft = els.reqBody.scrollLeft;
     } else {
@@ -808,7 +965,14 @@
     const hasLocal = localStore
       ? localStore.hasSyncableLocalData(state.localData, state.environments)
       : false;
-    els.syncLocalBtn.classList.toggle("hidden", !(state.isLoggedIn && hasLocal));
+    const showSync = Boolean(state.isLoggedIn && hasLocal);
+    els.syncLocalBtn.classList.toggle("hidden", !showSync);
+    if (els.workspacePopoverFooter) {
+      els.workspacePopoverFooter.classList.toggle("hidden", !showSync);
+    }
+    if (els.workspaceSyncDot) {
+      els.workspaceSyncDot.classList.toggle("hidden", !showSync);
+    }
   }
 
   function updateLocalWorkspaceUi() {
@@ -834,6 +998,8 @@
       els.workspaceSelect.innerHTML = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
     }
     els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+    syncWorkspaceSwitcherLabel();
+    renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
     updateLocalWorkspaceUi();
     loadCollections(LOCAL_WORKSPACE_ID);
   }
@@ -997,6 +1163,85 @@
     }
   }
 
+  function getWorkspaceIconSvg(type) {
+    if (type === "team" || type === "public") {
+      return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="6" cy="5.5" r="2.2" stroke="currentColor" stroke-width="1.3"/><path d="M2 13c.4-2.1 2-3.2 4-3.2s3.6 1.1 4 3.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="11.2" cy="6.2" r="1.7" stroke="currentColor" stroke-width="1.2"/><path d="M11.5 9.8c1.3.2 2.3 1 2.6 2.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+    }
+    if (type === "local") {
+      return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 14h5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    }
+    return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+  }
+
+  function syncWorkspaceSwitcherLabel() {
+    if (!els.workspaceCurrentName) return;
+    if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+      els.workspaceCurrentName.textContent = "Local Workspace";
+      if (els.workspaceCurrentIcon) els.workspaceCurrentIcon.innerHTML = getWorkspaceIconSvg("local");
+      return;
+    }
+    const ws = (state.workspaces || []).find((w) => w.id === state.selectedWorkspaceId);
+    if (ws) {
+      els.workspaceCurrentName.textContent = ws.name;
+      if (els.workspaceCurrentIcon) {
+        const iconType = ws.visibilityStatus === "team" || ws.visibilityStatus === "public" ? "team" : "personal";
+        els.workspaceCurrentIcon.innerHTML = getWorkspaceIconSvg(iconType);
+      }
+      return;
+    }
+    const selectedOpt = els.workspaceSelect && els.workspaceSelect.selectedOptions && els.workspaceSelect.selectedOptions[0];
+    els.workspaceCurrentName.textContent = selectedOpt ? selectedOpt.textContent : "Workspaces";
+  }
+
+  function renderWorkspacePopoverList(filterText = "") {
+    if (!els.workspaceList) return;
+    const query = String(filterText || "").trim().toLowerCase();
+    const items = [
+      { id: LOCAL_WORKSPACE_ID, name: "Local Workspace", tag: "Offline", iconType: "local" },
+      ...(state.workspaces || []).map((ws) => ({
+        id: ws.id,
+        name: ws.name,
+        tag: ws.visibilityStatus || "",
+        iconType: ws.visibilityStatus === "team" || ws.visibilityStatus === "public" ? "team" : "personal",
+      })),
+    ];
+
+    const filtered = query
+      ? items.filter((item) => item.name.toLowerCase().includes(query) || item.tag.toLowerCase().includes(query))
+      : items;
+
+    if (!filtered.length) {
+      els.workspaceList.innerHTML = `<div class="workspace-list-empty">No matching workspaces</div>`;
+      return;
+    }
+
+    els.workspaceList.innerHTML = filtered
+      .map((item) => {
+        const isActive = item.id === state.selectedWorkspaceId;
+        const tagHtml = item.tag ? `<span class="workspace-item-tag">${escapeHtml(item.tag)}</span>` : "";
+        const checkHtml = isActive ? `<span class="workspace-item-check" aria-hidden="true">✓</span>` : "";
+        return `<button type="button" class="workspace-item${isActive ? " active" : ""}" role="option" aria-selected="${isActive ? "true" : "false"}" data-ws-id="${escapeHtml(item.id)}"><span class="workspace-item-icon" aria-hidden="true">${getWorkspaceIconSvg(item.iconType)}</span><span class="workspace-item-name">${escapeHtml(item.name)}</span>${tagHtml}${checkHtml}</button>`;
+      })
+      .join("");
+  }
+
+  function closeWorkspacePopover() {
+    if (!els.workspacePopover || !els.workspaceSwitcherBtn) return;
+    els.workspacePopover.classList.add("hidden");
+    els.workspaceSwitcherBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function openWorkspacePopover() {
+    if (!els.workspacePopover || !els.workspaceSwitcherBtn) return;
+    if (els.workspaceSearchInput) els.workspaceSearchInput.value = "";
+    renderWorkspacePopoverList("");
+    els.workspacePopover.classList.remove("hidden");
+    els.workspaceSwitcherBtn.setAttribute("aria-expanded", "true");
+    if (els.workspaceSearchInput) {
+      setTimeout(() => els.workspaceSearchInput.focus(), 0);
+    }
+  }
+
   function renderWorkspaceOptions(workspaces) {
     const localOption = `<option value="${LOCAL_WORKSPACE_ID}">Local Workspace (Offline)</option>`;
     const cloudOptions = (workspaces || [])
@@ -1006,6 +1251,8 @@
       })
       .join("");
     els.workspaceSelect.innerHTML = localOption + cloudOptions;
+    renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
+    syncWorkspaceSwitcherLabel();
   }
 
   function applyWorkspacesList(workspaces, { forceRefresh = false } = {}) {
@@ -1014,6 +1261,8 @@
 
     if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
       els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+      syncWorkspaceSwitcherLabel();
+      renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
       updateLocalWorkspaceUi();
       return loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
     }
@@ -1021,6 +1270,8 @@
     if (!workspaces.length) {
       state.selectedWorkspaceId = LOCAL_WORKSPACE_ID;
       els.workspaceSelect.value = LOCAL_WORKSPACE_ID;
+      syncWorkspaceSwitcherLabel();
+      renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
       updateLocalWorkspaceUi();
       return loadCollections(LOCAL_WORKSPACE_ID, { forceRefresh });
     }
@@ -1033,6 +1284,8 @@
 
     state.selectedWorkspaceId = preferred.id;
     els.workspaceSelect.value = preferred.id;
+    syncWorkspaceSwitcherLabel();
+    renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
     updateLocalWorkspaceUi();
     return loadCollections(preferred.id, { forceRefresh });
   }
@@ -1453,7 +1706,22 @@
           : item.id
             ? renderCloudSyncedIcon("API synced to Postman Cloud")
             : "";
-        row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label">${escapeHtml(item.name || "Untitled Request")}</span>${syncIcon}`;
+        const reqMoreBtnHtml = `<button type="button" class="tree-vars-btn tree-more-btn" title="More request actions (⋯)" aria-haspopup="menu">⋯</button>`;
+        const reqLabel = item.name || "Untitled Request";
+        row.innerHTML = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span><span class="tree-label" title="${escapeHtml(reqLabel)}">${escapeHtml(reqLabel)}</span>${reqMoreBtnHtml}${syncIcon}`;
+        const reqMoreBtn = row.querySelector(".tree-more-btn");
+        if (reqMoreBtn) {
+          reqMoreBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const rect = reqMoreBtn.getBoundingClientRect();
+            openRequestContextMenu(collectionId, item.id, reqLabel, pathParts, rect.right, rect.bottom + 4);
+          });
+        }
+        row.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openRequestContextMenu(collectionId, item.id, reqLabel, pathParts, e.clientX, e.clientY);
+        });
         row.addEventListener("click", () => {
           selectRequest(item, pathParts, collectionId);
         });
@@ -1501,7 +1769,7 @@
             ? renderCloudSyncedIcon("Collection synced to Postman Cloud")
             : "";
       const moreBtnHtml = `<button type="button" class="tree-vars-btn tree-more-btn" title="More collection actions (⋯)" aria-haspopup="menu">⋯</button>`;
-      row.innerHTML = `<span class="tree-caret" title="${expanded ? "Collapse" : "Expand"}">${expanded ? "▾" : "▸"}</span><span class="tree-label"><strong>${escapeHtml(col.name)}</strong></span>${moreBtnHtml}${syncIcon}`;
+      row.innerHTML = `<span class="tree-caret" title="${expanded ? "Collapse" : "Expand"}">${expanded ? "▾" : "▸"}</span><span class="tree-label" title="${escapeHtml(col.name)}"><strong>${escapeHtml(col.name)}</strong></span>${moreBtnHtml}${syncIcon}`;
       const caretEl = row.querySelector(".tree-caret");
       if (caretEl) {
         caretEl.addEventListener("click", async (e) => {
@@ -1571,17 +1839,19 @@
     els.openTabs.innerHTML = "";
     for (const tab of state.openTabs) {
       const el = document.createElement("div");
-      el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}`;
+      const dirty = tabDirty ? tabDirty.isTabDirty(tab) : false;
+      el.className = `req-tab${tab.id === state.activeTabId ? " active" : ""}${dirty ? " is-dirty" : ""}`;
+      el.dataset.tabId = tab.id;
       if (tab.kind === "collection") {
         el.innerHTML = `<span class="req-tab-col-icon" title="Collection Config">C</span><span class="req-tab-name">${escapeHtml(tab.name)}</span><button class="req-tab-close" title="Close tab">×</button>`;
       } else if (tab.kind === "runner") {
         el.innerHTML = `<span class="req-tab-runner-icon" title="Collection Runner">▷</span><span class="req-tab-name">${escapeHtml(tab.name || "Runner")}</span><button class="req-tab-close" title="Close tab">×</button>`;
       } else {
         const syncIcon = tab.item ? renderCloudSyncedIcon("Synced to Postman Cloud") : "";
-        el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="Close tab">×</button>`;
+        el.innerHTML = `<span class="method-badge method-${escapeHtml(tab.method)}">${escapeHtml(tab.method)}</span><span class="req-tab-name">${escapeHtml(tab.name)}</span>${syncIcon}<button class="req-tab-close" title="${dirty ? "Unsaved changes — click to close" : "Close tab"}"><span class="req-tab-dirty-dot" aria-hidden="true"></span><span class="req-tab-close-x">×</span></button>`;
       }
       el.addEventListener("click", (e) => {
-        if (e.target.classList.contains("req-tab-close")) {
+        if (e.target.closest(".req-tab-close")) {
           closeTab(tab.id);
           return;
         }
@@ -1593,12 +1863,389 @@
     if (activeEl) {
       activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
+    updateSaveButtonDirtyState();
+    updateTabsOverflowButton();
+    if (els.tabsSwitcherPopover && !els.tabsSwitcherPopover.classList.contains("hidden")) {
+      renderTabsSwitcher();
+    }
   }
 
-  function closeTab(tabId) {
+  let tabsSwitcherClosedCollapsed = false;
+  let tabsSwitcherSelectedIdx = -1;
+
+  function updateTabsOverflowButton() {
+    if (!els.tabsOverflowBtn || !els.openTabs) return;
+    const isOverflowing = els.openTabs.scrollWidth > els.openTabs.clientWidth + 1;
+    const hasClosed = Array.isArray(state.recentlyClosedTabs) && state.recentlyClosedTabs.length > 0;
+    const isOpen = els.tabsSwitcherPopover && !els.tabsSwitcherPopover.classList.contains("hidden");
+    const shouldShow = isOverflowing || hasClosed || isOpen;
+    els.tabsOverflowBtn.classList.toggle("hidden", !shouldShow);
+  }
+
+  function positionTabsSwitcher() {
+    if (!els.tabsSwitcherPopover) return;
+    const anchor =
+      els.tabsOverflowBtn && !els.tabsOverflowBtn.classList.contains("hidden")
+        ? els.tabsOverflowBtn
+        : els.newTabBtn;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const popWidth = 340;
+    const margin = 12;
+    const left = Math.max(margin, Math.min(rect.right - popWidth, window.innerWidth - popWidth - margin));
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 120);
+    els.tabsSwitcherPopover.style.left = `${left}px`;
+    els.tabsSwitcherPopover.style.top = `${top}px`;
+  }
+
+  function reopenClosedTab(closedEntry) {
+    if (!closedEntry || !closedEntry.id) return;
+    if (tabHistory) {
+      state.recentlyClosedTabs = tabHistory.removeClosedTab(state.recentlyClosedTabs, closedEntry.id);
+      tabHistory.saveRecentlyClosed(state.recentlyClosedTabs);
+    } else {
+      state.recentlyClosedTabs = state.recentlyClosedTabs.filter((t) => t.id !== closedEntry.id);
+    }
+
+    const existing = state.openTabs.find((t) => t.id === closedEntry.id);
+    if (existing) {
+      activateTab(existing.id);
+      return;
+    }
+
+    const kind = closedEntry.kind || "request";
+    if (kind === "collection" || kind === "runner") {
+      state.openTabs.push({
+        id: closedEntry.id,
+        kind,
+        name: closedEntry.name || (kind === "runner" ? "Runner" : "Collection"),
+        collectionId: closedEntry.collectionId || null,
+      });
+      activateTab(closedEntry.id);
+      return;
+    }
+
+    const restoredTab = {
+      id: closedEntry.id,
+      kind: "request",
+      name: closedEntry.name || "Untitled Request",
+      method: (closedEntry.method || "GET").toUpperCase(),
+      url: closedEntry.url || "",
+      path: closedEntry.path || "",
+      collectionId: closedEntry.collectionId || null,
+      item: closedEntry.item || null,
+      params: Array.isArray(closedEntry.params) ? closedEntry.params : undefined,
+      body: closedEntry.body || bodyEngine.createEmptyBodyState(),
+      auth:
+        closedEntry.auth ||
+        (authEngine ? authEngine.createEmptyAuthState("noauth") : { type: "noauth", config: {} }),
+      description: closedEntry.description || "",
+      scripts: closedEntry.scripts || { beforeRequest: "", afterResponse: "" },
+      savedSnapshot: typeof closedEntry.savedSnapshot === "string" ? closedEntry.savedSnapshot : null,
+    };
+    ensureTabParams(restoredTab);
+    state.openTabs.push(restoredTab);
+    activateTab(restoredTab.id);
+  }
+
+  function renderTabsSwitcherItem(tab, isClosed) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = !isClosed && tab.id === state.activeTabId;
+    const dirty = !isClosed && tabDirty ? tabDirty.isTabDirty(tab) : false;
+    btn.className = `tabs-switcher-item${isActive ? " is-active" : ""}`;
+    btn.dataset.tabId = tab.id;
+    btn.dataset.isClosed = isClosed ? "1" : "0";
+
+    let leadingHtml = "";
+    if (tab.kind === "collection") {
+      leadingHtml = `<span class="tabs-switcher-item-icon" title="Collection">C</span>`;
+    } else if (tab.kind === "runner") {
+      leadingHtml = `<span class="tabs-switcher-item-icon" title="Runner">▷</span>`;
+    } else {
+      const method = (tab.method || "GET").toUpperCase();
+      leadingHtml = `<span class="method-badge method-${escapeHtml(method)}">${escapeHtml(method)}</span>`;
+    }
+
+    const dirtyDotHtml = dirty ? `<span class="tabs-switcher-dirty-dot" title="Unsaved changes" aria-hidden="true"></span>` : "";
+    btn.innerHTML = `${leadingHtml}<span class="tabs-switcher-item-name">${escapeHtml(tab.name || "Untitled Request")}</span>${dirtyDotHtml}`;
+
+    btn.addEventListener("click", () => {
+      closeTabsSwitcher();
+      if (isClosed) {
+        reopenClosedTab(tab);
+      } else {
+        activateTab(tab.id);
+      }
+    });
+    return btn;
+  }
+
+  function renderTabsSwitcher() {
+    if (!els.tabsSwitcherPopover || !els.tabsSwitcherOpenList) return;
+    const query = els.tabsSwitcherSearch ? els.tabsSwitcherSearch.value : "";
+    const filteredOpen = tabHistory ? tabHistory.filterTabs(state.openTabs, query) : state.openTabs;
+    const filteredClosed = tabHistory
+      ? tabHistory.filterTabs(state.recentlyClosedTabs, query)
+      : state.recentlyClosedTabs;
+
+    els.tabsSwitcherOpenList.innerHTML = "";
+    for (const tab of filteredOpen) {
+      els.tabsSwitcherOpenList.appendChild(renderTabsSwitcherItem(tab, false));
+    }
+
+    if (els.tabsSwitcherClosedSection && els.tabsSwitcherClosedList && els.tabsSwitcherClosedToggle) {
+      if (filteredClosed.length > 0) {
+        els.tabsSwitcherClosedSection.classList.remove("hidden");
+        const collapsed = tabsSwitcherClosedCollapsed && !query.trim();
+        els.tabsSwitcherClosedToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        els.tabsSwitcherClosedList.classList.toggle("collapsed", collapsed);
+        els.tabsSwitcherClosedList.innerHTML = "";
+        for (const tab of filteredClosed) {
+          els.tabsSwitcherClosedList.appendChild(renderTabsSwitcherItem(tab, true));
+        }
+      } else {
+        els.tabsSwitcherClosedSection.classList.add("hidden");
+        els.tabsSwitcherClosedList.innerHTML = "";
+      }
+    }
+
+    if (els.tabsSwitcherEmpty) {
+      const isEmpty = filteredOpen.length === 0 && filteredClosed.length === 0;
+      els.tabsSwitcherEmpty.classList.toggle("hidden", !isEmpty);
+    }
+
+    tabsSwitcherSelectedIdx = -1;
+  }
+
+  function openTabsSwitcher() {
+    if (!els.tabsSwitcherPopover) return;
+    if (els.tabsSwitcherSearch) els.tabsSwitcherSearch.value = "";
+    els.tabsSwitcherPopover.classList.remove("hidden");
+    if (els.tabsOverflowBtn) {
+      els.tabsOverflowBtn.classList.remove("hidden");
+      els.tabsOverflowBtn.classList.add("active");
+      els.tabsOverflowBtn.setAttribute("aria-expanded", "true");
+    }
+    positionTabsSwitcher();
+    renderTabsSwitcher();
+    if (els.tabsSwitcherSearch) {
+      els.tabsSwitcherSearch.focus();
+    }
+  }
+
+  function closeTabsSwitcher() {
+    if (!els.tabsSwitcherPopover || els.tabsSwitcherPopover.classList.contains("hidden")) return;
+    els.tabsSwitcherPopover.classList.add("hidden");
+    if (els.tabsOverflowBtn) {
+      els.tabsOverflowBtn.classList.remove("active");
+      els.tabsOverflowBtn.setAttribute("aria-expanded", "false");
+    }
+    updateTabsOverflowButton();
+  }
+
+  function toggleTabsSwitcher() {
+    if (!els.tabsSwitcherPopover) return;
+    if (els.tabsSwitcherPopover.classList.contains("hidden")) {
+      openTabsSwitcher();
+    } else {
+      closeTabsSwitcher();
+    }
+  }
+
+  (function bindTabsSwitcher() {
+    if (!els.tabsSwitcherPopover) return;
+    const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+    if (els.tabsSwitcherShortcut) {
+      els.tabsSwitcherShortcut.textContent = isMac ? "⇧⌘A" : "Ctrl+Shift+A";
+    }
+    if (els.tabsOverflowBtn) {
+      els.tabsOverflowBtn.title = isMac
+        ? "Search tabs & recently closed (⇧⌘A)"
+        : "Search tabs & recently closed (Ctrl+Shift+A)";
+      els.tabsOverflowBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleTabsSwitcher();
+      });
+    }
+    if (els.tabsSwitcherSearch) {
+      els.tabsSwitcherSearch.addEventListener("input", () => {
+        renderTabsSwitcher();
+      });
+      els.tabsSwitcherSearch.addEventListener("keydown", (e) => {
+        const items = Array.from(
+          els.tabsSwitcherPopover.querySelectorAll(
+            ".tabs-switcher-open-list .tabs-switcher-item, #tabs-switcher-open-list .tabs-switcher-item, #tabs-switcher-closed-list:not(.collapsed) .tabs-switcher-item"
+          )
+        );
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeTabsSwitcher();
+          return;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (!items.length) return;
+          tabsSwitcherSelectedIdx = (tabsSwitcherSelectedIdx + 1) % items.length;
+          items.forEach((el, i) => el.classList.toggle("is-selected", i === tabsSwitcherSelectedIdx));
+          items[tabsSwitcherSelectedIdx].scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (!items.length) return;
+          tabsSwitcherSelectedIdx = tabsSwitcherSelectedIdx <= 0 ? items.length - 1 : tabsSwitcherSelectedIdx - 1;
+          items.forEach((el, i) => el.classList.toggle("is-selected", i === tabsSwitcherSelectedIdx));
+          items[tabsSwitcherSelectedIdx].scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "Enter") {
+          const target = items[tabsSwitcherSelectedIdx] || items[0];
+          if (target) {
+            e.preventDefault();
+            target.click();
+          }
+        }
+      });
+    }
+    if (els.tabsSwitcherClosedToggle) {
+      els.tabsSwitcherClosedToggle.addEventListener("click", () => {
+        tabsSwitcherClosedCollapsed = !tabsSwitcherClosedCollapsed;
+        renderTabsSwitcher();
+      });
+    }
+    document.addEventListener("mousedown", (e) => {
+      if (els.tabsSwitcherPopover.classList.contains("hidden")) return;
+      if (els.tabsSwitcherPopover.contains(e.target)) return;
+      if (els.tabsOverflowBtn && els.tabsOverflowBtn.contains(e.target)) return;
+      closeTabsSwitcher();
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        toggleTabsSwitcher();
+      } else if (e.key === "Escape" && !els.tabsSwitcherPopover.classList.contains("hidden")) {
+        closeTabsSwitcher();
+      }
+    });
+    window.addEventListener("resize", () => {
+      updateTabsOverflowButton();
+      if (!els.tabsSwitcherPopover.classList.contains("hidden")) {
+        positionTabsSwitcher();
+      }
+    });
+    if (typeof ResizeObserver !== "undefined" && els.openTabs) {
+      const ro = new ResizeObserver(() => updateTabsOverflowButton());
+      ro.observe(els.openTabs);
+    }
+  })();
+
+  function updateSaveButtonDirtyState() {
+    if (!els.saveLocalBtn) return;
+    const active = getActiveTab();
+    const dirty = active && tabDirty ? tabDirty.isTabDirty(active) : false;
+    els.saveLocalBtn.classList.toggle("is-dirty", dirty);
+  }
+
+  function refreshTabDirtyState(tab) {
+    if (!tab || !tabDirty) return;
+    const dirty = tabDirty.isTabDirty(tab);
+    const tabEl = els.openTabs.querySelector(`.req-tab[data-tab-id="${CSS.escape(tab.id)}"]`);
+    if (tabEl) {
+      tabEl.classList.toggle("is-dirty", dirty);
+      const closeBtn = tabEl.querySelector(".req-tab-close");
+      if (closeBtn) {
+        closeBtn.title = dirty ? "Unsaved changes — click to close" : "Close tab";
+      }
+    }
+    if (tab.id === state.activeTabId) {
+      updateSaveButtonDirtyState();
+    }
+  }
+
+  let pendingCloseTabId = null;
+
+  function openUnsavedChangesModal(tab) {
+    const modal = document.getElementById("unsaved-changes-modal");
+    if (!modal) {
+      closeTab(tab.id, { force: true });
+      return;
+    }
+    pendingCloseTabId = tab.id;
+    const nameEl = document.getElementById("unsaved-modal-req-name");
+    const cbEl = document.getElementById("unsaved-always-discard-cb");
+    if (nameEl) nameEl.textContent = tab.name || "Untitled Request";
+    if (cbEl) cbEl.checked = false;
+    modal.classList.remove("hidden");
+  }
+
+  function closeUnsavedChangesModal() {
+    const modal = document.getElementById("unsaved-changes-modal");
+    if (modal) modal.classList.add("hidden");
+    pendingCloseTabId = null;
+  }
+
+  (function bindUnsavedChangesModal() {
+    const modal = document.getElementById("unsaved-changes-modal");
+    if (!modal) return;
+    const closeBtn = document.getElementById("unsaved-modal-close");
+    const cancelBtn = document.getElementById("unsaved-cancel-btn");
+    const dontSaveBtn = document.getElementById("unsaved-dont-save-btn");
+    const saveBtn = document.getElementById("unsaved-save-btn");
+    const cbEl = document.getElementById("unsaved-always-discard-cb");
+
+    if (closeBtn) closeBtn.addEventListener("click", closeUnsavedChangesModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeUnsavedChangesModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeUnsavedChangesModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+        closeUnsavedChangesModal();
+      }
+    });
+
+    if (dontSaveBtn) {
+      dontSaveBtn.addEventListener("click", () => {
+        const targetId = pendingCloseTabId;
+        if (cbEl && cbEl.checked && tabDirty) {
+          tabDirty.saveAlwaysDiscardPref(true);
+        }
+        closeUnsavedChangesModal();
+        if (targetId) closeTab(targetId, { force: true });
+      });
+    }
+
+    if (saveBtn) {
+      saveBtn.addEventListener("click", () => {
+        const targetId = pendingCloseTabId;
+        const tab = state.openTabs.find((t) => t.id === targetId);
+        if (!tab) {
+          closeUnsavedChangesModal();
+          return;
+        }
+        const saved = saveRequestTab(tab);
+        if (saved) {
+          closeUnsavedChangesModal();
+          closeTab(targetId, { force: true });
+        }
+      });
+    }
+  })();
+
+  function closeTab(tabId, options = {}) {
     const idx = state.openTabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
+    const tab = state.openTabs[idx];
+    if (!options.force && tabDirty && tabDirty.isTabDirty(tab) && !tabDirty.loadAlwaysDiscardPref()) {
+      openUnsavedChangesModal(tab);
+      return;
+    }
     state.openTabs.splice(idx, 1);
+    if (!options.skipHistory && tabHistory) {
+      state.recentlyClosedTabs = tabHistory.recordClosedTab(state.recentlyClosedTabs, tab);
+      tabHistory.saveRecentlyClosed(state.recentlyClosedTabs);
+    }
     if (state.activeTabId === tabId) {
       const next = state.openTabs[idx] || state.openTabs[idx - 1];
       if (next) {
@@ -1703,6 +2350,7 @@
       auth: authEngine ? authEngine.createEmptyAuthState("noauth") : { type: "noauth", config: {} },
       description: "",
       scripts: { beforeRequest: "", afterResponse: "" },
+      savedSnapshot: null,
     });
     activateTab(id);
   }
@@ -1748,7 +2396,7 @@
       : docsEngine
         ? docsEngine.extractDescription(item.description)
         : "";
-    state.openTabs.push({
+    const newTab = {
       id: item.id,
       kind: "request",
       name: item.name || "Untitled Request",
@@ -1761,7 +2409,11 @@
       auth,
       description,
       scripts,
-    });
+      savedSnapshot: null,
+    };
+    ensureTabParams(newTab);
+    newTab.savedSnapshot = tabDirty ? tabDirty.computeTabSnapshot(newTab) : null;
+    state.openTabs.push(newTab);
     activateTab(item.id);
   }
 
@@ -2980,15 +3632,13 @@
     const rawMethod = els.reqMethod.value;
 
     if (!rawUrl) {
-      els.resBody.textContent = "Please enter a request URL before sending.";
-      els.resBody.classList.add("empty-code");
+      setResponseBodyContent("Please enter a request URL before sending.", { isEmpty: true });
       return;
     }
 
     els.sendBtn.disabled = true;
     els.sendBtn.textContent = "Sending...";
-    els.resBody.textContent = "Sending request...";
-    els.resBody.classList.add("empty-code");
+    setResponseBodyContent("Sending request...", { isEmpty: true });
 
     const env = getActiveEnv();
     const allTests = [];
@@ -3176,11 +3826,10 @@
       els.resSize.textContent =
         rawBytes.length >= 1024 ? `${(rawBytes.length / 1024).toFixed(1)} KB` : `${rawBytes.length} B`;
 
-      els.resBody.classList.remove("empty-code");
       if (isResponseJson) {
-        els.resBody.innerHTML = bodyEngine.highlightJsonHtml(displayBody);
+        setResponseBodyContent(bodyEngine.highlightJsonHtml(displayBody), { isHtml: true, isEmpty: false });
       } else {
-        els.resBody.textContent = displayBody || "(empty response body)";
+        setResponseBodyContent(displayBody || "(empty response body)", { isHtml: false, isEmpty: false });
       }
 
       const resHeaders = (response.headers || []).map(([key, value]) => ({ key, value }));
@@ -3241,8 +3890,7 @@
       renderHistory();
     } catch (err) {
       els.responseStats.classList.add("hidden");
-      els.resBody.classList.remove("empty-code");
-      els.resBody.textContent = `Request failed:\n${err}`;
+      setResponseBodyContent(`Request failed:\n${err}`, { isHtml: false, isEmpty: false });
       renderResponseCookies([]);
       renderTestResults(allTests, scriptErrors);
       renderConsoleLogs(allLogs);
@@ -3274,9 +3922,58 @@
     const id = e.target.value;
     if (!id) return;
     state.selectedWorkspaceId = id;
+    syncWorkspaceSwitcherLabel();
+    renderWorkspacePopoverList(els.workspaceSearchInput ? els.workspaceSearchInput.value : "");
     updateLocalWorkspaceUi();
     loadCollections(id);
   });
+
+  if (els.workspaceSwitcherBtn && els.workspacePopover) {
+    els.workspaceSwitcherBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = !els.workspacePopover.classList.contains("hidden");
+      if (isOpen) {
+        closeWorkspacePopover();
+      } else {
+        openWorkspacePopover();
+      }
+    });
+
+    if (els.workspaceSearchInput) {
+      els.workspaceSearchInput.addEventListener("input", (e) => {
+        renderWorkspacePopoverList(e.target.value);
+      });
+      els.workspaceSearchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          closeWorkspacePopover();
+          els.workspaceSwitcherBtn.focus();
+        }
+      });
+    }
+
+    if (els.workspaceList) {
+      els.workspaceList.addEventListener("click", (e) => {
+        const btn = e.target.closest(".workspace-item[data-ws-id]");
+        if (!btn) return;
+        const id = btn.getAttribute("data-ws-id");
+        if (!id) return;
+        closeWorkspacePopover();
+        if (id === state.selectedWorkspaceId) return;
+        els.workspaceSelect.value = id;
+        state.selectedWorkspaceId = id;
+        syncWorkspaceSwitcherLabel();
+        renderWorkspacePopoverList("");
+        updateLocalWorkspaceUi();
+        loadCollections(id);
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      if (els.workspacePopover.classList.contains("hidden")) return;
+      if (els.workspacePopover.contains(e.target) || els.workspaceSwitcherBtn.contains(e.target)) return;
+      closeWorkspacePopover();
+    });
+  }
 
   els.refreshBtn.addEventListener("click", () => {
     runPrecheck({ autoEnter: false });
@@ -3669,12 +4366,27 @@
     });
   }
 
-  if (els.saveLocalBtn) {
-    els.saveLocalBtn.addEventListener("click", () => {
-      const tab = getActiveTab();
-      if (!tab || !localStore) return;
+  function saveRequestTab(tab) {
+    if (!tab || tab.kind !== "request" || !localStore) return false;
 
-      let targetCol = state.localData.collections[0];
+    const isActive = tab.id === state.activeTabId;
+    const method = isActive ? els.reqMethod.value : tab.method;
+    const url = (isActive ? els.reqUrl.value : tab.url || "").trim();
+
+    let targetCol = null;
+    let reqName = tab.name || "Untitled Request";
+
+    if (tab.item?.isLocal) {
+      targetCol =
+        state.localData.collections.find((c) => c.id === tab.collectionId) ||
+        state.localData.collections.find((c) =>
+          (c.items || []).some((it) => it.id === tab.item.id)
+        ) ||
+        state.localData.collections[0];
+    }
+
+    if (!targetCol) {
+      targetCol = state.localData.collections[0];
       if (!targetCol) {
         targetCol = localStore.createLocalCollection(state.localData, "My Local Collection");
       } else if (state.localData.collections.length > 1) {
@@ -3684,43 +4396,63 @@
         if (Number.isInteger(idx) && state.localData.collections[idx]) {
           targetCol = state.localData.collections[idx];
         } else if (choice === null) {
-          return;
+          return false;
         }
       }
 
-      const defaultName = tab.name && tab.name !== "Untitled Request" ? tab.name : (els.reqUrl.value.trim() || "Untitled Request");
-      const reqName = window.prompt("Request name:", defaultName);
-      if (reqName === null) return;
+      const defaultName =
+        tab.name && tab.name !== "Untitled Request"
+          ? tab.name
+          : url || "Untitled Request";
+      const prompted = window.prompt("Request name:", defaultName);
+      if (prompted === null) return false;
+      reqName = prompted.trim() || "Untitled Request";
+    }
 
-      const bodyState = ensureTabBody(tab);
-      let serializedBody = null;
-      if (bodyState.mode === "raw" && bodyState.raw) {
-        serializedBody = { type: "text", content: bodyState.raw };
-      }
+    const bodyState = ensureTabBody(tab);
+    let serializedBody = null;
+    if (bodyState.mode === "raw" && bodyState.raw) {
+      serializedBody = { type: "text", content: bodyState.raw };
+    }
 
-      const saved = localStore.saveRequestToLocalCollection(state.localData, targetCol.id, {
-        id: tab.item?.isLocal ? tab.item.id : undefined,
-        name: reqName.trim() || "Untitled Request",
-        method: els.reqMethod.value,
-        url: els.reqUrl.value.trim(),
-        headers: normalizeKeyValueList(tab.item?.headers),
-        queryParams: ensureTabParams(tab).filter((p) => p.key || p.value),
-        body: serializedBody,
-        auth: authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : null,
-        description: getRequestDocs(tab),
-      });
+    const saved = localStore.saveRequestToLocalCollection(state.localData, targetCol.id, {
+      id: tab.item?.isLocal ? tab.item.id : undefined,
+      name: reqName,
+      method,
+      url,
+      headers: normalizeKeyValueList(tab.item?.headers),
+      queryParams: ensureTabParams(tab).filter((p) => p.key || p.value),
+      body: serializedBody,
+      auth: authEngine ? authEngine.serializePostmanAuth(getRequestAuth(tab)) : null,
+      description: getRequestDocs(tab),
+    });
 
-      if (saved) {
-        tab.name = saved.name;
-        tab.item = saved;
-        tab.path = targetCol.name;
-        state.expandedIds.add(targetCol.id);
-        persistLocalState();
+    if (saved) {
+      tab.name = saved.name;
+      tab.method = method;
+      tab.url = url;
+      tab.item = saved;
+      tab.collectionId = targetCol.id;
+      tab.path = targetCol.name;
+      tab.savedSnapshot = tabDirty ? tabDirty.computeTabSnapshot(tab) : null;
+      state.expandedIds.add(targetCol.id);
+      persistLocalState();
+      if (isActive) {
         activateTab(tab.id);
-        if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
-          loadCollections(LOCAL_WORKSPACE_ID);
-        }
+      } else {
+        renderOpenTabs();
       }
+      if (state.selectedWorkspaceId === LOCAL_WORKSPACE_ID) {
+        loadCollections(LOCAL_WORKSPACE_ID);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  if (els.saveLocalBtn) {
+    els.saveLocalBtn.addEventListener("click", () => {
+      saveRequestTab(getActiveTab());
     });
   }
 
@@ -3912,7 +4644,10 @@
   }
 
   if (els.syncLocalBtn) {
-    els.syncLocalBtn.addEventListener("click", openSyncModal);
+    els.syncLocalBtn.addEventListener("click", () => {
+      closeWorkspacePopover();
+      openSyncModal();
+    });
   }
   if (els.syncModalClose) {
     els.syncModalClose.addEventListener("click", closeSyncModal);
@@ -4591,10 +5326,12 @@
 
   const colUiState = {
     contextColId: null,
+    contextReq: null,
     activeForkColId: null,
     activeMoveColId: null,
     selectedMoveWsId: null,
     activeRenameColId: null,
+    activeRenameReq: null,
     activeMockColId: null,
     activeMockDraft: null,
     activeMonitorColId: null,
@@ -4838,6 +5575,7 @@
 
   function openCollectionContextMenu(collectionId, clientX, clientY) {
     if (!ctxMenu) return;
+    closeRequestContextMenu();
     colUiState.contextColId = collectionId;
     if (sortSubmenu) sortSubmenu.classList.add("hidden");
     if (moreSubmenu) moreSubmenu.classList.add("hidden");
@@ -4898,6 +5636,100 @@
         e.preventDefault();
         handleCollectionAction("duplicate", activeColId);
       }
+    });
+  }
+
+  // --- Request Context Menu ---
+  const reqCtxMenu = document.getElementById("request-context-menu");
+
+  function closeRequestContextMenu() {
+    if (reqCtxMenu) reqCtxMenu.classList.add("hidden");
+    colUiState.contextReq = null;
+  }
+
+  function openRequestContextMenu(collectionId, requestId, requestName, pathParts, clientX, clientY) {
+    if (!reqCtxMenu || !collectionId || !requestId) return;
+    closeCollectionContextMenu();
+    colUiState.contextReq = {
+      collectionId,
+      requestId,
+      requestName: requestName || "Untitled Request",
+      pathParts: Array.isArray(pathParts) ? [...pathParts] : [],
+    };
+    reqCtxMenu.classList.remove("hidden");
+
+    const menuWidth = 180;
+    const menuHeight = 130;
+    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+    const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
+    reqCtxMenu.style.left = `${Math.min(Math.max(8, clientX), maxLeft)}px`;
+    reqCtxMenu.style.top = `${Math.min(Math.max(8, clientY), maxTop)}px`;
+  }
+
+  async function handleRequestAction(action, ctx) {
+    if (!collectionOps || !ctx || !ctx.collectionId || !ctx.requestId) return;
+    const { collectionId, requestId, requestName, pathParts } = ctx;
+
+    if (action === "rename") {
+      openRenameRequestModal(collectionId, requestId, requestName);
+      return;
+    }
+
+    if (action === "duplicate") {
+      const editable = await ensureEditableCollection(collectionId);
+      if (!editable) return;
+      const res = collectionOps.duplicateRequestInItems(editable.items, requestId);
+      if (!res.request) return;
+      editable.items = res.items;
+      if (!isCloudWorkspaceActive()) {
+        editable.isLocal = true;
+      }
+      syncCollectionIntoViewState(editable);
+      selectRequest(res.request, pathParts, collectionId);
+      return;
+    }
+
+    if (action === "delete") {
+      if (!window.confirm(`Delete request "${requestName}"? This cannot be undone.`)) return;
+      const editable = await ensureEditableCollection(collectionId);
+      if (!editable) return;
+      const res = collectionOps.deleteRequestFromItems(editable.items, requestId);
+      if (!res.deleted) return;
+      editable.items = res.items;
+      if (!isCloudWorkspaceActive()) {
+        editable.isLocal = true;
+      }
+      syncCollectionIntoViewState(editable);
+      const openTab = state.openTabs.find((t) => t.kind === "request" && t.id === requestId);
+      if (openTab) {
+        closeTab(openTab.id, { force: true, skipHistory: true });
+      } else if (state.selectedRequestId === requestId) {
+        state.selectedRequestId = null;
+        renderTree();
+      }
+      return;
+    }
+  }
+
+  if (reqCtxMenu) {
+    reqCtxMenu.addEventListener("click", async (e) => {
+      const item = e.target.closest(".ctx-menu-item");
+      if (!item) return;
+      const action = item.dataset.action;
+      const ctx = colUiState.contextReq;
+      closeRequestContextMenu();
+      if (!ctx || !action) return;
+      await handleRequestAction(action, ctx);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!reqCtxMenu.classList.contains("hidden") && !reqCtxMenu.contains(e.target)) {
+        closeRequestContextMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeRequestContextMenu();
     });
   }
 
@@ -5024,7 +5856,7 @@
       const tabsToClose = state.openTabs
         .filter((t) => t.collectionId === colId)
         .map((t) => t.id);
-      for (const tid of tabsToClose) closeTab(tid);
+      for (const tid of tabsToClose) closeTab(tid, { force: true, skipHistory: true });
       renderTree();
       return;
     }
@@ -5273,14 +6105,30 @@
 
   // --- Rename Modal ---
   const renameModal = document.getElementById("rename-modal");
+  const renameModalTitle = document.getElementById("rename-modal-title");
   const renameInput = document.getElementById("rename-col-input");
 
   function openRenameModal(colId) {
     if (!renameModal || !renameInput) return;
     const colObj = getCollectionObject(colId);
     if (!colObj) return;
+    colUiState.activeRenameReq = null;
     colUiState.activeRenameColId = colId;
+    if (renameModalTitle) renameModalTitle.textContent = "Rename Collection";
+    renameInput.placeholder = "Collection name";
     renameInput.value = colObj.name;
+    renameModal.classList.remove("hidden");
+    renameInput.focus();
+    renameInput.select();
+  }
+
+  function openRenameRequestModal(colId, reqId, currentName) {
+    if (!renameModal || !renameInput) return;
+    colUiState.activeRenameColId = null;
+    colUiState.activeRenameReq = { collectionId: colId, requestId: reqId };
+    if (renameModalTitle) renameModalTitle.textContent = "Rename Request";
+    renameInput.placeholder = "Request name";
+    renameInput.value = currentName || "";
     renameModal.classList.remove("hidden");
     renameInput.focus();
     renameInput.select();
@@ -5289,12 +6137,43 @@
   function closeRenameModal() {
     if (renameModal) renameModal.classList.add("hidden");
     colUiState.activeRenameColId = null;
+    colUiState.activeRenameReq = null;
   }
 
   async function confirmRename() {
-    const colId = colUiState.activeRenameColId;
     const nextName = (renameInput?.value || "").trim();
-    if (!colId || !nextName) return;
+    if (!nextName) return;
+
+    if (colUiState.activeRenameReq) {
+      const { collectionId, requestId } = colUiState.activeRenameReq;
+      const editable = await ensureEditableCollection(collectionId);
+      if (!editable) return;
+      const res = collectionOps.renameRequestInItems(editable.items, requestId, nextName);
+      if (!res.request) {
+        closeRenameModal();
+        return;
+      }
+      editable.items = res.items;
+      if (!isCloudWorkspaceActive()) {
+        editable.isLocal = true;
+      }
+      syncCollectionIntoViewState(editable);
+      for (const t of state.openTabs) {
+        if (t.kind === "request" && t.id === requestId) {
+          t.name = nextName;
+          if (t.rawItem) t.rawItem.name = nextName;
+        }
+      }
+      if (state.selectedRequestId === requestId && els.reqTitle) {
+        els.reqTitle.textContent = nextName;
+      }
+      renderOpenTabs();
+      closeRenameModal();
+      return;
+    }
+
+    const colId = colUiState.activeRenameColId;
+    if (!colId) return;
     const editable = await ensureEditableCollection(colId);
     if (!editable) return;
     editable.name = nextName;
@@ -6287,7 +7166,7 @@
       });
     }
 
-    // Keyboard shortcuts matching Postman: Cmd/Ctrl + \ (left), Cmd/Ctrl + Shift + \ (right)
+    // Keyboard shortcuts matching Postman: Cmd/Ctrl + \ (left), Cmd/Ctrl + Shift + \ (right), Cmd/Ctrl + S (save)
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
@@ -6296,15 +7175,27 @@
         } else {
           applyLeftSidebar(!leftOpen);
         }
+      } else if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
+        const active = getActiveTab();
+        if (active && active.kind === "request") {
+          e.preventDefault();
+          saveRequestTab(active);
+        }
       }
     });
 
-    // Live-update snippet when request editor or tabs change
+    // Live-update snippet and dirty indicator when request editor or tabs change
+    const scheduleDirtyRefresh = () => {
+      setTimeout(() => refreshTabDirtyState(getActiveTab()), 0);
+    };
     const workbench = document.getElementById("request-workbench");
     if (workbench) {
       workbench.addEventListener("input", scheduleCodeSnippetRefresh);
       workbench.addEventListener("change", scheduleCodeSnippetRefresh);
       workbench.addEventListener("click", scheduleCodeSnippetRefresh);
+      workbench.addEventListener("input", scheduleDirtyRefresh);
+      workbench.addEventListener("change", scheduleDirtyRefresh);
+      workbench.addEventListener("click", scheduleDirtyRefresh);
     }
     for (const container of [els.openTabs, els.collectionTree, els.historyList, els.envSelect]) {
       if (container) {
@@ -7128,7 +8019,187 @@
     document.getElementById("git-push-btn")?.addEventListener("click", () => handleGitCommit(true));
   }
 
+  function initBodySearch() {
+    function openSearch(target) {
+      const isReq = target === "req";
+      const st = bodySearchState[target];
+      const bar = isReq ? els.reqBodySearchBar : els.resBodySearchBar;
+      const input = isReq ? els.reqBodySearchInput : els.resBodySearchInput;
+      if (!bar || !input) return;
+
+      // Pre-fill with selected single-line text if any
+      let selectedText = "";
+      if (isReq && els.reqBody && document.activeElement === els.reqBody) {
+        const start = els.reqBody.selectionStart;
+        const end = els.reqBody.selectionEnd;
+        if (typeof start === "number" && typeof end === "number" && end > start) {
+          selectedText = els.reqBody.value.slice(start, end);
+        }
+      } else if (!isReq && window.getSelection) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && els.resBody && els.resBody.contains(sel.anchorNode)) {
+          selectedText = sel.toString();
+        }
+      }
+      if (selectedText && !selectedText.includes("\n") && selectedText.length <= 120) {
+        input.value = selectedText;
+        st.query = selectedText;
+        st.activeIndex = 0;
+      }
+
+      st.open = true;
+      bar.classList.remove("hidden");
+      if (isReq) {
+        updateRawHighlight(true);
+      } else {
+        renderResponseBodyWithSearch(true);
+      }
+      input.focus();
+      input.select();
+    }
+
+    function closeSearch(target) {
+      const isReq = target === "req";
+      const st = bodySearchState[target];
+      const bar = isReq ? els.reqBodySearchBar : els.resBodySearchBar;
+      if (!st.open) return;
+
+      st.open = false;
+      st.activeIndex = 0;
+      if (bar) bar.classList.add("hidden");
+      if (isReq) {
+        updateRawHighlight(false);
+        els.reqBody?.focus();
+      } else {
+        renderResponseBodyWithSearch(false);
+      }
+    }
+
+    function stepSearch(target, delta) {
+      const isReq = target === "req";
+      const st = bodySearchState[target];
+      if (!st.query) return;
+      st.activeIndex = st.total > 0 ? (st.activeIndex + delta + st.total) % st.total : 0;
+      if (isReq) {
+        updateRawHighlight(true);
+      } else {
+        renderResponseBodyWithSearch(true);
+      }
+    }
+
+    function wireSearchBar(target, input, caseBtn, prevBtn, nextBtn, closeBtn) {
+      const st = bodySearchState[target];
+      const isReq = target === "req";
+
+      input?.addEventListener("input", () => {
+        st.query = input.value;
+        st.activeIndex = 0;
+        if (isReq) {
+          updateRawHighlight(true);
+        } else {
+          renderResponseBodyWithSearch(true);
+        }
+      });
+
+      input?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          stepSearch(target, e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeSearch(target);
+        }
+      });
+
+      caseBtn?.addEventListener("click", () => {
+        st.caseSensitive = !st.caseSensitive;
+        st.activeIndex = 0;
+        caseBtn.classList.toggle("active", st.caseSensitive);
+        caseBtn.setAttribute("aria-pressed", String(st.caseSensitive));
+        if (isReq) {
+          updateRawHighlight(true);
+        } else {
+          renderResponseBodyWithSearch(true);
+        }
+        input?.focus();
+      });
+
+      prevBtn?.addEventListener("click", () => {
+        stepSearch(target, -1);
+        input?.focus();
+      });
+
+      nextBtn?.addEventListener("click", () => {
+        stepSearch(target, 1);
+        input?.focus();
+      });
+
+      closeBtn?.addEventListener("click", () => {
+        closeSearch(target);
+      });
+    }
+
+    wireSearchBar(
+      "req",
+      els.reqBodySearchInput,
+      els.reqBodySearchCase,
+      els.reqBodySearchPrev,
+      els.reqBodySearchNext,
+      els.reqBodySearchClose
+    );
+    wireSearchBar(
+      "res",
+      els.resBodySearchInput,
+      els.resBodySearchCase,
+      els.resBodySearchPrev,
+      els.resBodySearchNext,
+      els.resBodySearchClose
+    );
+
+    document.addEventListener("keydown", (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "f") return;
+
+      // Do not intercept if workbench is hidden or a modal is open
+      if (!els.requestWorkbench || els.requestWorkbench.classList.contains("hidden")) return;
+      if (document.querySelector(".modal-overlay:not(.hidden), .modal-backdrop:not(.hidden)")) return;
+
+      const activeEl = document.activeElement;
+      const reqPanel = document.querySelector(".request-panel");
+      const resPanel = document.querySelector(".response-panel");
+      const reqBodyTab = document.getElementById("tab-req-body");
+      const rawPane = document.getElementById("body-pane-raw");
+      const resBodyTab = document.getElementById("tab-res-body");
+
+      const canSearchReq = Boolean(
+        reqBodyTab?.classList.contains("active") && rawPane && !rawPane.classList.contains("hidden")
+      );
+      const canSearchRes = Boolean(resBodyTab?.classList.contains("active"));
+
+      let target = null;
+      if (activeEl && (reqPanel?.contains(activeEl) || els.reqBodySearchBar?.contains(activeEl))) {
+        if (canSearchReq) target = "req";
+        else if (canSearchRes) target = "res";
+      } else if (activeEl && (resPanel?.contains(activeEl) || els.resBodySearchBar?.contains(activeEl))) {
+        if (canSearchRes) target = "res";
+        else if (canSearchReq) target = "req";
+      } else {
+        if (canSearchRes && !bodySearchState.res.isEmpty) {
+          target = "res";
+        } else if (canSearchReq) {
+          target = "req";
+        } else if (canSearchRes) {
+          target = "res";
+        }
+      }
+
+      if (!target) return;
+      e.preventDefault();
+      openSearch(target);
+    });
+  }
+
   initThemeSwitcher();
+  initBodySearch();
   wireTabs();
   renderEnvVars();
   openNewScratchTab();

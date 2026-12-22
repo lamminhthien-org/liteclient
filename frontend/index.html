@@ -138,30 +138,58 @@
           </div>
           <div class="workspace-controls">
             <label for="workspace-select" class="sr-only">Workspace</label>
-            <select id="workspace-select" class="select-input" title="Select Postman Workspace">
+            <select id="workspace-select" class="sr-only" title="Select Postman Workspace" tabindex="-1" aria-hidden="true">
               <option value="">Loading workspaces...</option>
             </select>
-            <button id="refresh-btn" class="btn btn-ghost btn-sm" title="Refresh workspaces and collections">
-              ↻ Refresh
-            </button>
-            <button id="sync-local-btn" class="btn btn-primary btn-sm hidden" title="Sync local collections & environments to a new Postman Cloud workspace">
-              ☁ Sync Local → Cloud
-            </button>
+            <div class="workspace-switcher" id="workspace-switcher">
+              <button
+                id="workspace-switcher-btn"
+                type="button"
+                class="workspace-switcher-btn"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                title="Switch Postman Workspace"
+              >
+                <span id="workspace-current-icon" class="workspace-switcher-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+                    <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span id="workspace-current-name" class="workspace-switcher-name">Loading workspaces...</span>
+                <span id="workspace-sync-dot" class="workspace-sync-dot hidden" title="Local changes available to sync"></span>
+                <svg class="workspace-switcher-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+
+              <!-- Postman-style Workspace Switcher Popover -->
+              <div id="workspace-popover" class="workspace-popover hidden" role="dialog" aria-label="Workspaces">
+                <div class="workspace-popover-header">
+                  <input
+                    id="workspace-search-input"
+                    type="text"
+                    class="workspace-search-input"
+                    placeholder="Search workspaces..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button id="refresh-btn" type="button" class="btn btn-ghost btn-xs workspace-refresh-btn" title="Refresh workspaces and collections">
+                    ↻ Refresh
+                  </button>
+                </div>
+                <div id="workspace-list" class="workspace-list" role="listbox" aria-label="Workspaces"></div>
+                <div id="workspace-popover-footer" class="workspace-popover-footer hidden">
+                  <button id="sync-local-btn" type="button" class="btn btn-ghost btn-xs workspace-sync-btn hidden" title="Sync local collections &amp; environments to a new Postman Cloud workspace">
+                    ☁ Sync Local → Cloud
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="topbar-right">
-          <div class="env-controls">
-            <label for="env-select" class="sr-only">Environment</label>
-            <select id="env-select" class="select-input select-sm" title="Active Environment">
-              <option value="default">Default Env</option>
-              <option value="local">Local Dev</option>
-              <option value="staging">Staging</option>
-            </select>
-            <button id="env-vars-btn" class="btn btn-ghost btn-sm" title="Inspect & edit environment variables">
-              Vars <span id="env-vars-count" class="badge">0</span>
-            </button>
-          </div>
           <div class="theme-switcher" id="theme-switcher">
             <button
               id="theme-switcher-btn"
@@ -390,7 +418,52 @@
           <!-- Open Request Tabs Bar -->
           <div class="request-tabs-bar">
             <div id="open-tabs" class="open-tabs"></div>
-            <button id="new-tab-btn" class="new-tab-btn" title="New Request Tab">+</button>
+            <div class="tabs-bar-actions">
+              <button id="new-tab-btn" class="new-tab-btn" title="New Request Tab">+</button>
+              <button id="tabs-overflow-btn" class="tabs-overflow-btn hidden" title="Search tabs &amp; recently closed (⇧⌘A)" aria-haspopup="true" aria-expanded="false">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <div class="tabs-bar-env">
+              <div class="env-controls">
+                <label for="env-select" class="sr-only">Environment</label>
+                <select id="env-select" class="select-input select-sm env-tab-select" title="Active Environment">
+                  <option value="default">Default Env</option>
+                  <option value="local">Local Dev</option>
+                  <option value="staging">Staging</option>
+                </select>
+                <button id="env-vars-btn" class="btn btn-ghost btn-xs env-quicklook-btn" title="Environment quick look — inspect &amp; edit variables">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+                    <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.4"/>
+                  </svg>
+                  <span id="env-vars-count" class="badge">0</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab Switcher & Recently Closed Popover -->
+          <div id="tabs-switcher-popover" class="tabs-switcher-popover hidden" role="dialog" aria-label="Search tabs">
+            <div class="tabs-switcher-search-row">
+              <input id="tabs-switcher-search" class="tabs-switcher-search" type="text" placeholder="Search tabs" autocomplete="off" spellcheck="false" />
+              <span id="tabs-switcher-shortcut" class="tabs-switcher-shortcut">⇧⌘A</span>
+            </div>
+            <div id="tabs-switcher-body" class="tabs-switcher-body">
+              <div id="tabs-switcher-open-list" class="tabs-switcher-list"></div>
+              <div id="tabs-switcher-closed-section" class="tabs-switcher-closed-section hidden">
+                <button id="tabs-switcher-closed-toggle" type="button" class="tabs-switcher-section-header" aria-expanded="true">
+                  <span>Recently closed</span>
+                  <svg class="tabs-switcher-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <div id="tabs-switcher-closed-list" class="tabs-switcher-list"></div>
+              </div>
+              <div id="tabs-switcher-empty" class="tabs-switcher-empty hidden">No matching tabs</div>
+            </div>
           </div>
 
           <!-- Request Workbench (shown when a request tab is active) -->
@@ -400,7 +473,7 @@
             <span id="active-request-path" class="request-path"></span>
             <span id="active-request-name" class="request-name">Untitled Request</span>
             <span id="active-request-sync" class="cloud-synced-badge hidden" title="Synced to Postman Cloud"></span>
-            <button id="save-local-btn" class="btn btn-ghost btn-xs save-local-btn" title="Save this request to a local collection">Save Local</button>
+            <button id="save-local-btn" class="btn btn-ghost btn-xs save-local-btn" title="Save changes (Cmd/Ctrl+S)">Save</button>
           </div>
 
           <!-- URL & Send Bar -->
@@ -562,6 +635,14 @@
                   </div>
 
                   <div id="body-pane-raw" class="body-pane hidden">
+                    <div id="req-body-search-bar" class="body-search-bar hidden" role="search" aria-label="Search request body">
+                      <input id="req-body-search-input" type="text" class="body-search-input" placeholder="Find in request body..." spellcheck="false" autocomplete="off" />
+                      <span id="req-body-search-count" class="body-search-count"></span>
+                      <button id="req-body-search-case" type="button" class="body-search-btn" title="Match Case (Aa)" aria-pressed="false">Aa</button>
+                      <button id="req-body-search-prev" type="button" class="body-search-btn" title="Previous Match (Shift+Enter)" aria-label="Previous match">↑</button>
+                      <button id="req-body-search-next" type="button" class="body-search-btn" title="Next Match (Enter)" aria-label="Next match">↓</button>
+                      <button id="req-body-search-close" type="button" class="body-search-btn" title="Close (Esc)" aria-label="Close search">×</button>
+                    </div>
                     <div id="req-body-wrap" class="code-highlight-wrap is-json">
                       <pre id="req-body-backdrop" class="code-highlight-backdrop" aria-hidden="true"><code id="req-body-highlight"></code></pre>
                       <textarea
@@ -666,6 +747,14 @@
               </div>
               <div class="tab-panels">
                 <div class="tab-panel active" id="tab-res-body">
+                  <div id="res-body-search-bar" class="body-search-bar hidden" role="search" aria-label="Search response body">
+                    <input id="res-body-search-input" type="text" class="body-search-input" placeholder="Find in response body..." spellcheck="false" autocomplete="off" />
+                    <span id="res-body-search-count" class="body-search-count"></span>
+                    <button id="res-body-search-case" type="button" class="body-search-btn" title="Match Case (Aa)" aria-pressed="false">Aa</button>
+                    <button id="res-body-search-prev" type="button" class="body-search-btn" title="Previous Match (Shift+Enter)" aria-label="Previous match">↑</button>
+                    <button id="res-body-search-next" type="button" class="body-search-btn" title="Next Match (Enter)" aria-label="Next match">↓</button>
+                    <button id="res-body-search-close" type="button" class="body-search-btn" title="Close (Esc)" aria-label="Close search">×</button>
+                  </div>
                   <pre id="res-body" class="code-view empty-code">Enter a URL and click Send to get a response.</pre>
                 </div>
                 <div class="tab-panel" id="tab-res-cookies">
@@ -1252,6 +1341,20 @@
       </div>
     </div>
 
+    <!-- Request Context Menu (⋯ / right-click on request) -->
+    <div id="request-context-menu" class="ctx-menu hidden" role="menu" aria-label="Request actions">
+      <button type="button" class="ctx-menu-item" data-action="rename" role="menuitem">
+        <span class="ctx-label">Rename</span>
+      </button>
+      <button type="button" class="ctx-menu-item" data-action="duplicate" role="menuitem">
+        <span class="ctx-label">Duplicate</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-menu-item ctx-danger" data-action="delete" role="menuitem">
+        <span class="ctx-label">Delete</span>
+      </button>
+    </div>
+
     <!-- Use / Fork Collection Modal -->
     <div id="fork-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fork-modal-title">
       <div class="modal-card fork-modal-card">
@@ -1505,10 +1608,37 @@
       </div>
     </div>
 
+    <!-- Unsaved Changes Modal -->
+    <div id="unsaved-changes-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="unsaved-modal-title">
+      <div class="modal-card unsaved-modal-card">
+        <div class="modal-header">
+          <h2 id="unsaved-modal-title" class="modal-title">Save changes?</h2>
+          <button id="unsaved-modal-close" type="button" class="btn btn-ghost btn-xs" aria-label="Close">✕</button>
+        </div>
+        <p id="unsaved-modal-desc" class="modal-subtitle">
+          <strong id="unsaved-modal-req-name">Untitled Request</strong> has unsaved changes. Save these changes to avoid losing your work.
+        </p>
+        <label class="unsaved-discard-pref">
+          <input id="unsaved-always-discard-cb" type="checkbox" />
+          <span>Always discard unsaved changes when closing a tab</span>
+        </label>
+        <div class="modal-actions unsaved-modal-actions">
+          <button id="unsaved-dont-save-btn" type="button" class="btn btn-ghost">Don't save</button>
+          <div class="unsaved-modal-actions-right">
+            <button id="unsaved-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+            <button id="unsaved-save-btn" type="button" class="btn btn-primary">Save changes</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script src="theme.js"></script>
+    <script src="tab-dirty.js"></script>
+    <script src="tab-history.js"></script>
     <script src="cookies.js"></script>
     <script src="scripts-engine.js"></script>
     <script src="body-engine.js"></script>
+    <script src="body-search.js"></script>
     <script src="auth-engine.js"></script>
     <script src="docs-engine.js"></script>
     <script src="local-store.js"></script>

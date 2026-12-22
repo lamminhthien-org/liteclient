@@ -1,8 +1,27 @@
-# Postman Lightweight v1.4.3 Release Notes
+# Postman Lightweight v1.5.0 Release Notes
 
-Release **v1.4.3** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.5.0** of **Postman Lightweight** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.4.3
+## What's New in v1.5.0
+
+- **Request & Response Body Search (`frontend/body-search.js`, `frontend/body-search.test.mjs`, `frontend/app.js`, `frontend/index.html`)**:
+  - Added inline find bars (`⌘F` / `Ctrl+F`) for both the **Request Body** and **Response Body** editors.
+  - Supports live match counting, **Match Case (`Aa`)**, next/previous navigation (`Enter` / `Shift+Enter`), `Esc` to close, and HTML-safe highlighting across syntax-highlighted JSON/code blocks.
+- **Tab Switcher & Recently Closed Tabs (`frontend/tab-history.js`, `frontend/tab-history.test.mjs`, `frontend/app.js`)**:
+  - Added a searchable **Tab Switcher** popover (`⇧⌘A`) with overflow indicator to quickly filter open tabs by name, method, URL, or path.
+  - Tracks and persists **Recently Closed Tabs** so accidentally closed requests can be reopened in one click.
+- **Unsaved Changes Tracking & Dirty Tab Protection (`frontend/tab-dirty.js`, `frontend/tab-dirty.test.mjs`, `frontend/app.js`)**:
+  - Tracks tab dirty state against saved snapshots across method, URL, params, body, auth, scripts, and description, with quick save (`⌘S` / `Ctrl+S`).
+  - Prompts before closing unsaved tabs, with an optional **"Always discard unsaved changes"** preference persisted in local storage.
+- **Searchable Workspace Switcher & Tab Bar Environment Quick Look (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`)**:
+  - Replaced the basic workspace `<select>` with a searchable **Workspace Switcher** popover featuring a local-changes sync indicator and one-click refresh/sync actions.
+  - Added an **Active Environment** selector and **Environment Quick Look** variable counter directly in the tab bar.
+- **Request-Level Collection Operations (`frontend/collection-ops.js`, `frontend/collection-ops.test.mjs`)**:
+  - Added `renameRequestInItems`, `duplicateRequestInItems`, and `deleteRequestFromItems` helpers and UI support for renaming, duplicating, and deleting individual requests inside collections and nested folders.
+- **Verification**:
+  - Verified with **144/144** JS tests and **38/38** Rust tests passing.
+
+## Previous Release (v1.4.3)
 
 - **Postman Cloud Sync for Collection Edit & Delete (`src-tauri/src/cli.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `frontend/app.js`)**:
   - Fixed a bug where editing (rename, add request/folder, sort, duplicate) or deleting a collection in a Postman Cloud workspace only updated local state and did not sync to Postman Cloud.

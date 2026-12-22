@@ -381,3 +381,31 @@ test("buildPostmanCliCommand and buildCiCdYaml format options correctly", () => 
   assert.ok(yaml.includes('-e "Staging"'));
   assert.ok(yaml.includes("--bail"));
 });
+
+test("renameRequestInItems, duplicateRequestInItems, and deleteRequestFromItems work on root and nested requests", () => {
+  const col = sampleCollection();
+  const nestedReqId = col.items[0].items[0].id;
+  const origName = col.items[0].items[0].name;
+
+  // Rename nested request
+  const renamed = CollectionOps.renameRequestInItems(col.items, nestedReqId, "Renamed Nested Request");
+  assert.ok(renamed.request);
+  assert.equal(renamed.request.name, "Renamed Nested Request");
+  assert.equal(renamed.items[0].items[0].name, "Renamed Nested Request");
+  // Original items not mutated
+  assert.equal(col.items[0].items[0].name, origName);
+
+  // Duplicate nested request
+  const duped = CollectionOps.duplicateRequestInItems(renamed.items, nestedReqId);
+  assert.ok(duped.request);
+  assert.notEqual(duped.request.id, nestedReqId);
+  assert.equal(duped.request.name, "Renamed Nested Request Copy");
+  assert.equal(duped.items[0].items.length, col.items[0].items.length + 1);
+  assert.equal(duped.items[0].items[1].id, duped.request.id);
+
+  // Delete duplicated request
+  const deleted = CollectionOps.deleteRequestFromItems(duped.items, duped.request.id);
+  assert.ok(deleted.deleted);
+  assert.equal(deleted.deleted.id, duped.request.id);
+  assert.equal(deleted.items[0].items.length, col.items[0].items.length);
+});
