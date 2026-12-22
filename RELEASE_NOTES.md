@@ -1,8 +1,14 @@
-# LiteClient v1.6.1 Release Notes
+# LiteClient v1.6.2 Release Notes
 
-Release **v1.6.1** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.6.2** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.6.1
+## What's New in v1.6.2
+
+- **Code Snippet Variable Resolution Fix (`frontend/index.html`, `frontend/app.js`)**:
+  - Enabled **Resolve `{{variables}}`** by default in the Code Snippet settings so collection and environment variables (e.g. `{{url}}`) resolve automatically in generated snippets.
+  - Interpolated `{{variables}}` in `form-data` and `x-www-form-urlencoded` body fields for both the **Code Snippet** tab and the **Copy as ›** context submenu.
+
+## Previous Release (v1.6.1)
 
 - **Code Snippet Tab & Cleaner Workspace Layout (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`)**:
   - Moved **Code Snippet** into the response tabs right beside **Contracts**, removing the right sidebar column and its statusbar toggle to maximize request/response workspace width.

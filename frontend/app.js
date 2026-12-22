@@ -6879,14 +6879,25 @@
       }
     }
 
+    const resolveFields = (fields) =>
+      (fields || []).map((f) =>
+        interpolateFn
+          ? {
+              ...f,
+              key: interpolateFn(String(f.key ?? ""), effectiveVars),
+              value: interpolateFn(String(f.value ?? ""), effectiveVars),
+            }
+          : f
+      );
+
     const snippetReq = {
       method: reqMethod,
       url: reqUrl,
       headers: reqHeadersObj,
       bodyMode: hasBody ? bodyState.mode || "raw" : "none",
       body: hasBody ? payload.bodyText || "" : "",
-      formFields: hasBody && bodyState.mode === "formdata" ? bodyState.formdata || [] : [],
-      urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? bodyState.urlencoded || [] : [],
+      formFields: hasBody && bodyState.mode === "formdata" ? resolveFields(bodyState.formdata) : [],
+      urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? resolveFields(bodyState.urlencoded) : [],
     };
 
     const options = {
@@ -8281,14 +8292,25 @@
         }
       }
 
+      const resolveFields = (fields) =>
+        (fields || []).map((f) =>
+          interpolateFn
+            ? {
+                ...f,
+                key: interpolateFn(String(f.key ?? ""), effectiveVars),
+                value: interpolateFn(String(f.value ?? ""), effectiveVars),
+              }
+            : f
+        );
+
       const snippetReq = {
         method: reqMethod,
         url: reqUrl,
         headers: reqHeadersObj,
         bodyMode: hasBody ? bodyState.mode || "raw" : "none",
         body: hasBody ? payload.bodyText || "" : "",
-        formFields: hasBody && bodyState.mode === "formdata" ? bodyState.formdata || [] : [],
-        urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? bodyState.urlencoded || [] : [],
+        formFields: hasBody && bodyState.mode === "formdata" ? resolveFields(bodyState.formdata) : [],
+        urlencodedFields: hasBody && bodyState.mode === "urlencoded" ? resolveFields(bodyState.urlencoded) : [],
       };
 
       const options = {
