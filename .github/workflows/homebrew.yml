@@ -1,6 +1,8 @@
 name: Publish Homebrew Tap
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -13,6 +15,7 @@ permissions:
 
 jobs:
   update-homebrew-tap:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     runs-on: ubuntu-latest
 
     steps:
@@ -29,7 +32,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ -n "${{ inputs.tag }}" ]; then
             TAG="${{ inputs.tag }}"
           else
             TAG=$(gh release view --repo "${{ github.repository }}" --json tagName -q .tagName)
@@ -55,28 +60,38 @@ jobs:
           TMP_DIR="release-downloads"
           mkdir -p "$TMP_DIR"
 
-          MACOS_ARM64="LiteClient_${VERSION}_aarch64.dmg"
-          MACOS_X64="LiteClient_${VERSION}_x64.dmg"
-          LINUX_AMD64="LiteClient_${VERSION}_amd64.AppImage"
-          LINUX_ARM64="LiteClient_${VERSION}_aarch64.AppImage"
-
           gh release download "$TAG" \
             --repo "${{ github.repository }}" \
             --dir "$TMP_DIR" \
-            --pattern "$MACOS_ARM64" \
-            --pattern "$MACOS_X64" \
-            --pattern "$LINUX_AMD64" \
-            --pattern "$LINUX_ARM64"
+            --pattern "LiteClient_*_aarch64.dmg" \
+            --pattern "LiteClient_*_x64.dmg" \
+            --pattern "LiteClient_*_amd64.AppImage" \
+            --pattern "LiteClient_*_aarch64.AppImage"
 
-          sha_of() {
-            local file="$TMP_DIR/$1"
-            if [ ! -f "$file" ]; then
-              echo "Missing expected release asset: $1" >&2
+          find_asset() {
+            local pattern="$1"
+            local match
+            match=$(find "$TMP_DIR" -maxdepth 1 -type f -name "$pattern" | head -n 1)
+            if [ -z "$match" ]; then
+              echo "Missing expected release asset matching: $pattern" >&2
               exit 1
             fi
-            sha256sum "$file" | awk '{print $1}'
+            basename "$match"
           }
 
+          MACOS_ARM64=$(find_asset "LiteClient_*_aarch64.dmg")
+          MACOS_X64=$(find_asset "LiteClient_*_x64.dmg")
+          LINUX_AMD64=$(find_asset "LiteClient_*_amd64.AppImage")
+          LINUX_ARM64=$(find_asset "LiteClient_*_aarch64.AppImage")
+
+          ASSET_VERSION="${MACOS_ARM64#LiteClient_}"
+          ASSET_VERSION="${ASSET_VERSION%_aarch64.dmg}"
+
+          sha_of() {
+            sha256sum "$TMP_DIR/$1" | awk '{print $1}'
+          }
+
+          echo "asset_version=${ASSET_VERSION}" >> "$GITHUB_OUTPUT"
           echo "macos_arm64=$(sha_of "$MACOS_ARM64")" >> "$GITHUB_OUTPUT"
           echo "macos_x64=$(sha_of "$MACOS_X64")" >> "$GITHUB_OUTPUT"
           echo "linux_amd64=$(sha_of "$LINUX_AMD64")" >> "$GITHUB_OUTPUT"
@@ -93,6 +108,7 @@ jobs:
         run: |
           node scripts/generate-homebrew.mjs \
             --version "${{ steps.release.outputs.version }}" \
+            --asset-version "${{ steps.checksums.outputs.asset_version }}" \
             --tag "${{ steps.release.outputs.tag }}" \
             --repo "${{ github.repository }}" \
             --out-dir "homebrew-tap" \
