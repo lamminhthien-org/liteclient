@@ -46,6 +46,97 @@
       colorScheme: "dark",
       swatch: Object.freeze(["#002b36", "#073642", "#cb4b16"]),
     }),
+    Object.freeze({
+      id: "ayu",
+      label: "Ayu Dark",
+      description: "Minimal obsidian with warm gold",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#0b0e14", "#131721", "#e6b450"]),
+    }),
+    Object.freeze({
+      id: "ember",
+      label: "Ember",
+      description: "Warm volcanic charcoal and amber",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#161312", "#241e1b", "#f97316"]),
+    }),
+    Object.freeze({
+      id: "github-dark",
+      label: "GitHub Dark",
+      description: "GitHub default dark theme",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#0d1117", "#161b22", "#58a6ff"]),
+    }),
+    Object.freeze({
+      id: "github-light",
+      label: "GitHub Light",
+      description: "GitHub clean daylight theme",
+      colorScheme: "light",
+      swatch: Object.freeze(["#ffffff", "#f6f8fa", "#0969da"]),
+    }),
+    Object.freeze({
+      id: "gruvbox",
+      label: "Gruvbox",
+      description: "Retro earthy groove palette",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#282828", "#3c3836", "#fe8019"]),
+    }),
+    Object.freeze({
+      id: "night-owl",
+      label: "Night Owl",
+      description: "Deep navy built for night coding",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#011627", "#0b2942", "#82aaff"]),
+    }),
+    Object.freeze({
+      id: "rose-pine-dawn",
+      label: "Rosé Pine Dawn",
+      description: "Soft warm rose daylight palette",
+      colorScheme: "light",
+      swatch: Object.freeze(["#faf4ed", "#fffaf3", "#d7827e"]),
+    }),
+    Object.freeze({
+      id: "tokyo-night",
+      label: "Tokyo Night",
+      description: "Neon twilight inspired by Tokyo",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#1a1b26", "#24283b", "#7aa2f7"]),
+    }),
+    Object.freeze({
+      id: "one-dark",
+      label: "One Dark Pro",
+      description: "Iconic Atom & VS Code dark theme",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#282c34", "#21252b", "#61afef"]),
+    }),
+    Object.freeze({
+      id: "dracula",
+      label: "Dracula",
+      description: "Vibrant violet and midnight slate",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#282a36", "#343746", "#bd93f9"]),
+    }),
+    Object.freeze({
+      id: "catppuccin-mocha",
+      label: "Catppuccin Mocha",
+      description: "Soothing pastel dark palette",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#1e1e2e", "#313244", "#cba6f7"]),
+    }),
+    Object.freeze({
+      id: "monokai",
+      label: "Monokai Pro",
+      description: "Classic high-contrast syntax palette",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#2d2a2e", "#403e41", "#ffd866"]),
+    }),
+    Object.freeze({
+      id: "kanagawa",
+      label: "Kanagawa",
+      description: "Muted ink inspired by Hokusai",
+      colorScheme: "dark",
+      swatch: Object.freeze(["#1f1f28", "#2a2a37", "#7e9cd8"]),
+    }),
   ]);
 
   const THEME_MAP = Object.freeze(
@@ -114,6 +205,7 @@
     if (rootEl) {
       if (typeof rootEl.setAttribute === "function") {
         rootEl.setAttribute("data-theme", meta.id);
+        rootEl.setAttribute("data-color-scheme", meta.colorScheme);
       }
       if (rootEl.style) {
         rootEl.style.colorScheme = meta.colorScheme;

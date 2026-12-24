@@ -1,7 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const {
   STORAGE_KEY,
@@ -51,8 +55,8 @@ function createMockDoc(initialAttr = null) {
 }
 
 describe("PostmanTheme", () => {
-  it("defines 4 cohesive themes with unique ids and complete metadata", () => {
-    assert.equal(THEMES.length, 4);
+  it("defines 17 cohesive themes with unique ids and complete metadata", () => {
+    assert.equal(THEMES.length, 17);
     assert.equal(DEFAULT_THEME, "dark");
 
     const ids = new Set();
@@ -66,10 +70,44 @@ describe("PostmanTheme", () => {
       ids.add(theme.id);
     }
 
-    assert.ok(ids.has("dark"));
-    assert.ok(ids.has("light"));
-    assert.ok(ids.has("nord"));
-    assert.ok(ids.has("solarized"));
+    const expectedIds = [
+      "dark",
+      "light",
+      "nord",
+      "solarized",
+      "ayu",
+      "ember",
+      "github-dark",
+      "github-light",
+      "gruvbox",
+      "night-owl",
+      "rose-pine-dawn",
+      "tokyo-night",
+      "one-dark",
+      "dracula",
+      "catppuccin-mocha",
+      "monokai",
+      "kanagawa",
+    ];
+    for (const id of expectedIds) {
+      assert.ok(ids.has(id), `missing theme id: ${id}`);
+    }
+  });
+
+  it("matches every theme in styles.css and index.html bootstrap", () => {
+    const css = fs.readFileSync(path.join(__dirname, "styles.css"), "utf8");
+    const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+
+    for (const theme of THEMES) {
+      assert.ok(
+        css.includes(`:root[data-theme="${theme.id}"]`),
+        `missing CSS palette for theme: ${theme.id}`
+      );
+      assert.ok(
+        html.includes(theme.id),
+        `missing index.html bootstrap entry for theme: ${theme.id}`
+      );
+    }
   });
 
   it("validates and normalizes theme ids with safe fallback", () => {
@@ -119,23 +157,25 @@ describe("PostmanTheme", () => {
     const initial = initTheme({ storage, doc });
     assert.equal(initial, "solarized");
     assert.equal(doc.documentElement.getAttribute("data-theme"), "solarized");
+    assert.equal(doc.documentElement.getAttribute("data-color-scheme"), "dark");
     assert.equal(doc.documentElement.style.colorScheme, "dark");
     assert.equal(getCurrentTheme(doc), "solarized");
 
     let changedTo = null;
-    const updated = setTheme("light", {
+    const updated = setTheme("rose-pine-dawn", {
       storage,
       doc,
       onChange: (meta) => {
         changedTo = meta.id;
       },
     });
-    assert.equal(updated, "light");
-    assert.equal(changedTo, "light");
-    assert.equal(storage.getItem(STORAGE_KEY), "light");
-    assert.equal(doc.documentElement.getAttribute("data-theme"), "light");
+    assert.equal(updated, "rose-pine-dawn");
+    assert.equal(changedTo, "rose-pine-dawn");
+    assert.equal(storage.getItem(STORAGE_KEY), "rose-pine-dawn");
+    assert.equal(doc.documentElement.getAttribute("data-theme"), "rose-pine-dawn");
+    assert.equal(doc.documentElement.getAttribute("data-color-scheme"), "light");
     assert.equal(doc.documentElement.style.colorScheme, "light");
-    assert.equal(getCurrentTheme(doc), "light");
+    assert.equal(getCurrentTheme(doc), "rose-pine-dawn");
 
     assert.equal(applyTheme("unknown", doc), "dark");
     assert.equal(doc.documentElement.getAttribute("data-theme"), "dark");

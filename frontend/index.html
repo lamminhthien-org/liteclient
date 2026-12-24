@@ -7,14 +7,34 @@
     <script>
       (function () {
         try {
-          var allowed = { dark: "dark", light: "light", nord: "dark", solarized: "dark" };
+          var allowed = {
+            dark: "dark",
+            light: "light",
+            nord: "dark",
+            solarized: "dark",
+            ayu: "dark",
+            ember: "dark",
+            "github-dark": "dark",
+            "github-light": "light",
+            gruvbox: "dark",
+            "night-owl": "dark",
+            "rose-pine-dawn": "light",
+            "tokyo-night": "dark",
+            "one-dark": "dark",
+            dracula: "dark",
+            "catppuccin-mocha": "dark",
+            monokai: "dark",
+            kanagawa: "dark"
+          };
           var raw = localStorage.getItem("postman-lightweight.theme");
           var id = raw ? String(raw).trim().toLowerCase() : "dark";
           if (!Object.prototype.hasOwnProperty.call(allowed, id)) id = "dark";
           document.documentElement.setAttribute("data-theme", id);
+          document.documentElement.setAttribute("data-color-scheme", allowed[id]);
           document.documentElement.style.colorScheme = allowed[id];
         } catch (e) {
           document.documentElement.setAttribute("data-theme", "dark");
+          document.documentElement.setAttribute("data-color-scheme", "dark");
         }
       })();
     </script>
