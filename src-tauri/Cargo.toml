@@ -1,6 +1,6 @@
 [package]
 name = "liteclient"
-version = "1.6.3"
+version = "1.7.0"
 license = "MIT"
 description = "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust"
 authors = ["thienlam"]

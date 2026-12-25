@@ -170,6 +170,10 @@ npm run dev
 # Build installer/bundle for current platform
 npm run build
 
+# Auto-detect OS and build native installer/app bundle
+# (macOS: .app/.dmg, Windows: .exe/.msi, Linux: .AppImage/.deb/.rpm)
+npm run build:bundle
+
 # Build optimized release binary only (src-tauri/target/release/liteclient)
 npm run build:rust
 ```

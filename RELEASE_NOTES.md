@@ -1,8 +1,22 @@
-# LiteClient v1.6.3 Release Notes
+# LiteClient v1.7.0 Release Notes
 
-Release **v1.6.3** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.7.0** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.6.3
+## What's New in v1.7.0
+
+- **13 New Editor & UI Themes (`frontend/theme.js`, `frontend/styles.css`, `frontend/index.html`, `frontend/theme.test.mjs`)**:
+  - Added **Ayu Dark**, **Ember**, **GitHub Dark**, **GitHub Light**, **Gruvbox**, **Night Owl**, **Rosé Pine Dawn**, **Tokyo Night**, **One Dark Pro**, **Dracula**, **Catppuccin Mocha**, **Monokai Pro**, and **Kanagawa** to the theme switcher.
+- **Draggable Sidebar & Request/Response Resizers (`frontend/index.html`, `frontend/styles.css`, `frontend/app.js`)**:
+  - Added a vertical column drag handle to resize the Explorer sidebar (with double-click to reset to default width) and a horizontal split drag handle between the Request and Response panels (with double-click to reset to 50/50).
+  - Persisted sidebar width and editor split ratio in `localStorage`.
+- **Auto-Detecting Native Bundle Script (`scripts/build-bundle.mjs`, `package.json`, `README.md`)**:
+  - Added `npm run build:bundle` to detect the host OS and automatically build native installers/bundles (`.app`/`.dmg` on macOS, `.exe`/`.msi` on Windows, `.AppImage`/`.deb`/`.rpm` on Linux).
+- **Homebrew Release Automation Fix (`.github/workflows/homebrew.yml`)**:
+  - Triggered the Homebrew tap update workflow on release publish and matched release assets by glob.
+- **Verification**:
+  - Verified with **159/159** JS tests and **39/39** Rust tests passing.
+
+## Previous Release (v1.6.3)
 
 - **Postman Cloud Variable Sync Fix (`src-tauri/src/cli.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `frontend/app.js`)**:
   - Added native Rust/Tauri command `update_environment` to stage `.postman/resources.yaml` and `postman/environments/<name>.environment.yaml` and push environment variable updates to Postman Cloud via `postman workspace push --yes --json`.

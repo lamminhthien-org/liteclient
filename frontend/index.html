@@ -436,6 +436,16 @@
           </div>
         </aside>
 
+        <!-- Sidebar Column Resizer -->
+        <div
+          id="sidebar-resizer"
+          class="resizer resizer-col"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          title="Drag to resize sidebar (double-click to reset)"
+        ></div>
+
         <!-- Main Request/Response Workbench -->
         <main class="main-pane">
           <!-- Open Request Tabs Bar -->
@@ -531,8 +541,8 @@
           </section>
 
           <!-- Vertical Split: Request Config (Top) & Response Viewer (Bottom) -->
-          <section class="editor-split">
-            <div class="panel request-panel">
+          <section id="editor-split" class="editor-split">
+            <div id="request-panel" class="panel request-panel">
               <div class="tabs" data-tab-group="request">
                 <button class="tab" data-tab="docs"><span class="tab-docs-icon" aria-hidden="true">≡</span> Docs <span class="script-dot hidden" id="docs-dot"></span></button>
                 <button class="tab active" data-tab="params">Params <span class="tab-count" id="params-count"></span></button>
@@ -801,7 +811,17 @@
               </div>
             </div>
 
-            <div class="panel response-panel">
+            <!-- Request / Response Split Resizer -->
+            <div
+              id="editor-resizer"
+              class="resizer resizer-row"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize request and response panels"
+              title="Drag to resize panels (double-click to reset)"
+            ></div>
+
+            <div id="response-panel" class="panel response-panel">
               <div class="response-header">
                 <div class="tabs" data-tab-group="response">
                   <button class="tab active" data-tab="res-body">Body</button>
