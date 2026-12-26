@@ -153,15 +153,18 @@ jobs:
             fi
           fi
 
+          awk '/^## Previous Release/{exit} {print}' RELEASE_NOTES.md > release-body.md
+          printf "\nFull changelog: [RELEASE_NOTES.md](https://github.com/%s/blob/%s/RELEASE_NOTES.md)\n" "$GITHUB_REPOSITORY" "$TAG" >> release-body.md
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
               --title "LiteClient $TAG" \
-              --notes-file RELEASE_NOTES.md
+              --notes-file release-body.md
             gh release upload "$TAG" artifacts/* --clobber
           else
             gh release create "$TAG" artifacts/* \
               --title "LiteClient $TAG" \
-              --notes-file RELEASE_NOTES.md \
+              --notes-file release-body.md \
               $DRAFT_FLAG
           fi
 
