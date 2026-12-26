@@ -1,8 +1,16 @@
-# LiteClient v1.7.0 Release Notes
+# LiteClient v1.7.1 Release Notes
 
-Release **v1.7.0** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.7.1** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.7.0
+## What's New in v1.7.1
+
+- **Disable Native WebView "Reload" Context Menu (`frontend/app.js`)**:
+  - Suppressed the default browser/WebView right-click menu ("Reload") across the desktop UI while preserving custom collection/request context menus and native edit/copy menus on editable inputs, textareas, and selected text.
+  - Right-clicking outside an open collection or request context menu now cleanly dismisses it.
+- **Verification**:
+  - Verified with **159/159** JS tests and **39/39** Rust tests passing.
+
+## Previous Release (v1.7.0)
 
 - **13 New Editor & UI Themes (`frontend/theme.js`, `frontend/styles.css`, `frontend/index.html`, `frontend/theme.test.mjs`)**:
   - Added **Ayu Dark**, **Ember**, **GitHub Dark**, **GitHub Light**, **Gruvbox**, **Night Owl**, **Rosé Pine Dawn**, **Tokyo Night**, **One Dark Pro**, **Dracula**, **Catppuccin Mocha**, **Monokai Pro**, and **Kanagawa** to the theme switcher.

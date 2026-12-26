@@ -9638,10 +9638,48 @@
     }
   }
 
+  function wireGlobalContextMenu() {
+    const editableSelector =
+      'input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, [contenteditable="true"], [contenteditable=""]';
+
+    const shouldAllowNativeContextMenu = (target) => {
+      if (!target || typeof target.closest !== "function") return false;
+      const editable = target.closest(editableSelector);
+      if (editable) {
+        if (!editable.disabled && !editable.readOnly) return true;
+        if (
+          typeof editable.selectionStart === "number" &&
+          typeof editable.selectionEnd === "number" &&
+          editable.selectionStart !== editable.selectionEnd
+        ) {
+          return true;
+        }
+      }
+      const selection = window.getSelection && window.getSelection();
+      if (selection && !selection.isCollapsed && String(selection.toString() || "").trim().length > 0) {
+        return true;
+      }
+      return false;
+    };
+
+    document.addEventListener("contextmenu", (e) => {
+      if (e.defaultPrevented) return;
+      if (ctxMenu && !ctxMenu.classList.contains("hidden") && !ctxMenu.contains(e.target)) {
+        closeCollectionContextMenu();
+      }
+      if (reqCtxMenu && !reqCtxMenu.classList.contains("hidden") && !reqCtxMenu.contains(e.target)) {
+        closeRequestContextMenu();
+      }
+      if (shouldAllowNativeContextMenu(e.target)) return;
+      e.preventDefault();
+    });
+  }
+
   initThemeSwitcher();
   initBodySearch();
   wireTabs();
   wireResizers();
+  wireGlobalContextMenu();
   renderEnvVars();
   openNewScratchTab();
   initSidebarsAndCodeSnippet();
