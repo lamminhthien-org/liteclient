@@ -1,5 +1,5 @@
 /* ============================================================================
- * Postman Flows Studio — 100% Dark Canvas & Block Aesthetic
+ * LiteClient Flows Studio — Dark Canvas & Block Styles
  * ========================================================================== */
 
 .pf-studio {
@@ -93,7 +93,7 @@
   padding: 0 12px;
   border-radius: 5px;
   border: none;
-  background: #ff6c37;
+  background: #6366f1;
   color: #fff;
   font-size: 12px;
   font-weight: 600;
@@ -205,7 +205,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #ff6c37;
+  background: #6366f1;
   flex-shrink: 0;
 }
 
@@ -247,7 +247,7 @@
   cursor: grabbing;
 }
 
-/* Minimap (bottom-left, exact dark Postman Flows style) */
+/* Minimap (bottom-left, dark canvas style) */
 .pf-minimap {
   background: #212226 !important;
   border: 1px solid #32353e !important;
@@ -523,7 +523,7 @@
   left: 4px;
   width: 6px;
   border-radius: 6px;
-  background: var(--pf-accent, #ff6c37);
+  background: var(--pf-accent, #6366f1);
 }
 
 .pf-start-header {
@@ -788,8 +788,8 @@
   font-size: 10.5px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255, 108, 55, 0.14);
-  border: 1px solid rgba(255, 108, 55, 0.35);
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.35);
   color: #ffb194;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -1194,14 +1194,14 @@
 
 .pf-io-tab.active {
   color: #f3f4f6;
-  border-bottom-color: #ff6c37;
+  border-bottom-color: #6366f1;
 }
 
 .pf-io-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #ff6c37;
+  background: #6366f1;
 }
 
 .pf-io-pin {
@@ -1854,7 +1854,7 @@
   color: #8b949e;
 }
 
-/* ==================== BOTTOM FLOATING TOOLBAR (exact Postman Flows dock) ==================== */
+/* ==================== BOTTOM FLOATING TOOLBAR ==================== */
 .pf-bottom-dock {
   position: absolute;
   bottom: 16px;

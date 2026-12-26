@@ -81,13 +81,13 @@
   background: transparent;
 }
 .js-btn-primary {
-  background: var(--accent, #ff6c37);
-  border-color: var(--accent, #ff6c37);
+  background: var(--accent, #6366f1);
+  border-color: var(--accent, #6366f1);
   color: #fff;
 }
 .js-btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover, #ff7f50);
-  border-color: var(--accent-hover, #ff7f50);
+  background: var(--accent-hover, #7579f7);
+  border-color: var(--accent-hover, #7579f7);
 }
 .js-btn-secondary {
   background: rgba(88, 166, 255, 0.14);
@@ -128,7 +128,7 @@
 .js-input:focus,
 .js-select:focus,
 .js-textarea:focus {
-  border-color: var(--accent, #ff6c37);
+  border-color: var(--accent, #6366f1);
 }
 .js-input-sm {
   padding: 4px 7px;
@@ -277,7 +277,7 @@
   transition: border-color 0.15s, background 0.15s;
 }
 .js-drag-card:hover {
-  border-color: var(--accent, #ff6c37);
+  border-color: var(--accent, #6366f1);
   background: var(--bg-hover, #232836);
 }
 .js-drag-blank {
@@ -311,7 +311,7 @@
   font-weight: 700;
   padding: 2px 5px;
   border-radius: 4px;
-  background: rgba(255, 108, 55, 0.15);
+  background: rgba(99, 102, 241, 0.15);
   color: var(--accent-soft, #ff9c75);
   flex-shrink: 0;
 }
@@ -342,8 +342,8 @@
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .js-api-node.js-node-selected {
-  border-color: var(--accent, #ff6c37);
-  box-shadow: 0 0 0 2px rgba(255, 108, 55, 0.3);
+  border-color: var(--accent, #6366f1);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.3);
 }
 .js-api-node.js-node-running {
   border-color: var(--yellow, #f5b942);
@@ -421,8 +421,8 @@
   font-size: 10.5px;
   padding: 2px 6px;
   border-radius: 5px;
-  background: rgba(255, 108, 55, 0.14);
-  border: 1px solid rgba(255, 108, 55, 0.35);
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.35);
   color: var(--accent-soft-2, #ffad8e);
 }
 .js-ext-val {
@@ -444,7 +444,7 @@
 .js-handle {
   width: 10px !important;
   height: 10px !important;
-  background: var(--accent, #ff6c37) !important;
+  background: var(--accent, #6366f1) !important;
   border: 2px solid var(--bg, #111318) !important;
 }
 
@@ -488,7 +488,7 @@
 }
 .js-tab-btn.active {
   color: var(--text, #e6eaf2);
-  border-bottom-color: var(--accent, #ff6c37);
+  border-bottom-color: var(--accent, #6366f1);
 }
 .js-inspector-body {
   flex: 1;
@@ -531,8 +531,8 @@
 }
 
 .js-upstream-box {
-  background: rgba(255, 108, 55, 0.06);
-  border: 1px solid rgba(255, 108, 55, 0.2);
+  background: rgba(99, 102, 241, 0.06);
+  border: 1px solid rgba(99, 102, 241, 0.2);
   border-radius: 7px;
   padding: 8px;
   display: flex;
@@ -555,7 +555,7 @@
   cursor: pointer;
 }
 .js-var-chip:hover {
-  border-color: var(--accent, #ff6c37);
+  border-color: var(--accent, #6366f1);
 }
 
 .js-rule-card {
@@ -789,9 +789,9 @@
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 999px;
-  background: rgba(255, 108, 55, 0.16);
+  background: rgba(99, 102, 241, 0.16);
   color: #ff9c75;
-  border: 1px solid rgba(255, 108, 55, 0.38);
+  border: 1px solid rgba(99, 102, 241, 0.38);
 }
 .js-group-count {
   font-size: 10px;

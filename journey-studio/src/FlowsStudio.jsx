@@ -1,5 +1,5 @@
 /**
- * @fileoverview Main Postman Flows-style visual workflow editor component
+ * @fileoverview Main visual workflow editor component for LiteClient Flows Studio
  * (`FlowsStudio`) built on `@xyflow/react`.
  *
  * Provides the interactive drag-and-drop block canvas, block catalog drawer,
@@ -722,7 +722,7 @@ function FlowsStudioInner({ engine, host }) {
         setShowRunOptions(false);
       }}
     >
-      {/* ==================== TOP BAR (Postman Flows Header) ==================== */}
+      {/* ==================== TOP BAR (Flows Studio Header) ==================== */}
       <header className="pf-topbar">
         <div className="pf-topbar-left">
           <div className="pf-flow-switcher" onClick={(e) => e.stopPropagation()}>
@@ -869,7 +869,7 @@ function FlowsStudioInner({ engine, host }) {
             position="bottom-left"
             className="pf-minimap"
             nodeColor={(n) => {
-              if (n.type === "start") return "#ff6c37";
+              if (n.type === "start") return "#6366f1";
               if (n.type === "display") return "#4f8ef7";
               if (n.type === "evaluate") return "#a78bfa";
               return "#525866";
@@ -1353,7 +1353,7 @@ function FlowsStudioInner({ engine, host }) {
           </div>
         )}
 
-        {/* ==================== BOTTOM FLOATING TOOLBAR (exact Postman Flows match) ==================== */}
+        {/* ==================== BOTTOM FLOATING TOOLBAR ==================== */}
         <div className="pf-bottom-dock" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"

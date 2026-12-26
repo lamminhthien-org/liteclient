@@ -6,7 +6,7 @@ import React, { useState } from "react";
 
 const ACCENT_COLORS = [
   { id: "none", label: "Default", hex: null },
-  { id: "orange", label: "Orange", hex: "#ff6c37" },
+  { id: "indigo", label: "Indigo", hex: "#6366f1" },
   { id: "blue", label: "Blue", hex: "#4f8ef7" },
   { id: "green", label: "Green", hex: "#3ddc84" },
   { id: "purple", label: "Purple", hex: "#a78bfa" },

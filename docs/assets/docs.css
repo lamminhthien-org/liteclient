@@ -6,8 +6,8 @@
   --border: #2b3340;
   --text: #e6edf3;
   --text-muted: #8b949e;
-  --accent: #ff6c37;
-  --accent-soft: rgba(255, 108, 55, 0.14);
+  --accent: #6366f1;
+  --accent-soft: rgba(99, 102, 241, 0.14);
   --blue: #58a6ff;
   --green: #3fb950;
   --green-soft: rgba(63, 185, 80, 0.15);
@@ -25,8 +25,8 @@
   --border: #d0d7de;
   --text: #1f2328;
   --text-muted: #59636e;
-  --accent: #e05320;
-  --accent-soft: rgba(224, 83, 32, 0.1);
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
   --blue: #0969da;
   --green: #1a7f37;
   --green-soft: rgba(26, 127, 55, 0.12);
@@ -121,7 +121,7 @@ pre code {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #ff6c37, #ff9966);
+  background: linear-gradient(135deg, #4f46e5, #818cf8);
   display: grid;
   place-items: center;
   color: #fff;

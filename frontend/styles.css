@@ -16,10 +16,10 @@
   --text: #e6eaf2;
   --text-muted: #939db2;
   --text-inverse: #111318;
-  --accent: #ff6c37;
-  --accent-hover: #ff7f50;
-  --accent-soft: #ff9c75;
-  --accent-soft-2: #ffad8e;
+  --accent: #6366f1;
+  --accent-hover: #7579f7;
+  --accent-soft: #818cf8;
+  --accent-soft-2: #a5b4fc;
   --green: #3ddc84;
   --green-soft: #79eca9;
   --yellow: #f5b942;
@@ -66,10 +66,10 @@
   --text: #1b2230;
   --text-muted: #5a6477;
   --text-inverse: #ffffff;
-  --accent: #e5531f;
-  --accent-hover: #cf4616;
-  --accent-soft: #c9461a;
-  --accent-soft-2: #b83d14;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #6366f1;
+  --accent-soft-2: #4f46e5;
   --green: #14864b;
   --green-soft: #116f3e;
   --yellow: #9f6300;
@@ -875,7 +875,7 @@ html, body {
   font-size: 12px;
 }
 
-/* Activity Rail (far left, Postman desktop style) */
+/* Activity Rail (far left navigation) */
 .activity-rail {
   width: 68px;
   background: var(--bg-rail);
@@ -1023,7 +1023,7 @@ html, body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent, #ff6c37);
+  background: var(--accent, #6366f1);
   flex-shrink: 0;
 }
 
@@ -1053,8 +1053,8 @@ html, body {
 }
 
 .save-local-btn.is-dirty {
-  color: var(--accent, #ff6c37);
-  border-color: rgba(255, 108, 55, 0.35);
+  color: var(--accent, #6366f1);
+  border-color: rgba(99, 102, 241, 0.35);
 }
 
 .unsaved-modal-card {
@@ -1072,7 +1072,7 @@ html, body {
 }
 
 .unsaved-discard-pref input[type="checkbox"] {
-  accent-color: var(--accent, #ff6c37);
+  accent-color: var(--accent, #6366f1);
   cursor: pointer;
 }
 
@@ -1267,7 +1267,7 @@ html, body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent, #ff6c37);
+  background: var(--accent, #6366f1);
   flex-shrink: 0;
 }
 
@@ -1326,7 +1326,7 @@ html, body {
   display: none;
 }
 
-/* Joined Method + URL Input Group (Postman style) */
+/* Joined Method + URL Input Group */
 .url-group {
   flex: 1;
   display: flex;
@@ -1398,7 +1398,7 @@ html, body {
   height: 10px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(255, 108, 55, 0.6);
+  box-shadow: 0 0 8px rgba(99, 102, 241, 0.6);
 }
 
 .workspace-controls {
@@ -2200,8 +2200,8 @@ body.is-resizing-row * {
   font-size: 11px;
   font-weight: 600;
   color: var(--accent);
-  background: rgba(255, 108, 55, 0.14);
-  border: 1px solid rgba(255, 108, 55, 0.35);
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.35);
   padding: 3px 9px;
   border-radius: 999px;
 }
@@ -2394,7 +2394,7 @@ body.is-resizing-row * {
 }
 
 
-/* Environment Selector & Popover (Postman tab-bar right style) */
+/* Environment Selector & Popover */
 .tabs-bar-env {
   display: flex;
   align-items: center;
@@ -2515,7 +2515,7 @@ body.is-resizing-row * {
   font-family: var(--font-mono);
 }
 
-/* Scripts Tab (Postman style) */
+/* Scripts Tab */
 .script-dot {
   display: inline-block;
   width: 6px;
@@ -3560,7 +3560,7 @@ body.is-resizing-row * {
   box-shadow: 0 0 0 1px var(--var-unresolved-ring);
 }
 
-/* Postman-style Variable Inspect Popover */
+/* Global Variable Inspect Popover */
 .var-inspect-popover {
   position: fixed;
   top: 0;
@@ -3831,7 +3831,7 @@ body.is-resizing-row * {
 }
 
 /* ============================================================================
-   Authorization Tab (Postman-style two-column layout & custom dropdown)
+   Authorization Tab (two-column layout & custom dropdown)
    ============================================================================ */
 .auth-layout {
   display: flex;
@@ -4246,7 +4246,7 @@ body.is-resizing-row * {
   margin: 8px 0;
   padding: 6px 12px;
   border-left: 3px solid var(--accent);
-  background: rgba(255, 108, 55, 0.06);
+  background: rgba(99, 102, 241, 0.06);
   color: var(--text-muted);
 }
 
@@ -5359,14 +5359,14 @@ body.is-resizing-row * {
   width: 16px;
   height: 16px;
   border-radius: 4px;
-  background: rgba(255, 108, 55, 0.16);
+  background: rgba(99, 102, 241, 0.16);
   color: var(--accent);
   font-size: 10px;
   font-weight: 700;
 }
 
 /* ==========================================================================
-   Right Sidebar (Postman-style Code Snippet & Info Panel) + Sidebar Toggles
+   Right Sidebar (Code Snippet & Info Panel) + Sidebar Toggles
    ========================================================================== */
 
 .sidebar.collapsed {
@@ -5438,7 +5438,7 @@ body.is-resizing-row * {
 }
 
 .right-sidebar-icon-btn.active {
-  color: var(--accent, #ff6c37);
+  color: var(--accent, #6366f1);
   background: var(--bg-hover);
 }
 
@@ -5898,9 +5898,9 @@ body.is-resizing-row * {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--accent, #ff6c37);
-  background: rgba(255, 108, 55, 0.12);
-  border: 1px solid rgba(255, 108, 55, 0.3);
+  color: var(--accent, #6366f1);
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.3);
   flex-shrink: 0;
 }
 
@@ -5992,7 +5992,7 @@ body.is-resizing-row * {
 }
 
 .body-search-input:focus {
-  border-color: var(--accent, #ff6c37);
+  border-color: var(--accent, #6366f1);
 }
 
 .body-search-count {
@@ -6030,9 +6030,9 @@ body.is-resizing-row * {
 }
 
 .body-search-btn.active {
-  color: var(--accent, #ff6c37);
-  border-color: var(--accent, #ff6c37);
-  background: rgba(255, 108, 55, 0.12);
+  color: var(--accent, #6366f1);
+  border-color: var(--accent, #6366f1);
+  background: rgba(99, 102, 241, 0.12);
 }
 
 mark.search-match {
@@ -6043,9 +6043,9 @@ mark.search-match {
 }
 
 mark.search-match.is-active {
-  background: rgba(255, 108, 55, 0.72);
+  background: rgba(99, 102, 241, 0.72);
   color: #fff;
-  outline: 1px solid rgba(255, 108, 55, 0.95);
+  outline: 1px solid rgba(99, 102, 241, 0.95);
 }
 
 /* ─── Response History & API Contracts ───────────────────────── */

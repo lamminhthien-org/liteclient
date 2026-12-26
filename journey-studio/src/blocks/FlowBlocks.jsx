@@ -1,5 +1,5 @@
 /**
- * @fileoverview React Flow custom block components for the Postman Flows-style
+ * @fileoverview React Flow custom block components for the LiteClient Flows Studio
  * visual workflow builder ({@link FlowsStudio}).
  *
  * Defines 9 block types exported via {@link FLOW_NODE_TYPES}:
@@ -53,7 +53,7 @@ function StatusBadge({ runState }) {
 }
 
 /* ============================================================================
- * 1. START BLOCK (exact Postman Flows orange left accent bar)
+ * 1. START BLOCK (accent left bar)
  * ========================================================================== */
 /**
  * Entry-point trigger block that seeds initial flow input variables.
@@ -482,7 +482,7 @@ export function HttpRequestBlock({ id, data, selected }) {
 }
 
 /* ============================================================================
- * 3. EVALUATE BLOCK (exact match to Postman Flows Evaluate TS/FQL block)
+ * 3. EVALUATE BLOCK (Evaluate TS/FQL expression block)
  * ========================================================================== */
 /**
  * Code and assertion evaluation block supporting TypeScript/JavaScript

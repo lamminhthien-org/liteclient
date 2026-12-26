@@ -8836,9 +8836,9 @@
           $kind: "request",
           name: "GET Echo",
           method: "GET",
-          url: "{{baseUrl}}/get?source=postman-lightweight",
+          url: "{{baseUrl}}/get?source=liteclient",
           headers: [],
-          params: [{ key: "source", value: "postman-lightweight", enabled: true }],
+          params: [{ key: "source", value: "liteclient", enabled: true }],
           body: { mode: "none" },
         },
         {

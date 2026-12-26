@@ -1,8 +1,21 @@
-# LiteClient v1.7.2 Release Notes
+# LiteClient v1.7.3 Release Notes
 
-Release **v1.7.2** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.7.3** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.7.2
+## What's New in v1.7.3
+
+- **Distinctive LiteClient Brand Identity & Indigo UI Palette (`frontend/styles.css`, `frontend/theme.js`, `journey-studio/src/`, `docs/assets/docs.css`)**:
+  - Replaced the default orange accent palette with LiteClient's own **Indigo** palette (`#6366f1` in Dark theme, `#4f46e5` in Light theme) across the workbench, Visual Flows Studio, API Journey canvas, and documentation portal.
+  - Updated theme switcher swatches and rebuilt the Flows/Journey Studio bundles.
+- **New LiteClient App Icons (`src-tauri/icons/`)**:
+  - Designed a fresh Indigo squircle app icon with a geometric lightning mark and regenerated all desktop & mobile icon assets (`.icns`, `.ico`, PNGs, Windows Store tiles, iOS, and Android).
+- **UI Labels, Comments & Screenshots Refresh (`frontend/index.html`, `frontend/app.js`, `journey-studio/src/`, `docs/screenshots/`)**:
+  - Updated accessibility labels (e.g., `Visual Flows Studio`), sample URLs, and source comments to reflect LiteClient's independent branding.
+  - Refreshed key README screenshots (`app-demo.png`, `theme-switcher.png`, `resources-public-private.png`, `api-journey-canvas.png`) with the new LiteClient Indigo UI.
+- **Verification**:
+  - Verified with **257/257** JS tests, **39/39** Rust unit tests, and **4/4** backend performance benchmarks passing.
+
+## Previous Release (v1.7.2)
 
 - **Backend Performance & Memory Safety for Older/Modest Hardware (`src-tauri/src/proxy/`, `cli.rs`, `git_ops.rs`)**:
   - **Streaming Response Size Cap & OOM Protection (`proxy/types.rs`, `proxy/client.rs`)**: Added `max_response_bytes` (default `50 MB`, `0` = unlimited) and `ProxyError::ResponseTooLarge`, switching from unbounded `response.bytes().await` to chunked streaming (`response.chunk().await`) to prevent OOM and gzip/brotli decompression bombs on 8 GB RAM laptops.

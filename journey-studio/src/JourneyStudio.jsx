@@ -26,8 +26,8 @@ function defaultEdgeOptions() {
   return {
     type: "smoothstep",
     animated: true,
-    markerEnd: { type: MarkerType.ArrowClosed, color: "#ff6c37" },
-    style: { stroke: "#ff6c37", strokeWidth: 2 },
+    markerEnd: { type: MarkerType.ArrowClosed, color: "#6366f1" },
+    style: { stroke: "#6366f1", strokeWidth: 2 },
     labelStyle: { fill: "#e6eaf2", fontSize: 11, fontWeight: 600 },
     labelBgStyle: { fill: "#1b1f28", fillOpacity: 0.92, stroke: "#282e3d" },
     labelBgPadding: [6, 3],
@@ -349,7 +349,7 @@ function JourneyStudioInner({ engine, host }) {
     () =>
       (activeJourney.edges || []).map((e) => {
         const srcState = runStates[e.source];
-        let stroke = "#ff6c37";
+        let stroke = "#6366f1";
         if (srcState?.status === "passed") stroke = "#3ddc84";
         else if (srcState?.status === "failed") stroke = "#ff5c6c";
         else if (srcState?.status === "running") stroke = "#f5b942";
@@ -1103,7 +1103,7 @@ function JourneyStudioInner({ engine, host }) {
                 if (st === "passed") return "#3ddc84";
                 if (st === "failed") return "#ff5c6c";
                 if (st === "running") return "#f5b942";
-                return "#ff6c37";
+                return "#6366f1";
               }}
               maskColor="rgba(17, 19, 24, 0.72)"
             />

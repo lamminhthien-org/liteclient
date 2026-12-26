@@ -1,5 +1,5 @@
 /**
- * @fileoverview Theme manager for Postman Lightweight.
+ * @fileoverview Theme manager for LiteClient.
  *
  * Manages the catalog of 17 color themes, ID validation/normalization,
  * persistence in `localStorage`, and immediate application to
@@ -35,14 +35,14 @@
       label: "Dark",
       description: "Default deep charcoal theme",
       colorScheme: "dark",
-      swatch: Object.freeze(["#111318", "#1b1f28", "#ff6c37"]),
+      swatch: Object.freeze(["#111318", "#1b1f28", "#6366f1"]),
     }),
     Object.freeze({
       id: "light",
       label: "Light",
       description: "Crisp daylight theme",
       colorScheme: "light",
-      swatch: Object.freeze(["#f6f7f9", "#ffffff", "#e5531f"]),
+      swatch: Object.freeze(["#f6f7f9", "#ffffff", "#4f46e5"]),
     }),
     Object.freeze({
       id: "nord",
