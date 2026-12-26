@@ -1,6 +1,6 @@
 {
   "name": "liteclient",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "license": "MIT",
   "private": true,
   "description": "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust",

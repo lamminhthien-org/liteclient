@@ -1,8 +1,22 @@
-# LiteClient v1.7.1 Release Notes
+# LiteClient v1.7.2 Release Notes
 
-Release **v1.7.1** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.7.2** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.7.1
+## What's New in v1.7.2
+
+- **Backend Performance & Memory Safety for Older/Modest Hardware (`src-tauri/src/proxy/`, `cli.rs`, `git_ops.rs`)**:
+  - **Streaming Response Size Cap & OOM Protection (`proxy/types.rs`, `proxy/client.rs`)**: Added `max_response_bytes` (default `50 MB`, `0` = unlimited) and `ProxyError::ResponseTooLarge`, switching from unbounded `response.bytes().await` to chunked streaming (`response.chunk().await`) to prevent OOM and gzip/brotli decompression bombs on 8 GB RAM laptops.
+  - **Non-Blocking Tokio 2-Worker Runtime (`proxy/client.rs`, `cli.rs`, `git_ops.rs`)**: Offloaded heavy Base64 encode/decode (`> 256 KB`), V3 YAML staging/cleanup, large collection JSON parsing (`> 256 KB`), and Git bulk export/import to `tokio::task::spawn_blocking`.
+  - **Lock-Free Stats & Bounded Concurrency (`proxy/client.rs`)**: Replaced `RwLock<ProxyStats>` with `AtomicU64` counters, stored config in `Arc<ProxyConfig>`, added a `Semaphore(64)` concurrency cap, tuned `reqwest` connection pool (`connect_timeout: 15s`, `pool_max_idle_per_host: 8`, `pool_idle_timeout: 60s`), and removed per-header string allocations.
+  - **Faster CLI & Git Operations (`cli.rs`, `git_ops.rs`)**: Cached `find_postman_binary()` and `git --version`, parallelized `get_cli_status()` and `git_status()` via `tokio::join!`, added RAII `TempDirGuard` cleanup, `MAX_FOLDER_DEPTH = 32`, `BufWriter` compact JSON staging, and `60s` timeout + `Stdio::null()` on `run_git`.
+- **Frontend WebView Large-Response Safeguards (`frontend/app.js`)**:
+  - Guarded auto JSON pretty-printing (`<= 1 MB`), JSON syntax highlighting (`<= 256 KB`), full DOM rendering (truncating preview at `1 MB` when `> 2 MB`), and in-DOM search highlighting (`<= 512 KB`) with `150 ms` search input debouncing to prevent WebView freezes on multi-MB payloads.
+- **Backend Performance Benchmark Suite (`src-tauri/tests/perf_benchmark.rs`)**:
+  - Added release-mode benchmarks covering 2-worker Tokio large-payload proxy, 32-way concurrency/event-loop lag, 1,000-request V3 staging, and 50-collection Git bulk export/import/status.
+- **Verification**:
+  - Verified with **257/257** JS tests, **39/39** Rust unit tests, and **4/4** backend performance benchmarks passing.
+
+## Previous Release (v1.7.1)
 
 - **Disable Native WebView "Reload" Context Menu (`frontend/app.js`)**:
   - Suppressed the default browser/WebView right-click menu ("Reload") across the desktop UI while preserving custom collection/request context menus and native edit/copy menus on editable inputs, textareas, and selected text.

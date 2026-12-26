@@ -7,10 +7,16 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Output, Stdio};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
+use tokio::sync::OnceCell;
+
+const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+
+static GIT_AVAILABLE: OnceCell<bool> = OnceCell::const_new();
 
 /// Snapshot of a local directory's Git repository state and recent history.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,9 +66,17 @@ async fn run_git(cwd: Option<&Path>, args: &[&str]) -> Result<Output, String> {
         cmd.current_dir(dir);
     }
     cmd.args(args);
-    cmd.output()
-        .await
-        .map_err(|err| format!("Failed to execute git: {err}"))
+    cmd.stdin(Stdio::null());
+    cmd.kill_on_drop(true);
+    match tokio::time::timeout(GIT_COMMAND_TIMEOUT, cmd.output()).await {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(err)) => Err(format!("Failed to execute git: {err}")),
+        Err(_) => Err(format!(
+            "git {} timed out after {}s",
+            args.first().copied().unwrap_or("command"),
+            GIT_COMMAND_TIMEOUT.as_secs()
+        )),
+    }
 }
 
 fn format_output(output: &Output) -> String {
@@ -77,10 +91,14 @@ fn format_output(output: &Output) -> String {
 }
 
 async fn is_git_available() -> bool {
-    match run_git(None, &["--version"]).await {
-        Ok(out) => out.status.success(),
-        Err(_) => false,
-    }
+    *GIT_AVAILABLE
+        .get_or_init(|| async {
+            match run_git(None, &["--version"]).await {
+                Ok(out) => out.status.success(),
+                Err(_) => false,
+            }
+        })
+        .await
 }
 
 async fn is_inside_git_work_tree(path: &Path) -> bool {
@@ -163,47 +181,54 @@ pub async fn git_status(repo_path: String) -> Result<GitStatusInfo, String> {
         });
     }
 
-    let branch = match run_git(Some(path), &["symbolic-ref", "--short", "HEAD"]).await {
-        Ok(out) if out.status.success() => {
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        }
-        _ => match run_git(Some(path), &["rev-parse", "--abbrev-ref", "HEAD"]).await {
-            Ok(out) if out.status.success() => {
-                String::from_utf8_lossy(&out.stdout).trim().to_string()
+    let (branch, remote_url, changed_files, recent_commits) = tokio::join!(
+        async {
+            match run_git(Some(path), &["symbolic-ref", "--short", "HEAD"]).await {
+                Ok(out) if out.status.success() => {
+                    String::from_utf8_lossy(&out.stdout).trim().to_string()
+                }
+                _ => match run_git(Some(path), &["rev-parse", "--abbrev-ref", "HEAD"]).await {
+                    Ok(out) if out.status.success() => {
+                        String::from_utf8_lossy(&out.stdout).trim().to_string()
+                    }
+                    _ => String::new(),
+                },
             }
-            _ => String::new(),
         },
-    };
-
-    let remote_url = match run_git(Some(path), &["remote", "get-url", "origin"]).await {
-        Ok(out) if out.status.success() => {
-            let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if url.is_empty() {
-                None
-            } else {
-                Some(url)
+        async {
+            match run_git(Some(path), &["remote", "get-url", "origin"]).await {
+                Ok(out) if out.status.success() => {
+                    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if url.is_empty() {
+                        None
+                    } else {
+                        Some(url)
+                    }
+                }
+                _ => None,
             }
-        }
-        _ => None,
-    };
-
-    let changed_files = match run_git(Some(path), &["status", "--porcelain"]).await {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(|l| l.trim_end().to_string())
-            .filter(|l| !l.is_empty())
-            .collect(),
-        _ => Vec::new(),
-    };
-
-    let recent_commits = match run_git(Some(path), &["log", "-n", "10", "--oneline"]).await {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect(),
-        _ => Vec::new(),
-    };
+        },
+        async {
+            match run_git(Some(path), &["status", "--porcelain"]).await {
+                Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .map(|l| l.trim_end().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect(),
+                _ => Vec::new(),
+            }
+        },
+        async {
+            match run_git(Some(path), &["log", "-n", "10", "--oneline"]).await {
+                Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect(),
+                _ => Vec::new(),
+            }
+        },
+    );
 
     Ok(GitStatusInfo {
         is_git_repo: true,
@@ -315,20 +340,24 @@ pub async fn git_export_collections(
         return Err("Repository path is required".to_string());
     }
 
-    let collections_dir = Path::new(&repo_path).join("collections");
-    fs::create_dir_all(&collections_dir)
-        .map_err(|err| format!("Failed to create collections directory: {err}"))?;
+    tokio::task::spawn_blocking(move || {
+        let collections_dir = Path::new(&repo_path).join("collections");
+        fs::create_dir_all(&collections_dir)
+            .map_err(|err| format!("Failed to create collections directory: {err}"))?;
 
-    let mut written = Vec::with_capacity(collections.len());
-    for collection in collections {
-        let safe_name = sanitize_filename(&collection.filename)?;
-        let file_path = collections_dir.join(&safe_name);
-        fs::write(&file_path, collection.content.as_bytes())
-            .map_err(|err| format!("Failed to write {}: {err}", file_path.display()))?;
-        written.push(format!("collections/{safe_name}"));
-    }
+        let mut written = Vec::with_capacity(collections.len());
+        for collection in collections {
+            let safe_name = sanitize_filename(&collection.filename)?;
+            let file_path = collections_dir.join(&safe_name);
+            fs::write(&file_path, collection.content.as_bytes())
+                .map_err(|err| format!("Failed to write {}: {err}", file_path.display()))?;
+            written.push(format!("collections/{safe_name}"));
+        }
 
-    Ok(written)
+        Ok(written)
+    })
+    .await
+    .map_err(|err| format!("Export task failed: {err}"))?
 }
 
 /// Reads all `.json` files from `<repo_path>/collections/` and any top-level
@@ -339,26 +368,49 @@ pub async fn git_import_collections(repo_path: String) -> Result<Vec<GitCollecti
         return Err("Repository path is required".to_string());
     }
 
-    let root = Path::new(&repo_path);
-    if !root.is_dir() {
-        return Err(format!("Repository path does not exist: {repo_path}"));
-    }
+    tokio::task::spawn_blocking(move || {
+        let root = Path::new(&repo_path);
+        if !root.is_dir() {
+            return Err(format!("Repository path does not exist: {repo_path}"));
+        }
 
-    let mut results = Vec::new();
-    let mut seen_filenames = HashSet::new();
+        let mut results = Vec::new();
+        let mut seen_filenames = HashSet::new();
 
-    let collections_dir = root.join("collections");
-    if collections_dir.is_dir() {
-        let entries = fs::read_dir(&collections_dir)
-            .map_err(|err| format!("Failed to read collections directory: {err}"))?;
-        for entry in entries.flatten() {
+        let collections_dir = root.join("collections");
+        if collections_dir.is_dir() {
+            let entries = fs::read_dir(&collections_dir)
+                .map_err(|err| format!("Failed to read collections directory: {err}"))?;
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if name.to_ascii_lowercase().ends_with(".json") {
+                            let content = fs::read_to_string(&path).map_err(|err| {
+                                format!("Failed to read {}: {err}", path.display())
+                            })?;
+                            seen_filenames.insert(name.to_string());
+                            results.push(GitCollectionFile {
+                                filename: name.to_string(),
+                                content,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        let root_entries = fs::read_dir(root)
+            .map_err(|err| format!("Failed to read repository directory: {err}"))?;
+        for entry in root_entries.flatten() {
             let path = entry.path();
             if path.is_file() {
                 if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if name.to_ascii_lowercase().ends_with(".json") {
-                        let content = fs::read_to_string(&path).map_err(|err| {
-                            format!("Failed to read {}: {err}", path.display())
-                        })?;
+                    if name.to_ascii_lowercase().ends_with(".postman_collection.json")
+                        && !seen_filenames.contains(name)
+                    {
+                        let content = fs::read_to_string(&path)
+                            .map_err(|err| format!("Failed to read {}: {err}", path.display()))?;
                         seen_filenames.insert(name.to_string());
                         results.push(GitCollectionFile {
                             filename: name.to_string(),
@@ -368,31 +420,12 @@ pub async fn git_import_collections(repo_path: String) -> Result<Vec<GitCollecti
                 }
             }
         }
-    }
 
-    let root_entries =
-        fs::read_dir(root).map_err(|err| format!("Failed to read repository directory: {err}"))?;
-    for entry in root_entries.flatten() {
-        let path = entry.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.to_ascii_lowercase().ends_with(".postman_collection.json")
-                    && !seen_filenames.contains(name)
-                {
-                    let content = fs::read_to_string(&path)
-                        .map_err(|err| format!("Failed to read {}: {err}", path.display()))?;
-                    seen_filenames.insert(name.to_string());
-                    results.push(GitCollectionFile {
-                        filename: name.to_string(),
-                        content,
-                    });
-                }
-            }
-        }
-    }
-
-    results.sort_by(|a, b| a.filename.cmp(&b.filename));
-    Ok(results)
+        results.sort_by(|a, b| a.filename.cmp(&b.filename));
+        Ok(results)
+    })
+    .await
+    .map_err(|err| format!("Import task failed: {err}"))?
 }
 
 /// Stages all changes (`git add -A`), commits with `message`, and optionally pushes to `origin`.

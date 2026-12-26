@@ -492,6 +492,15 @@
     els.resBody.classList.toggle("empty-code", Boolean(st.isEmpty));
 
     if (st.open && st.query && searchApi && !st.isEmpty) {
+      // Guard against freezing WebView on multi-MB response bodies (>512 KB)
+      if (st.baseContent.length > 512_000) {
+        st.total = 0;
+        st.activeIndex = 0;
+        if (els.resBodySearchCount) {
+          els.resBodySearchCount.textContent = "Too large to highlight";
+        }
+        return;
+      }
       const res = st.isHtml
         ? searchApi.applySearchHighlightsToHtml(st.baseContent, st.query, {
             caseSensitive: st.caseSensitive,
@@ -4042,13 +4051,20 @@
       const rawBytes = response.bodyBase64 ? Uint8Array.from(atob(response.bodyBase64), (c) => c.charCodeAt(0)) : new Uint8Array();
       const decodedText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
 
+      const MAX_PRETTY_JSON_CHARS = 1_000_000; // 1 MB
+      const MAX_HIGHLIGHT_CHARS = 256_000;     // 256 KB
+      const MAX_DOM_RENDER_CHARS = 2_000_000;  // 2 MB
+      const PREVIEW_TRUNCATE_CHARS = 1_000_000; // 1 MB preview
+
       let displayBody = decodedText;
       let isResponseJson = false;
-      try {
-        displayBody = JSON.stringify(JSON.parse(decodedText), null, 2);
-        isResponseJson = true;
-      } catch (_) {
-        // Keep plain text if not JSON
+      if (decodedText.length <= MAX_PRETTY_JSON_CHARS) {
+        try {
+          displayBody = JSON.stringify(JSON.parse(decodedText), null, 2);
+          isResponseJson = true;
+        } catch (_) {
+          // Keep plain text if not JSON
+        }
       }
 
       const statusClass =
@@ -4067,8 +4083,14 @@
       els.resSize.textContent =
         rawBytes.length >= 1024 ? `${(rawBytes.length / 1024).toFixed(1)} KB` : `${rawBytes.length} B`;
 
-      if (isResponseJson) {
+      if (isResponseJson && displayBody.length <= MAX_HIGHLIGHT_CHARS) {
         setResponseBodyContent(bodyEngine.highlightJsonHtml(displayBody), { isHtml: true, isEmpty: false });
+      } else if (displayBody.length > MAX_DOM_RENDER_CHARS) {
+        const sizeMb = (rawBytes.length / (1024 * 1024)).toFixed(2);
+        const preview =
+          displayBody.slice(0, PREVIEW_TRUNCATE_CHARS) +
+          `\n\n--- [LiteClient: Response (${sizeMb} MB) truncated to 1 MB for smooth rendering] ---`;
+        setResponseBodyContent(preview, { isHtml: false, isEmpty: false });
       } else {
         setResponseBodyContent(displayBody || "(empty response body)", { isHtml: false, isEmpty: false });
       }
@@ -9456,14 +9478,18 @@
       const st = bodySearchState[target];
       const isReq = target === "req";
 
+      let searchDebounceTimer = null;
       input?.addEventListener("input", () => {
         st.query = input.value;
         st.activeIndex = 0;
-        if (isReq) {
-          updateRawHighlight(true);
-        } else {
-          renderResponseBodyWithSearch(true);
-        }
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+          if (isReq) {
+            updateRawHighlight(true);
+          } else {
+            renderResponseBodyWithSearch(true);
+          }
+        }, 150);
       });
 
       input?.addEventListener("keydown", (e) => {

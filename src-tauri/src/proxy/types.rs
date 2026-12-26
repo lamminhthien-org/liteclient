@@ -9,6 +9,13 @@ use thiserror::Error;
 /// Default per-request timeout in milliseconds (30 seconds).
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 
+/// Default maximum response body size in bytes (50 MB). `0` means unlimited.
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 50 * 1024 * 1024;
+
+fn default_max_response_bytes() -> usize {
+    DEFAULT_MAX_RESPONSE_BYTES
+}
+
 /// Controls which outbound hosts are eligible to be routed through [`super::ProxyEngine`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +45,9 @@ pub struct ProxyConfig {
     pub extra_proxy_hosts: Vec<String>,
     /// Hostnames or wildcard patterns that must never be proxied.
     pub bypass_hosts: Vec<String>,
+    /// Maximum response body size in bytes (`0` means unlimited; defaults to 50 MB).
+    #[serde(default = "default_max_response_bytes")]
+    pub max_response_bytes: usize,
 }
 
 impl Default for ProxyConfig {
@@ -48,6 +58,7 @@ impl Default for ProxyConfig {
             default_timeout_ms: DEFAULT_TIMEOUT_MS,
             extra_proxy_hosts: Vec::new(),
             bypass_hosts: Vec::new(),
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
         }
     }
 }
@@ -145,6 +156,14 @@ pub enum ProxyError {
     /// The request exceeded its configured timeout (in milliseconds).
     #[error("request timed out after {0} ms")]
     Timeout(u64),
+    /// The response body exceeded the configured maximum byte size.
+    #[error("response body too large ({actual} bytes exceeds limit of {limit} bytes)")]
+    ResponseTooLarge {
+        /// Configured maximum response size in bytes.
+        limit: usize,
+        /// Observed or declared response size in bytes.
+        actual: usize,
+    },
 }
 
 #[cfg(test)]
@@ -159,6 +178,7 @@ mod tests {
         assert_eq!(cfg.default_timeout_ms, 30_000);
         assert!(cfg.extra_proxy_hosts.is_empty());
         assert!(cfg.bypass_hosts.is_empty());
+        assert_eq!(cfg.max_response_bytes, DEFAULT_MAX_RESPONSE_BYTES);
 
         let json = serde_json::to_value(&cfg).expect("serialize ProxyConfig");
         assert_eq!(json["mode"], "localhost");
@@ -166,12 +186,14 @@ mod tests {
         assert_eq!(json["defaultTimeoutMs"], 30_000);
         assert_eq!(json["extraProxyHosts"], serde_json::json!([]));
         assert_eq!(json["bypassHosts"], serde_json::json!([]));
+        assert_eq!(json["maxResponseBytes"], DEFAULT_MAX_RESPONSE_BYTES);
 
         let partial: ProxyConfig =
             serde_json::from_str(r#"{"mode":"all"}"#).expect("deserialize partial ProxyConfig");
         assert_eq!(partial.mode, ProxyMode::All);
         assert!(partial.allow_insecure_localhost_tls);
         assert_eq!(partial.default_timeout_ms, 30_000);
+        assert_eq!(partial.max_response_bytes, DEFAULT_MAX_RESPONSE_BYTES);
     }
 
     #[test]

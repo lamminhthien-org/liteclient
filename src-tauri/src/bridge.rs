@@ -32,6 +32,7 @@ mod tests {
             default_timeout_ms: 15_000,
             extra_proxy_hosts: vec!["api.dev.internal".to_string()],
             bypass_hosts: vec![],
+            ..ProxyConfig::default()
         };
 
         let script = build_initialization_script(&config);

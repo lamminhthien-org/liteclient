@@ -16,8 +16,10 @@
 //!   [`update_environment`].
 
 use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -385,8 +387,38 @@ pub fn postman_binary_candidates(
     candidates
 }
 
+static POSTMAN_BINARY_CACHE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+
+fn binary_cache() -> &'static RwLock<Option<PathBuf>> {
+    POSTMAN_BINARY_CACHE.get_or_init(|| RwLock::new(None))
+}
+
+fn invalidate_postman_binary_cache() {
+    if let Ok(mut guard) = binary_cache().write() {
+        *guard = None;
+    }
+}
+
 /// Resolves the `postman` CLI executable path across macOS, Linux, and Windows.
 pub fn find_postman_binary() -> Option<PathBuf> {
+    if let Ok(guard) = binary_cache().read() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.is_file() {
+                return Some(cached.clone());
+            }
+        }
+    }
+
+    let found = discover_postman_binary();
+    if let Some(ref path) = found {
+        if let Ok(mut guard) = binary_cache().write() {
+            *guard = Some(path.clone());
+        }
+    }
+    found
+}
+
+fn discover_postman_binary() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("POSTMAN_CLI_PATH") {
         let trimmed = env_path.trim();
         if !trimmed.is_empty() {
@@ -467,7 +499,13 @@ async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String,
     .map_err(|_| CliError::TimedOut(CLI_COMMAND_TIMEOUT_SECS))?
     .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stdout_raw = String::from_utf8(output.stdout)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let stdout = if stdout_raw.len() == stdout_raw.trim().len() {
+        stdout_raw
+    } else {
+        stdout_raw.trim().to_string()
+    };
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
     if !output.status.success() {
@@ -526,8 +564,12 @@ pub async fn get_cli_status() -> CliStatus {
         };
     };
 
-    let version = run_postman(&["--version"]).await.ok();
-    match run_postman(&["whoami", "--json"]).await {
+    let (version_res, whoami_res) = tokio::join!(
+        run_postman(&["--version"]),
+        run_postman(&["whoami", "--json"]),
+    );
+    let version = version_res.ok();
+    match whoami_res {
         Ok(stdout) => {
             let (logged_in, username, auth_status) = parse_whoami_json(&stdout);
             CliStatus {
@@ -598,7 +640,13 @@ pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, Cli
         });
     }
     let stdout = run_postman(&["collection", "get", trimmed, "--json"]).await?;
-    parse_collection_detail_json(&stdout)
+    if stdout.len() > 256 * 1024 {
+        tokio::task::spawn_blocking(move || parse_collection_detail_json(&stdout))
+            .await
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to join collection parse task: {e}")))?
+    } else {
+        parse_collection_detail_json(&stdout)
+    }
 }
 
 /// Parses JSON output from `postman environment list --json` (both array and envelope shapes).
@@ -741,6 +789,49 @@ fn normalize_scripts_for_v3_yaml(scripts: &Value) -> Option<Value> {
     }
 }
 
+const MAX_FOLDER_DEPTH: usize = 32;
+
+struct TempDirGuard(Option<PathBuf>);
+
+impl TempDirGuard {
+    fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("TempDirGuard path already taken")
+    }
+
+    async fn cleanup(mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = fs::remove_dir_all(&path);
+            })
+            .await;
+        }
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+fn write_json_file(path: &Path, value: &Value, context: &str) -> Result<(), CliError> {
+    let file = fs::File::create(path)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write {context}: {e}")))?;
+    let mut writer = BufWriter::new(file);
+    serde_json::to_writer(&mut writer, value)
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write {context}: {e}")))?;
+    writer
+        .flush()
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to write {context}: {e}")))?;
+    Ok(())
+}
+
 /// Writes local collections and environments into a Postman v3 workspace directory tree
 /// under `dir/postman/` ready for `postman workspace push`.
 pub fn write_local_sync_workspace_files(
@@ -803,62 +894,13 @@ pub fn write_local_sync_workspace_files(
             }
         }
         let def_json = Value::Object(def_obj);
-        fs::write(
-            resources_dir.join("definition.yaml"),
-            serde_json::to_string_pretty(&def_json).unwrap_or_default(),
-        )
-        .map_err(|e| CliError::SpawnFailed(format!("Failed to write definition.yaml: {e}")))?;
+        write_json_file(
+            &resources_dir.join("definition.yaml"),
+            &def_json,
+            "definition.yaml",
+        )?;
 
-        for (req_idx, item) in col.items.iter().enumerate() {
-            let req_base = sanitize_fs_name(&item.name);
-            let req_filename = format!("{req_base}-{req_idx}.request.yaml");
-            let mut req_obj = serde_json::Map::new();
-            req_obj.insert("$kind".to_string(), Value::String("http-request".to_string()));
-            req_obj.insert("name".to_string(), Value::String(item.name.clone()));
-            req_obj.insert(
-                "method".to_string(),
-                Value::String(item.method.clone().unwrap_or_else(|| "GET".to_string())),
-            );
-            req_obj.insert(
-                "url".to_string(),
-                Value::String(item.url.clone().unwrap_or_default()),
-            );
-            if let Some(headers) = &item.headers {
-                req_obj.insert("headers".to_string(), headers.clone());
-            }
-            if let Some(query_params) = &item.query_params {
-                req_obj.insert("queryParams".to_string(), query_params.clone());
-            }
-            if let Some(body) = &item.body {
-                req_obj.insert("body".to_string(), body.clone());
-            }
-            if let Some(description) = &item.description {
-                if !description.is_null() {
-                    req_obj.insert("description".to_string(), description.clone());
-                }
-            }
-            if let Some(auth) = &item.auth {
-                if !auth.is_null() {
-                    req_obj.insert("auth".to_string(), auth.clone());
-                }
-            }
-            if let Some(scripts) = &item.scripts {
-                if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
-                    req_obj.insert("scripts".to_string(), norm);
-                }
-            }
-            if let Some(examples) = &item.examples {
-                if !examples.is_null() {
-                    req_obj.insert("examples".to_string(), examples.clone());
-                }
-            }
-
-            fs::write(
-                col_dir.join(req_filename),
-                serde_json::to_string_pretty(&Value::Object(req_obj)).unwrap_or_default(),
-            )
-            .map_err(|e| CliError::SpawnFailed(format!("Failed to write request file: {e}")))?;
-        }
+        write_collection_items_recursive(&col_dir, &col.items, 0)?;
     }
 
     if !payload.environments.is_empty() {
@@ -885,11 +927,11 @@ pub fn write_local_sync_workspace_files(
                 "name": env.name,
                 "values": values
             });
-            fs::write(
-                envs_root.join(env_filename),
-                serde_json::to_string_pretty(&env_json).unwrap_or_default(),
-            )
-            .map_err(|e| CliError::SpawnFailed(format!("Failed to write environment file: {e}")))?;
+            write_json_file(
+                &envs_root.join(env_filename),
+                &env_json,
+                "environment file",
+            )?;
         }
     }
 
@@ -900,7 +942,7 @@ pub fn write_local_sync_workspace_files(
 pub async fn sync_local_to_new_workspace(
     payload: LocalSyncPayload,
 ) -> Result<SyncResult, CliError> {
-    let ws_name = payload.workspace_name.trim();
+    let ws_name = payload.workspace_name.trim().to_string();
     if ws_name.is_empty() {
         return Err(CliError::CommandFailed {
             status: 1,
@@ -920,18 +962,22 @@ pub async fn sync_local_to_new_workspace(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let staging_dir = std::env::temp_dir().join(format!("liteclient-sync-{nonce}"));
-    fs::create_dir_all(&staging_dir)
+    let create_dir = staging_dir.clone();
+    tokio::task::spawn_blocking(move || fs::create_dir_all(&create_dir))
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to join staging dir task: {e}")))?
         .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+    let staging_guard = TempDirGuard::new(staging_dir);
 
     let result = async {
-        let staging_str = staging_dir.to_string_lossy().to_string();
+        let staging_str = staging_guard.path().to_string_lossy().to_string();
         let create_out = run_postman(&[
             "workspace",
             "create",
             "--visibility",
             &visibility,
             "--name",
-            ws_name,
+            &ws_name,
             "--path",
             &staging_str,
             "--json",
@@ -940,14 +986,21 @@ pub async fn sync_local_to_new_workspace(
 
         let (workspace_id, created_name) = parse_created_workspace_json(&create_out)?;
 
-        let has_entities = !payload.collections.is_empty() || !payload.environments.is_empty();
+        let collections_synced = payload.collections.len();
+        let environments_synced = payload.environments.len();
+        let has_entities = collections_synced > 0 || environments_synced > 0;
         let mut push_output = None;
 
         if has_entities {
-            write_local_sync_workspace_files(&staging_dir, &payload)?;
+            let write_dir = staging_guard.path().to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                write_local_sync_workspace_files(&write_dir, &payload)
+            })
+            .await
+            .map_err(|e| CliError::SpawnFailed(format!("Failed to join sync staging task: {e}")))??;
             let out = run_postman_in_dir(
                 &["workspace", "push", "--yes", "--json"],
-                Some(&staging_dir),
+                Some(staging_guard.path()),
             )
             .await?;
             push_output = Some(out);
@@ -956,18 +1009,27 @@ pub async fn sync_local_to_new_workspace(
         Ok(SyncResult {
             workspace_id,
             workspace_name: created_name,
-            collections_synced: payload.collections.len(),
-            environments_synced: payload.environments.len(),
+            collections_synced,
+            environments_synced,
             push_output,
         })
     }
     .await;
 
-    let _ = fs::remove_dir_all(&staging_dir);
+    staging_guard.cleanup().await;
     result
 }
 
-fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem]) -> Result<(), CliError> {
+fn write_collection_items_recursive(
+    parent_dir: &Path,
+    items: &[CollectionItem],
+    depth: usize,
+) -> Result<(), CliError> {
+    if depth > MAX_FOLDER_DEPTH {
+        return Err(CliError::SpawnFailed(format!(
+            "Collection folder nesting exceeds maximum depth of {MAX_FOLDER_DEPTH}"
+        )));
+    }
     for (idx, item) in items.iter().enumerate() {
         let is_folder = item.kind == "folder"
             || item.kind == "collection"
@@ -999,13 +1061,13 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
                     def_obj.insert("scripts".to_string(), norm);
                 }
             }
-            fs::write(
-                resources_dir.join("definition.yaml"),
-                serde_json::to_string_pretty(&Value::Object(def_obj)).unwrap_or_default(),
-            )
-            .map_err(|e| CliError::SpawnFailed(format!("Failed to write folder definition.yaml: {e}")))?;
+            write_json_file(
+                &resources_dir.join("definition.yaml"),
+                &Value::Object(def_obj),
+                "folder definition.yaml",
+            )?;
 
-            write_collection_items_recursive(&folder_dir, &item.items)?;
+            write_collection_items_recursive(&folder_dir, &item.items, depth + 1)?;
         } else {
             let req_base = sanitize_fs_name(&item.name);
             let req_filename = format!("{req_base}-{idx}.request.yaml");
@@ -1051,11 +1113,11 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
                 }
             }
 
-            fs::write(
-                parent_dir.join(req_filename),
-                serde_json::to_string_pretty(&Value::Object(req_obj)).unwrap_or_default(),
-            )
-            .map_err(|e| CliError::SpawnFailed(format!("Failed to write request file: {e}")))?;
+            write_json_file(
+                &parent_dir.join(req_filename),
+                &Value::Object(req_obj),
+                "request file",
+            )?;
         }
     }
     Ok(())
@@ -1130,13 +1192,13 @@ pub fn write_update_collection_workspace_files(
             }
         }
     }
-    fs::write(
-        resources_dir.join("definition.yaml"),
-        serde_json::to_string_pretty(&Value::Object(def_obj)).unwrap_or_default(),
-    )
-    .map_err(|e| CliError::SpawnFailed(format!("Failed to write definition.yaml: {e}")))?;
+    write_json_file(
+        &resources_dir.join("definition.yaml"),
+        &Value::Object(def_obj),
+        "definition.yaml",
+    )?;
 
-    write_collection_items_recursive(&col_dir, &col.items)?;
+    write_collection_items_recursive(&col_dir, &col.items, 0)?;
     Ok(())
 }
 
@@ -1169,26 +1231,36 @@ pub async fn update_collection(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let staging_dir = std::env::temp_dir().join(format!("liteclient-update-{nonce}"));
-    fs::create_dir_all(&staging_dir)
+    let create_dir = staging_dir.clone();
+    tokio::task::spawn_blocking(move || fs::create_dir_all(&create_dir))
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to join staging dir task: {e}")))?
         .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+    let staging_guard = TempDirGuard::new(staging_dir);
 
+    let collection_id = payload.collection_id.clone();
     let result = async {
-        write_update_collection_workspace_files(&staging_dir, &payload)?;
+        let write_dir = staging_guard.path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            write_update_collection_workspace_files(&write_dir, &payload)
+        })
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to join update staging task: {e}")))??;
         let out = run_postman_in_dir(
             &["workspace", "push", "--yes", "--json"],
-            Some(&staging_dir),
+            Some(staging_guard.path()),
         )
         .await?;
 
         Ok(UpdateCollectionResult {
             workspace_id: ws_id,
-            collection_id: payload.collection_id.clone(),
+            collection_id,
             push_output: out,
         })
     }
     .await;
 
-    let _ = fs::remove_dir_all(&staging_dir);
+    staging_guard.cleanup().await;
     result
 }
 
@@ -1240,11 +1312,11 @@ pub fn write_update_environment_workspace_files(
         "name": env.name,
         "values": values
     });
-    fs::write(
-        envs_root.join(&env_filename),
-        serde_json::to_string_pretty(&env_json).unwrap_or_default(),
-    )
-    .map_err(|e| CliError::SpawnFailed(format!("Failed to write environment file: {e}")))?;
+    write_json_file(
+        &envs_root.join(&env_filename),
+        &env_json,
+        "environment file",
+    )?;
 
     Ok(())
 }
@@ -1266,26 +1338,36 @@ pub async fn update_environment(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let staging_dir = std::env::temp_dir().join(format!("liteclient-env-update-{nonce}"));
-    fs::create_dir_all(&staging_dir)
+    let create_dir = staging_dir.clone();
+    tokio::task::spawn_blocking(move || fs::create_dir_all(&create_dir))
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to join staging dir task: {e}")))?
         .map_err(|e| CliError::SpawnFailed(format!("Failed to create temp staging dir: {e}")))?;
+    let staging_guard = TempDirGuard::new(staging_dir);
 
+    let environment_id = payload.environment_id.clone();
     let result = async {
-        write_update_environment_workspace_files(&staging_dir, &payload)?;
+        let write_dir = staging_guard.path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            write_update_environment_workspace_files(&write_dir, &payload)
+        })
+        .await
+        .map_err(|e| CliError::SpawnFailed(format!("Failed to join env staging task: {e}")))??;
         let out = run_postman_in_dir(
             &["workspace", "push", "--yes", "--json"],
-            Some(&staging_dir),
+            Some(staging_guard.path()),
         )
         .await?;
 
         Ok(UpdateEnvironmentResult {
             workspace_id: ws_id,
-            environment_id: payload.environment_id.clone(),
+            environment_id,
             push_output: out,
         })
     }
     .await;
 
-    let _ = fs::remove_dir_all(&staging_dir);
+    staging_guard.cleanup().await;
     result
 }
 
@@ -1410,7 +1492,13 @@ pub async fn install_postman_cli() -> Result<CliActionResult, CliError> {
             .map_err(|e| CliError::SpawnFailed(format!("Failed to finish installer: {e}")))?
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stdout_raw = String::from_utf8(output.stdout)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let stdout = if stdout_raw.len() == stdout_raw.trim().len() {
+        stdout_raw
+    } else {
+        stdout_raw.trim().to_string()
+    };
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
     if !output.status.success() {
@@ -1422,6 +1510,7 @@ pub async fn install_postman_cli() -> Result<CliActionResult, CliError> {
         });
     }
 
+    invalidate_postman_binary_cache();
     let status = get_cli_status().await;
     if !status.installed {
         return Err(CliError::SpawnFailed(
@@ -1461,6 +1550,7 @@ pub async fn update_postman_cli() -> Result<CliActionResult, CliError> {
     if let Ok(Ok(output)) = update_attempt {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            invalidate_postman_binary_cache();
             let status = get_cli_status().await;
             return Ok(CliActionResult {
                 status,
@@ -1504,7 +1594,13 @@ pub async fn login_postman_cli() -> Result<CliActionResult, CliError> {
         })?
         .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stdout_raw = String::from_utf8(output.stdout)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let stdout = if stdout_raw.len() == stdout_raw.trim().len() {
+        stdout_raw
+    } else {
+        stdout_raw.trim().to_string()
+    };
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
     if !output.status.success() {

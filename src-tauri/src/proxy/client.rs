@@ -5,13 +5,15 @@
 //! policy (follow up to 10 hops vs. no redirects). Tracks cumulative request
 //! counts and timing via [`ProxyStats`].
 
-use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Method};
+use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::proxy::matcher::{
@@ -22,11 +24,35 @@ use crate::proxy::types::{
 };
 
 const MAX_REDIRECTS: usize = 10;
+const MAX_CONCURRENT_REQUESTS: usize = 64;
+const BASE64_OFFLOAD_THRESHOLD: usize = 256 * 1024;
+
+struct AtomicProxyStats {
+    total_requests: AtomicU64,
+    succeeded_requests: AtomicU64,
+    failed_requests: AtomicU64,
+    /// Sentinel `u64::MAX` indicates no request has completed yet.
+    last_duration_ms: AtomicU64,
+    last_url: Mutex<Option<String>>,
+}
+
+impl AtomicProxyStats {
+    fn new() -> Self {
+        Self {
+            total_requests: AtomicU64::new(0),
+            succeeded_requests: AtomicU64::new(0),
+            failed_requests: AtomicU64::new(0),
+            last_duration_ms: AtomicU64::new(u64::MAX),
+            last_url: Mutex::new(None),
+        }
+    }
+}
 
 /// Native HTTP proxy engine backed by pooled `reqwest::Client` instances.
 pub struct ProxyEngine {
-    config: RwLock<ProxyConfig>,
-    stats: RwLock<ProxyStats>,
+    config: RwLock<Arc<ProxyConfig>>,
+    stats: AtomicProxyStats,
+    concurrency_limit: Arc<Semaphore>,
     client_secure_redirect: Client,
     client_secure_no_redirect: Client,
     client_insecure_redirect: Client,
@@ -43,8 +69,9 @@ impl ProxyEngine {
     /// Creates a new [`ProxyEngine`] initialized with `config` and pre-built pooled HTTP clients.
     pub fn new(config: ProxyConfig) -> Self {
         Self {
-            config: RwLock::new(config),
-            stats: RwLock::new(ProxyStats::default()),
+            config: RwLock::new(Arc::new(config)),
+            stats: AtomicProxyStats::new(),
+            concurrency_limit: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
             client_secure_redirect: build_http_client(false, true),
             client_secure_no_redirect: build_http_client(false, false),
             client_insecure_redirect: build_http_client(true, true),
@@ -52,12 +79,19 @@ impl ProxyEngine {
         }
     }
 
+    /// Returns a cheap `Arc` handle to the active [`ProxyConfig`].
+    pub fn get_config_arc(&self) -> Arc<ProxyConfig> {
+        Arc::clone(
+            &self
+                .config
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+
     /// Returns a cloned snapshot of the active [`ProxyConfig`].
     pub async fn get_config(&self) -> ProxyConfig {
-        self.config
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        (*self.get_config_arc()).clone()
     }
 
     /// Replaces the active [`ProxyConfig`] and returns the newly stored configuration.
@@ -66,16 +100,32 @@ impl ProxyEngine {
             .config
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *guard = config.clone();
+        *guard = Arc::new(config.clone());
         config
     }
 
     /// Returns a cloned snapshot of cumulative [`ProxyStats`].
     pub async fn get_stats(&self) -> ProxyStats {
-        self.stats
-            .read()
+        let raw_duration = self.stats.last_duration_ms.load(Ordering::Relaxed);
+        let last_duration_ms = if raw_duration == u64::MAX {
+            None
+        } else {
+            Some(raw_duration)
+        };
+        let last_url = self
+            .stats
+            .last_url
+            .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .clone();
+
+        ProxyStats {
+            total_requests: self.stats.total_requests.load(Ordering::Relaxed),
+            succeeded_requests: self.stats.succeeded_requests.load(Ordering::Relaxed),
+            failed_requests: self.stats.failed_requests.load(Ordering::Relaxed),
+            last_url,
+            last_duration_ms,
+        }
     }
 
     /// Validates and executes a [`ProxyRequest`], recording timing and outcome statistics.
@@ -117,7 +167,7 @@ impl ProxyEngine {
             .ok_or_else(|| ProxyError::InvalidUrl("URL is missing a host".to_string()))?
             .to_string();
 
-        let config = self.get_config().await;
+        let config = self.get_config_arc();
         if config.mode == ProxyMode::Disabled {
             return Err(ProxyError::ProxyDisabled);
         }
@@ -137,7 +187,25 @@ impl ProxyEngine {
         let method = Method::from_bytes(req.method.to_ascii_uppercase().as_bytes())
             .map_err(|_| ProxyError::InvalidMethod(req.method.clone()))?;
 
+        // Bound concurrent in-flight requests to prevent memory spikes under heavy load.
+        let _permit = self
+            .concurrency_limit
+            .acquire()
+            .await
+            .map_err(|err| ProxyError::RequestFailed(format!("concurrency limiter closed: {err}")))?;
+
         let body_bytes = match req.body_base64 {
+            Some(encoded) if encoded.len() > BASE64_OFFLOAD_THRESHOLD => {
+                let decoded = tokio::task::spawn_blocking(move || {
+                    BASE64_STANDARD.decode(encoded.as_bytes())
+                })
+                .await
+                .map_err(|err| {
+                    ProxyError::RequestFailed(format!("base64 decode task failed: {err}"))
+                })?
+                .map_err(|err| ProxyError::InvalidBodyBase64(err.to_string()))?;
+                Some(decoded)
+            }
             Some(encoded) => Some(
                 BASE64_STANDARD
                     .decode(encoded.as_bytes())
@@ -203,13 +271,51 @@ impl ProxyEngine {
             headers.push((name.as_str().to_string(), value_str));
         }
 
-        let resp_bytes = response
-            .bytes()
+        let max_bytes = config.max_response_bytes;
+        let content_len = response.content_length();
+        if max_bytes > 0 {
+            if let Some(cl) = content_len {
+                if cl > max_bytes as u64 {
+                    return Err(ProxyError::ResponseTooLarge {
+                        limit: max_bytes,
+                        actual: usize::try_from(cl).unwrap_or(usize::MAX),
+                    });
+                }
+            }
+        }
+
+        let initial_cap = content_len
+            .and_then(|cl| usize::try_from(cl).ok())
+            .map(|cl| if max_bytes > 0 { cl.min(max_bytes) } else { cl })
+            .unwrap_or(0)
+            .min(1024 * 1024);
+
+        let mut resp_bytes = Vec::with_capacity(initial_cap);
+        let mut response = response;
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|err| map_reqwest_error(err, timeout_ms))?;
+            .map_err(|err| map_reqwest_error(err, timeout_ms))?
+        {
+            if max_bytes > 0 && resp_bytes.len().saturating_add(chunk.len()) > max_bytes {
+                return Err(ProxyError::ResponseTooLarge {
+                    limit: max_bytes,
+                    actual: resp_bytes.len().saturating_add(chunk.len()),
+                });
+            }
+            resp_bytes.extend_from_slice(&chunk);
+        }
 
         let duration_ms = started.elapsed().as_millis() as u64;
-        let body_base64 = BASE64_STANDARD.encode(&resp_bytes);
+        let body_base64 = if resp_bytes.len() > BASE64_OFFLOAD_THRESHOLD {
+            tokio::task::spawn_blocking(move || BASE64_STANDARD.encode(&resp_bytes))
+                .await
+                .map_err(|err| {
+                    ProxyError::RequestFailed(format!("base64 encode task failed: {err}"))
+                })?
+        } else {
+            BASE64_STANDARD.encode(&resp_bytes)
+        };
 
         Ok(ProxyResponse {
             status: status_code,
@@ -231,18 +337,22 @@ impl ProxyEngine {
     }
 
     fn record_stats(&self, url: &str, duration_ms: u64, succeeded: bool) {
-        let mut stats = self
-            .stats
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        stats.total_requests += 1;
+        self.stats.total_requests.fetch_add(1, Ordering::Relaxed);
         if succeeded {
-            stats.succeeded_requests += 1;
+            self.stats
+                .succeeded_requests
+                .fetch_add(1, Ordering::Relaxed);
         } else {
-            stats.failed_requests += 1;
+            self.stats.failed_requests.fetch_add(1, Ordering::Relaxed);
         }
-        stats.last_url = Some(url.to_string());
-        stats.last_duration_ms = Some(duration_ms);
+        self.stats
+            .last_duration_ms
+            .store(duration_ms, Ordering::Relaxed);
+        *self
+            .stats
+            .last_url
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(url.to_string());
     }
 }
 
@@ -256,24 +366,25 @@ fn build_http_client(insecure_tls: bool, follow_redirects: bool) -> Client {
     Client::builder()
         .danger_accept_invalid_certs(insecure_tls)
         .redirect(redirect_policy)
+        .connect_timeout(Duration::from_secs(15))
+        .pool_max_idle_per_host(8)
+        .pool_idle_timeout(Duration::from_secs(60))
         .build()
         .expect("failed to build reqwest HTTP client")
 }
 
 fn is_skipped_request_header(name: &str) -> bool {
-    matches!(
-        name.trim().to_ascii_lowercase().as_str(),
-        "connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "proxy-connection"
-            | "te"
-            | "trailer"
-            | "transfer-encoding"
-            | "upgrade"
-            | "content-length"
-    )
+    let trimmed = name.trim();
+    trimmed.eq_ignore_ascii_case("connection")
+        || trimmed.eq_ignore_ascii_case("keep-alive")
+        || trimmed.eq_ignore_ascii_case("proxy-authenticate")
+        || trimmed.eq_ignore_ascii_case("proxy-authorization")
+        || trimmed.eq_ignore_ascii_case("proxy-connection")
+        || trimmed.eq_ignore_ascii_case("te")
+        || trimmed.eq_ignore_ascii_case("trailer")
+        || trimmed.eq_ignore_ascii_case("transfer-encoding")
+        || trimmed.eq_ignore_ascii_case("upgrade")
+        || trimmed.eq_ignore_ascii_case("content-length")
 }
 
 fn map_reqwest_error(err: reqwest::Error, timeout_ms: u64) -> ProxyError {
