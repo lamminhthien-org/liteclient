@@ -1,3 +1,20 @@
+/**
+ * @fileoverview Collection Runner engine for Postman Lightweight.
+ *
+ * Provides pure helpers to parse CSV/JSON iteration data files, build ordered
+ * run plans, execute multi-iteration request runs with abort/delay/stopOnError
+ * support, compute latency percentiles, and format human-readable run summaries.
+ *
+ * @example
+ * const CollectionRunner = require("./runner-engine.js");
+ * const plan = CollectionRunner.buildRunPlan(requests, {
+ *   options: { iterations: 2, delayMs: 100 },
+ * });
+ * const run = await CollectionRunner.executeRun(plan, async ({ request }) => {
+ *   return { status: 200, statusText: "OK", ok: true, durationMs: 42 };
+ * });
+ * console.log(CollectionRunner.formatRunSummaryText(run));
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -5,6 +22,10 @@
     root.CollectionRunner = factory();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
+  /**
+   * Immutable default configuration for collection runs.
+   * @type {Readonly<{runType: string, runMethod: string, iterations: number, delayMs: number, persistResponses: boolean, turnOffLogs: boolean, stopOnError: boolean, keepVariables: boolean, ignoreCookies: boolean, saveCookies: boolean}>}
+   */
   const DEFAULT_OPTIONS = Object.freeze({
     runType: "functional",
     runMethod: "local",
@@ -93,6 +114,17 @@
     return { ok: true, rows: nonEmptyRows };
   }
 
+  /**
+   * Parse CSV or JSON iteration data into row objects and column names.
+   *
+   * @param {string} rawText - Raw CSV or JSON text (UTF-8 BOM is stripped automatically).
+   * @param {"auto"|"json"|"csv"} [format="auto"] - Input format or `"auto"` to detect from content.
+   * @returns {{ok: boolean, rows: Array<Record<string, any>>, columns: string[], format?: string, error?: string}}
+   *   Parse result containing `rows` and `columns` on success, or `error` on failure.
+   * @example
+   * parseIterationData("id,name\n1,Alice\n2,Bob");
+   * // => { ok: true, rows: [{ id: "1", name: "Alice" }, { id: "2", name: "Bob" }], columns: ["id", "name"], format: "csv" }
+   */
   function parseIterationData(rawText, format = "auto") {
     if (typeof rawText !== "string") {
       return { ok: false, error: "Iteration data must be a string.", rows: [], columns: [] };
@@ -167,9 +199,6 @@
       }
 
       const headerRow = parsedCsv.rows[0].map((col) => String(col).trim());
-      if (headerRow.every((col) => !col)) {
-        return { ok: false, error: "CSV header row is empty.", rows: [], columns: [] };
-      }
 
       const rows = [];
       for (let r = 1; r < parsedCsv.rows.length; r += 1) {
@@ -202,6 +231,15 @@
     return sortedValues[index];
   }
 
+  /**
+   * Compute aggregate latency, error rate, and throughput metrics from step results.
+   *
+   * @param {Array<{ok?: boolean, error?: any, durationMs?: number}>} results - Step results.
+   * @returns {{totalRequests: number, successfulRequests: number, failedRequests: number, errorRate: number, minMs: number, avgMs: number, p50Ms: number, p90Ms: number, p95Ms: number, maxMs: number, totalDurationMs: number, throughputRps: number}}
+   *   Aggregated performance metrics (all zeros when `results` is empty).
+   * @example
+   * computePerformanceMetrics([{ ok: true, durationMs: 50 }, { ok: false, durationMs: 150 }]);
+   */
   function computePerformanceMetrics(results) {
     const list = Array.isArray(results) ? results : [];
     const totalRequests = list.length;
@@ -288,6 +326,20 @@
     };
   }
 
+  /**
+   * Build a normalized execution plan by filtering, reordering, and clamping run options.
+   *
+   * @param {Array<object>} requests - Candidate requests in the collection.
+   * @param {object} [config] - Plan configuration.
+   * @param {Set<string>|Array<string>|null} [config.selectedIds=null] - Subset of request IDs to include.
+   * @param {Array<string>|null} [config.orderIds=null] - Preferred execution order of request IDs.
+   * @param {object} [config.options={}] - Run options merged with `DEFAULT_OPTIONS`.
+   * @param {Array<Record<string, any>>} [config.iterationRows=[]] - Per-iteration data rows.
+   * @returns {{requests: Array<object>, options: object, iterationRows: Array<Record<string, any>>, totalSteps: number}}
+   *   Normalized run plan ready for `executeRun`.
+   * @example
+   * const plan = buildRunPlan(requests, { selectedIds: ["r1", "r2"], options: { iterations: 3 } });
+   */
   function buildRunPlan(
     requests,
     { selectedIds = null, orderIds = null, options = {}, iterationRows = [] } = {}
@@ -359,6 +411,19 @@
     });
   }
 
+  /**
+   * Execute a run plan sequentially across iterations and requests.
+   *
+   * @param {{requests?: Array<object>, options?: object, iterationRows?: Array<object>}} plan - Run plan from `buildRunPlan`.
+   * @param {(ctx: {request: object, index: number, iteration: number, iterationData: object|null, options: object}) => Promise<object>} executeStep
+   *   Async callback that executes a single request step and returns its result.
+   * @param {object} [callbacks] - Optional lifecycle hooks and abort control.
+   * @param {AbortSignal} [callbacks.signal] - Signal to abort the run between steps or during delays.
+   * @param {(result: object, progress: {completedSteps: number, totalSteps: number, iteration: number, index: number, percent: number}) => void} [callbacks.onStepComplete]
+   *   Called after each step finishes.
+   * @returns {Promise<{ok: boolean, aborted: boolean, startedAt: string, finishedAt: string, durationMs: number, results: Array<object>, summary: object, performance: object}>}
+   *   Completed run report with per-step results, summary counts, and performance metrics.
+   */
   async function executeRun(plan, executeStep, callbacks = {}) {
     const safePlan = isPlainObject(plan) ? plan : {};
     const requests = Array.isArray(safePlan.requests) ? safePlan.requests : [];
@@ -523,6 +588,14 @@
     };
   }
 
+  /**
+   * Format a completed run report into a concise single-line summary string.
+   *
+   * @param {object|null} runResult - Result object returned by `executeRun`.
+   * @returns {string} Human-readable summary (e.g. `"Passed: 3/3 requests passed in 120ms (avg 40ms, p95 60ms)"`).
+   * @example
+   * formatRunSummaryText(runResult);
+   */
   function formatRunSummaryText(runResult) {
     if (!isPlainObject(runResult)) {
       return "No run results available.";

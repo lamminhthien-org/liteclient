@@ -1137,11 +1137,17 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
   it('auto-installs idempotently when evaluated in a WebView-like window context', async () => {
     const scriptPath = fileURLToPath(new URL('./postman-bridge.js', import.meta.url));
     const source = fs.readFileSync(scriptPath, 'utf8');
-    const seeded = `window.__LITECLIENT_INITIAL_CONFIG__ = {"mode":"localhost","allowInsecureLocalhostTls":true,"defaultTimeoutMs":12000,"extraProxyHosts":["api.dev.internal"],"bypassHosts":[]};\n`;
 
     const ipcCalls = [];
     const nativeFetch = async () => new Response('native');
     const sandbox = {
+      __LITECLIENT_INITIAL_CONFIG__: {
+        mode: 'localhost',
+        allowInsecureLocalhostTls: true,
+        defaultTimeoutMs: 12000,
+        extraProxyHosts: ['api.dev.internal'],
+        bypassHosts: [],
+      },
       fetch: nativeFetch,
       XMLHttpRequest: createMockNativeXhrClass([]),
       Request,
@@ -1184,7 +1190,7 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     sandbox.top = sandbox;
 
     const ctx = vm.createContext(sandbox);
-    vm.runInContext(seeded + source, ctx);
+    vm.runInContext(source, ctx, { filename: scriptPath });
 
     assert.ok(sandbox.__LITECLIENT_BRIDGE__);
     const hookedFetchOnce = sandbox.fetch;
@@ -1195,7 +1201,7 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     );
 
     // Evaluating again must be idempotent (no double-wrapping)
-    vm.runInContext(source, ctx);
+    vm.runInContext(source, ctx, { filename: scriptPath });
     assert.equal(sandbox.fetch, hookedFetchOnce);
 
     const res = await sandbox.fetch('https://api.dev.internal/ping');
@@ -1278,5 +1284,1083 @@ describe('Control API, config sync, idempotency, and uninstall', () => {
     const iframeBridge = createPostmanBridge(iframeWin, { enableHud: true });
     assert.equal(iframeDoc.body.children.length, 0);
     iframeBridge.uninstall();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// 6. Comprehensive Coverage: Encoding, URL, Headers & Body Edge Cases
+// ---------------------------------------------------------------------------
+
+describe('Encoding, UTF-8 fallbacks, headers, URL, and body edge cases', () => {
+  it('handles uint8ArrayToBase64 and base64ToUint8Array edge inputs', () => {
+    assert.equal(uint8ArrayToBase64(null), '');
+    assert.equal(uint8ArrayToBase64(undefined), '');
+
+    // ArrayBuffer
+    const ab = new Uint8Array([65, 66, 67]).buffer;
+    assert.equal(uint8ArrayToBase64(ab), 'QUJD');
+
+    // ArrayBufferView (DataView / Int16Array with byteOffset)
+    const backing = new Uint8Array([0, 68, 69, 70, 0]);
+    const dv = new DataView(backing.buffer, 1, 3);
+    assert.equal(uint8ArrayToBase64(dv), 'REVG');
+
+    // Plain array (fallback branch) and 1-byte / 2-byte remainders
+    assert.equal(uint8ArrayToBase64([65]), 'QQ==');
+    assert.equal(uint8ArrayToBase64([65, 66]), 'QUI=');
+
+    // base64ToUint8Array whitespace-only, invalid chars, and non-ASCII
+    assert.equal(base64ToUint8Array(null).length, 0);
+    assert.equal(base64ToUint8Array('  \r\n\t ').length, 0);
+    assert.deepEqual(Array.from(base64ToUint8Array('QU!JD\u0100')), [65, 66, 67]);
+    assert.deepEqual(Array.from(base64ToUint8Array('QQ==')), [65]);
+    assert.deepEqual(Array.from(base64ToUint8Array('QUI=')), [65, 66]);
+  });
+
+  it('exercises pure-JS UTF-8 encoder/decoder and Error fallbacks when TextEncoder/TextDecoder/DOMException are absent', async () => {
+    const scriptPath = fileURLToPath(new URL('./postman-bridge.js', import.meta.url));
+    const source = fs.readFileSync(scriptPath, 'utf8');
+
+    const sandbox = {
+      module: { exports: {} },
+      URL,
+      URLSearchParams,
+      Uint8Array,
+      Int16Array,
+      ArrayBuffer,
+      DataView,
+      Response,
+      Headers,
+      Request,
+      setTimeout,
+      clearTimeout,
+      // Explicitly omit TextEncoder, TextDecoder, DOMException
+      TextEncoder: undefined,
+      TextDecoder: undefined,
+      DOMException: undefined,
+    };
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(source, ctx, { filename: scriptPath });
+    const fallbackApi = sandbox.module.exports;
+
+    // 1-byte ASCII, 2-byte (é), 3-byte (€), 4-byte surrogate pair (😀)
+    const sample = 'Aé€😀';
+    const serialized = await fallbackApi.serializeBodyToBase64(sample);
+    const expectedBytes = Array.from(new TextEncoder().encode(sample));
+    const actualBytes = Array.from(fallbackApi.base64ToUint8Array(serialized.bodyBase64));
+    assert.deepEqual(actualBytes, expectedBytes);
+
+    // Exercise decodeUtf8 fallback (empty + non-empty) and DOMException fallbacks
+    const win = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      Response,
+      Headers,
+      Request,
+      location: { href: 'https://web.postman.co/' },
+      __TAURI_INTERNALS__: {
+        invoke: async (_cmd, args) => ({
+          status: 200,
+          statusText: 'OK',
+          url: args.request.url,
+          headers: [],
+          bodyBase64: args.request.url.endsWith('/empty')
+            ? ''
+            : fallbackApi.uint8ArrayToBase64(new Uint8Array([72, 105])),
+          durationMs: 1,
+        }),
+      },
+    };
+    win.top = win;
+    fallbackApi.createPostmanBridge(win, { enableHud: false });
+
+    // Pre-aborted fetch hits createAbortError() without DOMException
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await assert.rejects(
+      () => win.fetch('http://localhost:3000/a', { signal: ctrl.signal }),
+      (err) => err && err.name === 'AbortError'
+    );
+
+    // XHR responseText with responseType='json' hits createInvalidStateError() without DOMException
+    const xhrErr = new win.XMLHttpRequest();
+    xhrErr.open('GET', 'http://localhost:3000/ok');
+    xhrErr.responseType = 'json';
+    assert.throws(
+      () => xhrErr.responseText,
+      (err) => err && err.name === 'InvalidStateError'
+    );
+
+    // XHR decodeUtf8 fallback with non-empty bytes + Blob unavailable fallback
+    const xhrText = new win.XMLHttpRequest();
+    const doneText = new Promise((r) => {
+      xhrText.onloadend = r;
+    });
+    xhrText.open('GET', 'http://localhost:3000/hi');
+    xhrText.send();
+    await doneText;
+    assert.equal(xhrText.responseText, 'Hi');
+    xhrText.responseType = 'blob';
+    assert.equal(xhrText.response, null);
+
+    // XHR decodeUtf8 fallback with empty bytes
+    const xhrEmpty = new win.XMLHttpRequest();
+    const doneEmpty = new Promise((r) => {
+      xhrEmpty.onloadend = r;
+    });
+    xhrEmpty.open('GET', 'http://localhost:3000/empty');
+    xhrEmpty.send();
+    await doneEmpty;
+    assert.equal(xhrEmpty.responseText, '');
+  });
+
+  it('handles edge cases in normalizeHeaders, parseRawHeadersString, resolveRequestUrl, and host classifiers', () => {
+    assert.deepEqual(normalizeHeaders(null), []);
+    assert.deepEqual(normalizeHeaders('not-an-object'), []);
+    assert.deepEqual(normalizeHeaders([['only-key']]), []);
+    assert.deepEqual(normalizeHeaders({ A: null, B: 'ok' }), [['B', 'ok']]);
+
+    assert.deepEqual(parseRawHeadersString(null), []);
+    assert.deepEqual(parseRawHeadersString(''), []);
+    assert.deepEqual(
+      parseRawHeadersString('NoColonLine\r\n: empty-name\r\nValid: 123\n'),
+      [['Valid', '123']]
+    );
+
+    assert.equal(resolveRequestUrl(null), null);
+    assert.equal(resolveRequestUrl(''), null);
+    assert.equal(
+      resolveRequestUrl({ url: 'http://localhost:3000/from-obj' }),
+      'http://localhost:3000/from-obj'
+    );
+    assert.equal(
+      resolveRequestUrl(12345, 'http://localhost:3000/items/'),
+      'http://localhost:3000/items/12345'
+    );
+
+    // Invalid IPv4/IPv6 literals
+    assert.equal(isLocalOrPrivateHost('999.0.0.1'), false);
+    assert.equal(isLocalOrPrivateHost('::ffff:999.0.0.1'), false);
+    assert.equal(isLocalOrPrivateHost('1::2::3'), false);
+    assert.equal(isLocalOrPrivateHost('1:2:3'), false);
+    assert.equal(isLocalOrPrivateHost('1:2:3:4:5:6:7:8::9'), false);
+    assert.equal(isLocalOrPrivateHost('zzzz::1'), false);
+    assert.equal(isLocalOrPrivateHost('1::zzzz'), false);
+
+    assert.equal(isPostmanOrAuthHost(''), false);
+    assert.equal(isPostmanOrAuthHost(null), false);
+
+    // shouldProxyUrl edge cases
+    assert.equal(shouldProxyUrl('', undefined), false);
+    assert.equal(shouldProxyUrl('http://./', { mode: 'all' }), false);
+    assert.equal(shouldProxyUrl('http://localhost:10533/agent', { mode: 'all' }), false);
+    assert.equal(shouldProxyUrl('http://127.0.0.1:10533/agent', { mode: 'all' }), false);
+    assert.equal(shouldProxyUrl('http://[::1]:10533/agent', { mode: 'all' }), false);
+    assert.equal(
+      shouldProxyUrl('http://example.com/', { mode: 'localhost', extraProxyHosts: [''] }),
+      false
+    );
+    assert.equal(shouldProxyUrl('http://localhost:3000/', { mode: 'unknown' }), false);
+  });
+
+  it('serializes duck-typed FormData/URLSearchParams/Blob, ReadableStream chunks, and fallback values', async () => {
+    // Duck-typed URLSearchParams
+    const duckParams = {
+      [Symbol.toStringTag]: 'URLSearchParams',
+      toString: () => 'foo=bar',
+    };
+    const pRes = await serializeBodyToBase64(duckParams);
+    assert.equal(pRes.contentType, 'application/x-www-form-urlencoded;charset=UTF-8');
+    assert.equal(new TextDecoder().decode(base64ToUint8Array(pRes.bodyBase64)), 'foo=bar');
+
+    // Duck-typed Blob without type
+    const duckBlob = {
+      size: 2,
+      type: '',
+      arrayBuffer: async () => new Uint8Array([0x41, 0x42]).buffer,
+    };
+    const bRes = await serializeBodyToBase64(duckBlob);
+    assert.equal(bRes.contentType, null);
+    assert.deepEqual(Array.from(base64ToUint8Array(bRes.bodyBase64)), [0x41, 0x42]);
+
+    // Duck-typed FormData with anonymous Blob (no name, no type) & special chars
+    const duckFormData = {
+      [Symbol.toStringTag]: 'FormData',
+      entries() {
+        return [
+          ['file\r\n"1', duckBlob],
+          ['text', 'val'],
+        ][Symbol.iterator]();
+      },
+    };
+    const fdRes = await serializeBodyToBase64(duckFormData);
+    assert.ok(fdRes.contentType.startsWith('multipart/form-data; boundary='));
+    const fdText = new TextDecoder().decode(base64ToUint8Array(fdRes.bodyBase64));
+    assert.ok(fdText.includes('name="file%0D%0A%221"; filename="blob"'));
+    assert.ok(fdText.includes('Content-Type: application/octet-stream'));
+
+    // ReadableStream with Uint8Array, ArrayBufferView (Int16Array), ArrayBuffer, and string
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([65]));
+        controller.enqueue(new Int16Array(new Uint8Array([66, 67]).buffer));
+        controller.enqueue(new Uint8Array([68]).buffer);
+        controller.enqueue('EF');
+        controller.close();
+      },
+    });
+    const sRes = await serializeBodyToBase64(stream);
+    assert.equal(new TextDecoder().decode(base64ToUint8Array(sRes.bodyBase64)), 'ABCDEF');
+
+    // Duck-typed ReadableStream without releaseLock
+    let idx = 0;
+    const duckStream = {
+      getReader() {
+        return {
+          async read() {
+            if (idx++ === 0) return { done: false, value: 'ok' };
+            return { done: true, value: undefined };
+          },
+        };
+      },
+    };
+    const dsRes = await serializeBodyToBase64(duckStream);
+    assert.equal(new TextDecoder().decode(base64ToUint8Array(dsRes.bodyBase64)), 'ok');
+
+    // Fallback primitive/object
+    const numRes = await serializeBodyToBase64(12345);
+    assert.equal(new TextDecoder().decode(base64ToUint8Array(numRes.bodyBase64)), '12345');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Fetch Hook & Bridge Factory Edge Cases
+// ---------------------------------------------------------------------------
+
+describe('Fetch hook & bridge factory edge cases', () => {
+  it('validates globalObj, supports opts.invoke and __TAURI__.core.invoke, and handles missing native fetch', async () => {
+    assert.throws(() => createPostmanBridge(null), TypeError);
+
+    // opts.invoke override
+    const seen = [];
+    const env1 = createTestEnv();
+    env1.bridgeApi.uninstall();
+    const b1 = createPostmanBridge(env1.globalObj, {
+      enableHud: false,
+      invoke: async (cmd, args) => {
+        seen.push(cmd);
+        return {
+          status: 200,
+          statusText: 'OK',
+          url: args.request.url,
+          headers: [],
+          bodyBase64: '',
+          durationMs: 1,
+        };
+      },
+    });
+    await env1.globalObj.fetch(new URL('http://localhost:3000/via-opts'));
+    assert.deepEqual(seen, ['proxy_request']);
+    b1.uninstall();
+
+    // __TAURI__.core.invoke fallback
+    const env2 = {
+      fetch: undefined,
+      XMLHttpRequest: undefined,
+      Response,
+      Headers,
+      Request,
+      location: { href: 'https://web.postman.co/' },
+      __TAURI__: {
+        core: {
+          invoke: async (_cmd, args) => ({
+            status: 200,
+            statusText: 'OK',
+            url: args.request.url,
+            headers: [],
+            bodyBase64: '',
+            durationMs: 1,
+          }),
+        },
+      },
+    };
+    env2.top = env2;
+    const b2 = createPostmanBridge(env2, { enableHud: false });
+    const r2 = await env2.fetch('http://localhost:3000/tauri-core');
+    assert.equal(r2.status, 200);
+
+    // Non-proxied URL when originalFetch is missing -> rejects with TypeError
+    await assert.rejects(
+      () => env2.fetch('https://web.postman.co/no-native'),
+      TypeError
+    );
+
+    // uninstall when originalFetch / OriginalXHR were undefined deletes properties
+    b2.uninstall();
+    assert.equal('fetch' in env2, false);
+    assert.equal('XMLHttpRequest' in env2, false);
+    // Double uninstall is a safe no-op
+    b2.uninstall();
+  });
+
+  it('handles plain Request-like input, abort during body serialization, non-Error IPC throw, and recentRequests cap', async () => {
+    let throwPrimitive = false;
+    const invoke = async (_cmd, args) => {
+      if (throwPrimitive) {
+        throw 502;
+      }
+      return {
+        status: 200,
+        statusText: 'OK',
+        url: args.request.url,
+        headers: [['Bad Header Name', 'ignored'], ['X-Ok', '1']],
+        bodyBase64: '',
+        durationMs: 1,
+      };
+    };
+
+    const { globalObj, bridgeApi } = createTestEnv({ invoke });
+
+    // Plain Request-like object without clone()
+    const plainReq = {
+      url: 'http://localhost:3000/plain-req',
+      method: 'POST',
+      headers: { 'X-Plain': 'yes' },
+      body: 'payload',
+      arrayBuffer: async () => new TextEncoder().encode('payload').buffer,
+    };
+    const res = await globalObj.fetch(plainReq);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-ok'), '1');
+
+    // Abort triggered during async body serialization
+    const ctrl = new AbortController();
+    const abortingBlob = {
+      size: 1,
+      type: 'text/plain',
+      async arrayBuffer() {
+        ctrl.abort();
+        return new Uint8Array([65]).buffer;
+      },
+    };
+    await assert.rejects(
+      () =>
+        globalObj.fetch('http://localhost:3000/abort-mid-body', {
+          method: 'POST',
+          body: abortingBlob,
+          signal: ctrl.signal,
+        }),
+      (err) => err && err.name === 'AbortError'
+    );
+
+    // Non-string, non-Error IPC rejection
+    throwPrimitive = true;
+    await assert.rejects(
+      () => globalObj.fetch('http://localhost:3000/prim-err'),
+      (err) => err instanceof TypeError && err.message.includes('502')
+    );
+
+    // Explicit Content-Type with URLSearchParams hits hasHeader() === true
+    throwPrimitive = false;
+    await globalObj.fetch('http://localhost:3000/explicit-ct', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: new URLSearchParams({ k: 'v' }),
+    });
+
+    // Exceed MAX_RECENT_REQUESTS (20) to verify ring-buffer trimming
+    for (let i = 0; i < 22; i++) {
+      await globalObj.fetch(`http://localhost:3000/req-${i}`);
+    }
+    assert.equal(bridgeApi.getRecentRequests().length, 20);
+  });
+
+  it('preserves stripped Set-Cookie headers on Response and tolerates non-configurable url/headers', async () => {
+    // Custom Response that strips set-cookie from headers.get()
+    class StrippingResponse {
+      constructor(body, init) {
+        this.status = init.status;
+        this.statusText = init.statusText;
+        this._body = body;
+        const inner = new Headers(init.headers);
+        this.headers = {
+          get: (n) => (String(n).toLowerCase() === 'set-cookie' ? null : inner.get(n)),
+          has: (n) => (String(n).toLowerCase() === 'set-cookie' ? false : inner.has(n)),
+          forEach: (cb, thisArg) => inner.forEach(cb, thisArg),
+        };
+      }
+    }
+
+    const win1 = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      Response: StrippingResponse,
+      Headers,
+      Request,
+      location: { href: 'https://web.postman.co/' },
+      __TAURI_INTERNALS__: {
+        invoke: async () => ({
+          status: 200,
+          statusText: 'OK',
+          url: 'http://localhost:3000/cookies',
+          headers: [
+            ['Content-Type', 'text/plain'],
+            ['Set-Cookie', 'a=1; Path=/'],
+            ['Set-Cookie', 'b=2; HttpOnly'],
+          ],
+          bodyBase64: '',
+          durationMs: 1,
+        }),
+      },
+    };
+    win1.top = win1;
+    createPostmanBridge(win1, { enableHud: false });
+
+    const r1 = await win1.fetch('http://localhost:3000/cookies');
+    assert.equal(r1.headers.get('set-cookie'), 'a=1; Path=/, b=2; HttpOnly');
+    assert.equal(r1.headers.get('content-type'), 'text/plain');
+    assert.equal(r1.headers.has('set-cookie'), true);
+    assert.equal(r1.headers.has('content-type'), true);
+    assert.equal(r1.headers.has('x-missing'), false);
+    assert.deepEqual(r1.headers.getSetCookie(), ['a=1; Path=/', 'b=2; HttpOnly']);
+
+    const forEachPairs = [];
+    r1.headers.forEach((v, k) => forEachPairs.push([k, v]));
+    assert.ok(forEachPairs.some(([k, v]) => k === 'set-cookie' && v === 'a=1; Path=/'));
+
+    assert.ok(Array.from(r1.headers.entries()).some(([k]) => k === 'set-cookie'));
+    assert.ok(Array.from(r1.headers.keys()).includes('set-cookie'));
+    assert.ok(Array.from(r1.headers.values()).includes('b=2; HttpOnly'));
+    assert.ok(Array.from(r1.headers).some(([k]) => k === 'set-cookie'));
+
+    // Non-configurable headers & url properties trigger catch blocks cleanly
+    class FrozenResponse extends StrippingResponse {
+      constructor(body, init) {
+        super(body, init);
+        Object.defineProperty(this, 'headers', { value: this.headers, configurable: false });
+        Object.defineProperty(this, 'url', { value: 'frozen', configurable: false });
+      }
+    }
+    const win2 = {
+      ...win1,
+      Response: FrozenResponse,
+    };
+    delete win2.__LITECLIENT_BRIDGE__;
+    win2.top = win2;
+    createPostmanBridge(win2, { enableHud: false });
+    const r2 = await win2.fetch('http://localhost:3000/cookies');
+    assert.equal(r2.url, 'frozen');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. XMLHttpRequest Edge Cases
+// ---------------------------------------------------------------------------
+
+describe('XMLHttpRequest comprehensive edge cases', () => {
+  it('covers proxied upload stub, event listener options/errors, dispatchEvent, and getters/setters', async () => {
+    let mode = 'ok';
+    const invoke = async (_cmd, args) => {
+      if (mode === 'bad-json') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          url: args.request.url,
+          headers: [['Content-Type', 'application/json']],
+          bodyBase64: uint8ArrayToBase64(new TextEncoder().encode('{not-json')),
+          durationMs: 1,
+        };
+      }
+      if (mode === 'empty-headers') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          url: args.request.url,
+          headers: [],
+          bodyBase64: '',
+          durationMs: 1,
+        };
+      }
+      if (mode === 'string-err') {
+        throw 'raw-xhr-error';
+      }
+      if (mode === 'num-err') {
+        throw 999;
+      }
+      return {
+        status: 200,
+        statusText: 'OK',
+        url: args.request.url,
+        headers: [['Content-Type', 'text/plain']],
+        bodyBase64: uint8ArrayToBase64(new TextEncoder().encode('hello')),
+        durationMs: 2,
+      };
+    };
+
+    const { globalObj } = createTestEnv({ invoke });
+
+    const xhr = new globalObj.XMLHttpRequest();
+    // Upload stub methods on proxied XHR
+    xhr.open('POST', 'http://localhost:3000/up', true, 'user', 'pass');
+    const upFn = () => {};
+    xhr.upload.addEventListener('progress', upFn);
+    xhr.upload.removeEventListener('progress', upFn);
+    xhr.upload.removeEventListener('nonexistent', upFn);
+    assert.equal(xhr.upload.dispatchEvent({ type: 'progress' }), true);
+
+    // Override synthesized Basic Auth with explicit Authorization header
+    xhr.setRequestHeader('Authorization', 'Bearer explicit');
+
+    // Before readyState >= 2/3
+    assert.equal(xhr.responseText, '');
+    assert.equal(xhr.response, '');
+    assert.equal(xhr.getResponseHeader('content-type'), null);
+    assert.equal(xhr.getAllResponseHeaders(), '');
+
+    // Negative timeout clamps to 0; withCredentials round-trips
+    xhr.timeout = -50;
+    assert.equal(xhr.timeout, 0);
+    xhr.withCredentials = true;
+    assert.equal(xhr.withCredentials, true);
+
+    // addEventListener edge cases: null listener, once, handleEvent, throwing handler/listener
+    xhr.addEventListener('load', null);
+    let onceCount = 0;
+    let objCount = 0;
+    xhr.addEventListener('load', () => {
+      onceCount += 1;
+    }, { once: true });
+    xhr.addEventListener('load', {
+      handleEvent() {
+        objCount += 1;
+      },
+    });
+    xhr.addEventListener('load', () => {
+      throw new Error('listener-boom');
+    });
+    xhr.onload = () => {
+      throw new Error('handler-boom');
+    };
+    assert.equal(typeof xhr.onload, 'function');
+    assert.equal(xhr.onerror, null);
+
+    // dispatchEvent on proxied XHR
+    assert.equal(xhr.dispatchEvent({ type: 'custom' }), true);
+
+    const done = new Promise((r) => {
+      xhr.onloadend = r;
+    });
+    xhr.send(new URLSearchParams({ a: '1' }));
+
+    // Calling setRequestHeader or send while in-flight throws InvalidStateError
+    assert.throws(() => xhr.setRequestHeader('X-Late', '1'), (e) => e.name === 'InvalidStateError');
+    assert.throws(() => xhr.send(), (e) => e.name === 'InvalidStateError');
+
+    await done;
+    assert.equal(onceCount, 1);
+    assert.equal(objCount, 1);
+    assert.equal(xhr.response, 'hello');
+
+    // Invalid JSON returns null; unknown responseType returns null; readyState !== 4 for json returns null
+    mode = 'bad-json';
+    const xhrJson = new globalObj.XMLHttpRequest();
+    xhrJson.open('GET', 'http://localhost:3000/bad-json');
+    xhrJson.responseType = 'json';
+    assert.equal(xhrJson.responseType, 'json');
+    assert.equal(xhrJson.response, null);
+    // Set non-zero timeout that gets cleared on fast completion (_clearTimeout)
+    xhrJson.timeout = 5000;
+    const doneJson = new Promise((r) => {
+      xhrJson.onloadend = r;
+    });
+    xhrJson.send();
+    await doneJson;
+    assert.equal(xhrJson.response, null);
+
+    // Rejecting IPC after abort() hits catch early-return guard
+    let rejectLate;
+    const lateWin = createTestEnv({
+      invoke: () =>
+        new Promise((_, reject) => {
+          rejectLate = reject;
+        }),
+    });
+    const xhrLateErr = new lateWin.globalObj.XMLHttpRequest();
+    xhrLateErr.open('GET', 'http://localhost:3000/late-err');
+    xhrLateErr.send();
+    await new Promise((r) => setTimeout(r, 5));
+    xhrLateErr.abort();
+    rejectLate(new Error('late-failure'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    xhrJson.responseType = 'document';
+    assert.equal(xhrJson.response, null);
+
+    // overrideMimeType on proxied blob + Blob unavailable case
+    xhrJson.overrideMimeType('application/x-custom');
+    xhrJson.responseType = 'blob';
+    assert.equal(xhrJson.response.type, 'application/x-custom');
+
+    // Empty headers -> getAllResponseHeaders returns ''
+    mode = 'empty-headers';
+    const xhrEmptyH = new globalObj.XMLHttpRequest();
+    const doneEH = new Promise((r) => {
+      xhrEmptyH.onloadend = r;
+    });
+    xhrEmptyH.open('GET', 'http://localhost:3000/empty-h');
+    xhrEmptyH.send();
+    await doneEH;
+    assert.equal(xhrEmptyH.getAllResponseHeaders(), '');
+
+    // Abort during readyState 2 and readyState 3
+    mode = 'ok';
+    for (const stopState of [2, 3]) {
+      const xhrStop = new globalObj.XMLHttpRequest();
+      await new Promise((resolve) => {
+        xhrStop.onreadystatechange = () => {
+          if (xhrStop.readyState === stopState) {
+            xhrStop.abort();
+            resolve();
+          }
+        };
+        xhrStop.open('GET', 'http://localhost:3000/stop');
+        xhrStop.send();
+      });
+      assert.equal(xhrStop.readyState, 0);
+    }
+
+    // Abort when not in-flight
+    const xhrIdle = new globalObj.XMLHttpRequest();
+    xhrIdle.open('GET', 'http://localhost:3000/idle');
+    xhrIdle.abort();
+    assert.equal(xhrIdle.readyState, 0);
+
+    // String & primitive IPC errors
+    for (const errMode of ['string-err', 'num-err']) {
+      mode = errMode;
+      const xhrE = new globalObj.XMLHttpRequest();
+      const doneE = new Promise((r) => {
+        xhrE.onloadend = r;
+      });
+      xhrE.open('GET', 'http://localhost:3000/err');
+      xhrE.send();
+      await doneE;
+      assert.equal(xhrE.status, 0);
+    }
+  });
+
+  it('covers native XHR passthrough getters, setters, open overloads, listeners, and missing NativeXHR', async () => {
+    const openCalls = [];
+    class ThrowingNativeXHR extends createMockNativeXhrClass([]) {
+      constructor() {
+        super();
+        this._throwOnSetters = false;
+      }
+      set responseType(v) {
+        if (this._throwOnSetters) throw new Error('no responseType');
+        this._rt = v;
+      }
+      get responseType() {
+        return this._rt || '';
+      }
+      set timeout(v) {
+        if (this._throwOnSetters) throw new Error('no timeout');
+        this._to = v;
+      }
+      get timeout() {
+        return this._to || 0;
+      }
+      set withCredentials(v) {
+        if (this._throwOnSetters) throw new Error('no creds');
+        this._wc = v;
+      }
+      get withCredentials() {
+        return Boolean(this._wc);
+      }
+      open(...args) {
+        openCalls.push(args);
+        super.open(...args);
+      }
+      overrideMimeType(m) {
+        this._mime = m;
+      }
+      dispatchEvent(e) {
+        this._dispatched = e;
+        return true;
+      }
+    }
+
+    const win = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: ThrowingNativeXHR,
+      Response,
+      Headers,
+      Request,
+      location: { href: 'https://web.postman.co/' },
+    };
+    win.top = win;
+    createPostmanBridge(win, { enableHud: false });
+
+    const xhr = new win.XMLHttpRequest();
+    // Native setters throwing are safely caught
+    xhr._native._throwOnSetters = true;
+    xhr.responseType = 'json';
+    xhr.timeout = 100;
+    xhr.withCredentials = true;
+    xhr.open('GET', 'https://web.postman.co/a', true);
+    xhr._native._throwOnSetters = false;
+
+    // open() with 2, 3, 4, 5 args
+    xhr.open('GET', 'https://web.postman.co/b');
+    xhr.open('GET', 'https://web.postman.co/c', true, 'u');
+    xhr.open('GET', 'https://web.postman.co/d', true, 'u', 'p');
+    assert.equal(openCalls.length, 4);
+
+    // Native listeners (function + handleEvent + removeEventListener) & dispatchEvent
+    let fnCalled = 0;
+    let objCalled = 0;
+    const fn = () => {
+      fnCalled += 1;
+    };
+    const obj = {
+      handleEvent() {
+        objCalled += 1;
+      },
+    };
+    xhr.addEventListener('load', fn);
+    xhr.addEventListener('load', obj);
+    xhr.addEventListener('abort', fn);
+    xhr.removeEventListener('abort', fn);
+    xhr.onload = null;
+    assert.equal(xhr.dispatchEvent({ type: 'ping' }), true);
+    xhr.overrideMimeType('text/plain');
+
+    const done = new Promise((r) => {
+      xhr.onloadend = r;
+    });
+    xhr.send();
+    await done;
+
+    assert.equal(fnCalled, 1);
+    assert.equal(objCalled, 1);
+    assert.equal(xhr.readyState, 4);
+    assert.equal(xhr.status, 200);
+    assert.equal(xhr.statusText, 'OK');
+    assert.equal(xhr.responseURL, 'https://web.postman.co/d');
+    assert.equal(xhr.responseType, 'json');
+    assert.equal(xhr.timeout, 100);
+    assert.equal(xhr.withCredentials, true);
+    assert.ok(xhr.upload);
+    assert.equal(xhr.getResponseHeader('content-type'), 'application/json');
+    assert.equal(xhr.getAllResponseHeaders(), 'content-type: application/json\r\n');
+    assert.deepEqual(xhr.response, { native: true });
+    xhr.abort();
+
+    // Missing OriginalXHR: non-proxied open/setRequestHeader/send throw; abort is safe no-op
+    const winNoXhr = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: undefined,
+      location: { href: 'https://web.postman.co/' },
+      __TAURI_INTERNALS__: {
+        invoke: async () => ({
+          status: 200,
+          statusText: 'OK',
+          url: 'http://localhost:3000/x',
+          headers: [],
+          bodyBase64: '',
+          durationMs: 1,
+        }),
+      },
+    };
+    winNoXhr.top = winNoXhr;
+    createPostmanBridge(winNoXhr, { enableHud: false });
+    const bare = new winNoXhr.XMLHttpRequest();
+    assert.throws(() => bare.open('GET', 'https://web.postman.co/x'), /Native XMLHttpRequest/);
+    assert.throws(() => bare.setRequestHeader('A', 'B'), /Native XMLHttpRequest/);
+    assert.throws(() => bare.send(), /Native XMLHttpRequest/);
+    bare.abort();
+
+    // Invoke disappears between open() and send() -> hits error path
+    const disappearing = new winNoXhr.XMLHttpRequest();
+    disappearing.open('GET', 'http://localhost:3000/vanish');
+    delete winNoXhr.__TAURI_INTERNALS__;
+    const vanishDone = new Promise((r) => {
+      disappearing.onloadend = r;
+    });
+    disappearing.send();
+    await vanishDone;
+    assert.equal(disappearing.status, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. Floating HUD, syncInitialConfig & Error Resilience
+// ---------------------------------------------------------------------------
+
+describe('Floating HUD interactions, DOMContentLoaded, syncInitialConfig, and error guards', () => {
+  function createRichMockDoc({ hasBody = true, hasDocEl = true, hasShadow = true } = {}) {
+    let throwOnCreate = false;
+    let throwOnRemove = false;
+    const docListeners = new Map();
+
+    const makeNode = (tag) => {
+      if (throwOnCreate) {
+        throw new Error('createElement-boom');
+      }
+      const node = {
+        tagName: tag,
+        id: '',
+        className: '',
+        textContent: '',
+        title: '',
+        type: '',
+        style: {},
+        children: [],
+        parentNode: null,
+        listeners: new Map(),
+        shadowRoot: null,
+        get firstChild() {
+          return this.children[0] || null;
+        },
+        setAttribute() {},
+        attachShadow() {
+          const shadow = makeNode('#shadow-root');
+          this.shadowRoot = shadow;
+          return shadow;
+        },
+        appendChild(child) {
+          child.parentNode = this;
+          this.children.push(child);
+          return child;
+        },
+        removeChild(child) {
+          if (throwOnRemove) {
+            throw new Error('removeChild-boom');
+          }
+          const idx = this.children.indexOf(child);
+          if (idx !== -1) this.children.splice(idx, 1);
+          child.parentNode = null;
+          return child;
+        },
+        addEventListener(type, fn) {
+          if (!this.listeners.has(type)) this.listeners.set(type, []);
+          this.listeners.get(type).push(fn);
+        },
+        removeEventListener() {},
+        click() {
+          for (const fn of this.listeners.get('click') || []) {
+            fn({ stopPropagation() {} });
+          }
+        },
+      };
+      if (!hasShadow) {
+        delete node.attachShadow;
+      }
+      return node;
+    };
+
+    const body = hasBody ? makeNode('body') : null;
+    const documentElement = hasDocEl ? makeNode('html') : null;
+
+    return {
+      body,
+      documentElement,
+      createElement: makeNode,
+      setThrowOnCreate(v) {
+        throwOnCreate = v;
+      },
+      setThrowOnRemove(v) {
+        throwOnRemove = v;
+      },
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      emit(type) {
+        for (const fn of docListeners.get(type) || []) {
+          fn();
+        }
+      },
+    };
+  }
+
+  it('exercises HUD shadow DOM, mode buttons, pill/collapse, keydown, request rows, and error catches', async () => {
+    const doc = createRichMockDoc({ hasBody: true, hasShadow: true });
+    const winListeners = new Map();
+    let failUpdate = false;
+    let failGetConfig = false;
+
+    const win = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      Response,
+      Headers,
+      Request,
+      document: doc,
+      location: { href: 'https://web.postman.co/' },
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      __TAURI_INTERNALS__: {
+        invoke: async (cmd, args) => {
+          if (cmd === 'get_proxy_config') {
+            if (failGetConfig) throw new Error('ipc-not-ready');
+            return { mode: 'all', defaultTimeoutMs: 25000 };
+          }
+          if (cmd === 'update_proxy_config') {
+            if (failUpdate) throw new Error('update-failed');
+            return { ...args.config };
+          }
+          if (args.request.url.includes('/fail')) {
+            throw new Error('boom');
+          }
+          return {
+            status: 200,
+            statusText: 'OK',
+            url: args.request.url,
+            headers: [],
+            bodyBase64: '',
+            durationMs: 7,
+          };
+        },
+      },
+    };
+    win.top = win;
+
+    const bridgeApi = createPostmanBridge(win, {
+      enableHud: true,
+      syncInitialConfig: true,
+    });
+    // Wait for syncInitialConfig microtask to settle
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridgeApi.getConfig().mode, 'all');
+
+    const hostEl = doc.body.children[0];
+    assert.ok(hostEl.shadowRoot);
+    const wrap = hostEl.shadowRoot.children[1];
+    const popover = wrap.children[0];
+    const modesBar = popover.children[1];
+    const pill = wrap.children[1];
+    const collapseBtn = pill.children[3];
+
+    // Click pill to open popover, then click collapse to minimize, then click pill to uncollapse
+    pill.click();
+    assert.equal(popover.style.display, 'block');
+    collapseBtn.click();
+    assert.equal(popover.style.display, 'none');
+    pill.click();
+    collapseBtn.click();
+    collapseBtn.click();
+
+    // Click mode buttons (all, disabled, localhost) + failure branch
+    modesBar.children[2].click(); // disabled
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(bridgeApi.getConfig().mode, 'disabled');
+
+    modesBar.children[0].click(); // localhost
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(bridgeApi.getConfig().mode, 'localhost');
+
+    failUpdate = true;
+    modesBar.children[1].click(); // triggers setMode().catch(...)
+    await new Promise((r) => setTimeout(r, 5));
+    failUpdate = false;
+
+    // Trigger proxied requests (long URL > 48 chars + failing request) to render HUD rows & truncateUrl
+    await win.fetch('http://localhost:3000/very/long/path/that/exceeds/forty-eight/characters/total');
+    await assert.rejects(() => win.fetch('http://localhost:3000/fail'));
+
+    // Toggle HUD visibility with Alt+Shift+P
+    for (const fn of winListeners.get('keydown') || []) {
+      fn({ altKey: true, shiftKey: true, key: 'P' });
+    }
+    assert.equal(hostEl.style.display, 'none');
+
+    // Make renderHud throw during recordRequest and updateConfig (before & after IPC)
+    doc.setThrowOnCreate(true);
+    await win.fetch('http://localhost:3000/hud-throw');
+    await bridgeApi.updateConfig({ defaultTimeoutMs: 20000 });
+    doc.setThrowOnCreate(false);
+
+    // Make removeChild throw during uninstall() -> caught safely
+    doc.setThrowOnRemove(true);
+    bridgeApi.uninstall();
+    doc.setThrowOnRemove(false);
+
+    // Trigger retained pill click handler after uninstall (hostEl is now null)
+    pill.click();
+  });
+
+  it('covers DOMContentLoaded mounting, missing document/top errors, and syncInitialConfig failure/HUD throw', async () => {
+    // 1. Cross-origin iframe where accessing globalObj.top throws
+    const crossOriginWin = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      document: createRichMockDoc(),
+      get top() {
+        throw new Error('Blocked a frame with origin');
+      },
+    };
+    const bCross = createPostmanBridge(crossOriginWin, { enableHud: true });
+    bCross.uninstall();
+
+    // 2. Missing document
+    const noDocWin = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+    };
+    noDocWin.top = noDocWin;
+    const bNoDoc = createPostmanBridge(noDocWin, { enableHud: true });
+    bNoDoc.uninstall();
+
+    // 3. doc.body is null and doc.documentElement is null on DOMContentLoaded, then uninstalled
+    const emptyDoc = createRichMockDoc({ hasBody: false, hasDocEl: false });
+    const deferWin = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      document: emptyDoc,
+      __TAURI_INTERNALS__: {
+        invoke: async () => {
+          throw new Error('not ready');
+        },
+      },
+    };
+    deferWin.top = deferWin;
+    const bDefer = createPostmanBridge(deferWin, {
+      enableHud: true,
+      syncInitialConfig: true,
+    });
+    // Fires DOMContentLoaded when both body & documentElement are null
+    emptyDoc.emit('DOMContentLoaded');
+    // Uninstall then fire DOMContentLoaded again -> hits `if (state.uninstalled || hostEl)`
+    bDefer.uninstall();
+    emptyDoc.emit('DOMContentLoaded');
+    await new Promise((r) => setTimeout(r, 10));
+
+    // 4. syncInitialConfig succeeds while renderHud throws
+    const throwDoc = createRichMockDoc({ hasBody: true, hasShadow: false });
+    const syncThrowWin = {
+      fetch: async () => new Response(''),
+      XMLHttpRequest: createMockNativeXhrClass([]),
+      document: throwDoc,
+      __TAURI_INTERNALS__: {
+        invoke: async () => {
+          throwDoc.setThrowOnCreate(true);
+          return { mode: 'all' };
+        },
+      },
+    };
+    syncThrowWin.top = syncThrowWin;
+    const bSync = createPostmanBridge(syncThrowWin, {
+      enableHud: true,
+      syncInitialConfig: true,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    throwDoc.setThrowOnCreate(false);
+    bSync.uninstall();
   });
 });

@@ -1,4 +1,21 @@
 #!/usr/bin/env node
+/**
+ * @fileoverview Synchronized semantic version bumper for LiteClient.
+ *
+ * Updates the version string in lockstep across `package.json`,
+ * `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`,
+ * with optional Git commit and annotated release tag creation.
+ *
+ * @usage
+ *   node scripts/bump-version.mjs <patch|minor|major|X.Y.Z> [options]
+ *   npm run version:patch | version:minor | version:major
+ *
+ * @flags
+ *   --dry-run    Preview version updates and Git commands without modifying files.
+ *   --commit     Stage updated files and commit (`chore: bump version to vX.Y.Z`).
+ *   --tag        Create an annotated Git tag `vX.Y.Z` (implies `--commit`).
+ *   -h, --help   Print CLI usage instructions and exit.
+ */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -141,6 +158,12 @@ function runGit(args) {
   execFileSync("git", args, { cwd: ROOT, stdio: "inherit" });
 }
 
+/**
+ * CLI entry point that parses arguments, computes the next semver, updates all
+ * manifest files, and optionally commits and tags the release in Git.
+ *
+ * @returns {void}
+ */
 function main() {
   let parsed;
   try {

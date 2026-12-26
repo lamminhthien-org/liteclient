@@ -1,3 +1,20 @@
+//! Postman CLI wrapper for workspace, collection, environment, and auth operations.
+//!
+//! Locates and invokes the `postman` CLI binary across macOS, Linux, and Windows,
+//! parses its JSON outputs into strongly typed IPC payloads, and stages temporary
+//! Postman v3 workspace directories when pushing local collections or environments
+//! to Postman Cloud.
+//!
+//! # Capabilities
+//! - **Binary Discovery & Lifecycle**: [`find_postman_binary`], [`get_cli_status`],
+//!   [`install_postman_cli`], [`update_postman_cli`], [`login_postman_cli`], and
+//!   [`logout_postman_cli`].
+//! - **Workspaces & Collections**: [`list_workspaces`], [`list_collections`],
+//!   [`get_collection`], [`update_collection`], [`delete_collection`], and
+//!   [`sync_local_to_new_workspace`].
+//! - **Environments**: [`list_environments`], [`get_environment`], and
+//!   [`update_environment`].
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -9,29 +26,48 @@ use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+/// Errors returned when discovering, invoking, or parsing output from the `postman` CLI.
 #[derive(Debug, Error)]
 pub enum CliError {
+    /// The `postman` binary could not be found in standard install paths or `PATH`.
     #[error("Postman CLI binary not found. Install it or set POSTMAN_CLI_PATH.")]
     BinaryNotFound,
+    /// Spawning the CLI process or staging temporary files failed.
     #[error("Failed to execute postman CLI: {0}")]
     SpawnFailed(String),
+    /// The CLI subprocess exceeded its timeout (in seconds).
     #[error("Postman CLI timed out after {0}s")]
     TimedOut(u64),
+    /// The CLI exited with a non-zero status code.
     #[error("Postman CLI exited with status {status}: {stderr}")]
-    CommandFailed { status: i32, stderr: String },
+    CommandFailed {
+        /// Process exit code (or `-1` if terminated by signal).
+        status: i32,
+        /// Captured stderr (or stdout fallback) describing the failure.
+        stderr: String,
+    },
+    /// The CLI's stdout could not be deserialized as expected JSON.
     #[error("Failed to parse Postman CLI JSON output: {0}")]
     ParseFailed(String),
 }
 
+/// Snapshot of local Postman CLI installation and authentication status.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CliStatus {
+    /// `true` if a `postman` executable was located on disk.
     pub installed: bool,
+    /// Resolved path to the `postman` binary, if installed.
     pub binary_path: Option<String>,
+    /// Output of `postman --version`, if available.
     pub version: Option<String>,
+    /// `true` if `postman whoami --json` reports an authenticated session.
     pub logged_in: bool,
+    /// Authenticated Postman username, if logged in.
     pub username: Option<String>,
+    /// Raw authentication status string (e.g. `"authenticated"` or `"unauthenticated"`).
     pub auth_status: Option<String>,
+    /// Error message from `postman whoami` when authentication check failed.
     pub auth_error: Option<String>,
 }
 
@@ -44,17 +80,24 @@ struct WhoamiJson {
     username: Option<String>,
 }
 
+/// Summary metadata for a Postman workspace returned by `postman workspace list --json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSummary {
+    /// Unique Postman workspace ID.
     pub id: String,
+    /// Human-readable workspace name.
     pub name: String,
+    /// Optional workspace description.
     #[serde(default)]
     pub description: Option<String>,
+    /// Visibility tier (e.g. `"personal"`, `"team"`, `"public"`).
     #[serde(default)]
     pub visibility_status: Option<String>,
+    /// Whether the workspace is starred by the current user.
     #[serde(default)]
     pub is_favorite: bool,
+    /// ISO-8601 last-updated timestamp, if provided.
     #[serde(default)]
     pub updated_at: Option<String>,
 }
@@ -65,111 +108,158 @@ struct WorkspaceListEnvelope {
     workspaces: Vec<WorkspaceSummary>,
 }
 
+/// Summary entry for a collection returned by `postman collection list --json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionSummary {
+    /// Unique Postman collection ID.
     pub id: String,
+    /// Collection display name.
     pub name: String,
+    /// Optional collection type tag reported by the CLI.
     #[serde(rename = "type", default)]
     pub collection_type: Option<String>,
 }
 
+/// Recursive node representing either a folder or an HTTP request inside a Postman collection.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionItem {
+    /// Unique item identifier (may be empty for newly created local items).
     #[serde(default)]
     pub id: String,
+    /// Display name of the folder or request.
     #[serde(default)]
     pub name: String,
+    /// Postman v3 `$kind` discriminator (e.g. `"http-request"`, `"folder"`, `"collection"`).
     #[serde(rename = "$kind", default)]
     pub kind: String,
+    /// HTTP method for request items (e.g. `"GET"`, `"POST"`).
     #[serde(default)]
     pub method: Option<String>,
+    /// Target URL template for request items.
     #[serde(default)]
     pub url: Option<String>,
+    /// Optional Markdown/JSON description.
     #[serde(default)]
     pub description: Option<Value>,
+    /// Request headers definition.
     #[serde(default)]
     pub headers: Option<Value>,
+    /// Query parameters definition.
     #[serde(default)]
     pub query_params: Option<Value>,
+    /// Request body definition.
     #[serde(default)]
     pub body: Option<Value>,
+    /// Request or folder-level authentication configuration.
     #[serde(default)]
     pub auth: Option<Value>,
+    /// Pre-request and post-response test scripts.
     #[serde(default)]
     pub scripts: Option<Value>,
+    /// Saved example responses (aliased from `"response"` in v2 schemas).
     #[serde(default, alias = "response")]
     pub examples: Option<Value>,
+    /// Nested child items when this node is a folder.
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
 
+/// Full Postman collection definition returned by `postman collection get <id> --json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionDetail {
+    /// Unique collection ID.
     pub id: String,
+    /// Collection display name.
     pub name: String,
+    /// Postman v3 `$kind` discriminator.
     #[serde(rename = "$kind", default)]
     pub kind: String,
+    /// Optional collection description.
     #[serde(default)]
     pub description: Option<Value>,
+    /// Collection-level authentication settings.
     #[serde(default)]
     pub auth: Option<Value>,
+    /// Collection-level variables.
     #[serde(default, alias = "variable")]
     pub variables: Option<Value>,
+    /// Top-level requests and folders in this collection.
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
 
+/// Summary entry for an environment returned by `postman environment list --json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentSummary {
+    /// Unique Postman environment ID.
     pub id: String,
+    /// Environment display name.
     pub name: String,
 }
 
+/// Full environment definition returned by `postman environment get <id> --json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentDetail {
+    /// Unique environment ID.
     #[serde(default)]
     pub id: String,
+    /// Environment display name.
     #[serde(default)]
     pub name: String,
+    /// Environment variable entries (aliased from `"variables"`).
     #[serde(default, alias = "variables")]
     pub values: Option<Value>,
 }
 
+/// Local collection payload prepared for syncing or updating in Postman Cloud.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalSyncCollection {
+    /// Collection name.
     pub name: String,
+    /// Optional collection description.
     #[serde(default)]
     pub description: Option<Value>,
+    /// Optional collection-level auth config.
     #[serde(default)]
     pub auth: Option<Value>,
+    /// Optional collection-level variables.
     #[serde(default, alias = "variable")]
     pub variables: Option<Value>,
+    /// Requests and folders belonging to the collection.
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
 
+/// Local environment payload prepared for syncing or updating in Postman Cloud.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalSyncEnvironment {
+    /// Environment display name.
     pub name: String,
+    /// Ordered key-value map of environment variables.
     #[serde(default)]
     pub vars: std::collections::BTreeMap<String, String>,
 }
 
+/// Request payload for [`sync_local_to_new_workspace`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalSyncPayload {
+    /// Name of the new Postman workspace to create.
     pub workspace_name: String,
+    /// Workspace visibility (`"personal"`, `"private"`, `"team"`, `"public"`, or `"partner"`).
     #[serde(default = "default_visibility")]
     pub visibility: String,
+    /// Local collections to push into the new workspace.
     #[serde(default)]
     pub collections: Vec<LocalSyncCollection>,
+    /// Local environments to push into the new workspace.
     #[serde(default)]
     pub environments: Vec<LocalSyncEnvironment>,
 }
@@ -178,54 +268,79 @@ fn default_visibility() -> String {
     "personal".to_string()
 }
 
+/// Result returned by [`sync_local_to_new_workspace`] after creating and pushing a workspace.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
+    /// ID of the newly created Postman workspace.
     pub workspace_id: String,
+    /// Confirmed name of the newly created workspace.
     pub workspace_name: String,
+    /// Number of collections synced.
     pub collections_synced: usize,
+    /// Number of environments synced.
     pub environments_synced: usize,
+    /// Raw JSON output from `postman workspace push`, if any entities were pushed.
     pub push_output: Option<String>,
 }
 
+/// Request payload for [`update_collection`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCollectionPayload {
+    /// Target Postman workspace ID.
     pub workspace_id: String,
+    /// Existing cloud collection ID to update, or `None` to create a new collection.
     #[serde(default)]
     pub collection_id: Option<String>,
+    /// Updated collection definition and items.
     pub collection: LocalSyncCollection,
 }
 
+/// Result returned by [`update_collection`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCollectionResult {
+    /// Target Postman workspace ID.
     pub workspace_id: String,
+    /// Updated cloud collection ID, if provided.
     pub collection_id: Option<String>,
+    /// Raw output from `postman workspace push`.
     pub push_output: String,
 }
 
+/// Request payload for [`update_environment`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEnvironmentPayload {
+    /// Target Postman workspace ID.
     pub workspace_id: String,
+    /// Existing cloud environment ID to update, or `None` to create a new environment.
     #[serde(default)]
     pub environment_id: Option<String>,
+    /// Updated environment name and variables.
     pub environment: LocalSyncEnvironment,
 }
 
+/// Result returned by [`update_environment`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEnvironmentResult {
+    /// Target Postman workspace ID.
     pub workspace_id: String,
+    /// Updated cloud environment ID, if provided.
     pub environment_id: Option<String>,
+    /// Raw output from `postman workspace push`.
     pub push_output: String,
 }
 
+/// Result returned by CLI lifecycle actions (install, update, login, logout).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CliActionResult {
+    /// Refreshed [`CliStatus`] after the action completed.
     pub status: CliStatus,
+    /// Optional stdout message captured from the action.
     pub output: Option<String>,
 }
 
@@ -367,6 +482,8 @@ async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String,
     Ok(stdout)
 }
 
+/// Parses stdout from `postman whoami --json` (or plain-text fallback) into
+/// `(logged_in, username, auth_status)`.
 pub fn parse_whoami_json(raw: &str) -> (bool, Option<String>, Option<String>) {
     if let Ok(parsed) = serde_json::from_str::<WhoamiJson>(raw) {
         let status = parsed.status.clone();
@@ -395,6 +512,7 @@ pub fn parse_whoami_json(raw: &str) -> (bool, Option<String>, Option<String>) {
     )
 }
 
+/// Inspects local Postman CLI installation, version, and authentication state.
 pub async fn get_cli_status() -> CliStatus {
     let Some(bin) = find_postman_binary() else {
         return CliStatus {
@@ -434,25 +552,30 @@ pub async fn get_cli_status() -> CliStatus {
     }
 }
 
+/// Parses JSON output from `postman workspace list --json` into [`WorkspaceSummary`] items.
 pub fn parse_workspaces_json(raw: &str) -> Result<Vec<WorkspaceSummary>, CliError> {
     let envelope: WorkspaceListEnvelope =
         serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
     Ok(envelope.workspaces)
 }
 
+/// Parses JSON output from `postman collection list --json` into [`CollectionSummary`] items.
 pub fn parse_collections_json(raw: &str) -> Result<Vec<CollectionSummary>, CliError> {
     serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))
 }
 
+/// Parses JSON output from `postman collection get --json` into a [`CollectionDetail`].
 pub fn parse_collection_detail_json(raw: &str) -> Result<CollectionDetail, CliError> {
     serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))
 }
 
+/// Lists all Postman workspaces accessible via `postman workspace list --json`.
 pub async fn list_workspaces() -> Result<Vec<WorkspaceSummary>, CliError> {
     let stdout = run_postman(&["workspace", "list", "--json"]).await?;
     parse_workspaces_json(&stdout)
 }
 
+/// Lists all collections in `workspace_id` via `postman collection list --workspace <id> --json`.
 pub async fn list_collections(workspace_id: &str) -> Result<Vec<CollectionSummary>, CliError> {
     let trimmed = workspace_id.trim();
     if trimmed.is_empty() {
@@ -465,6 +588,7 @@ pub async fn list_collections(workspace_id: &str) -> Result<Vec<CollectionSummar
     parse_collections_json(&stdout)
 }
 
+/// Fetches full collection metadata and request tree via `postman collection get <id> --json`.
 pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, CliError> {
     let trimmed = collection_id.trim();
     if trimmed.is_empty() {
@@ -477,6 +601,7 @@ pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, Cli
     parse_collection_detail_json(&stdout)
 }
 
+/// Parses JSON output from `postman environment list --json` (both array and envelope shapes).
 pub fn parse_environments_json(raw: &str) -> Result<Vec<EnvironmentSummary>, CliError> {
     if let Ok(list) = serde_json::from_str::<Vec<EnvironmentSummary>>(raw) {
         return Ok(list);
@@ -492,6 +617,7 @@ pub fn parse_environments_json(raw: &str) -> Result<Vec<EnvironmentSummary>, Cli
     ))
 }
 
+/// Parses JSON output from `postman environment get --json` into an [`EnvironmentDetail`].
 pub fn parse_environment_detail_json(raw: &str) -> Result<EnvironmentDetail, CliError> {
     let val: Value =
         serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
@@ -500,6 +626,7 @@ pub fn parse_environment_detail_json(raw: &str) -> Result<EnvironmentDetail, Cli
         .map_err(|e| CliError::ParseFailed(e.to_string()))
 }
 
+/// Lists all environments in `workspace_id` via `postman environment list --workspace <id> --json`.
 pub async fn list_environments(workspace_id: &str) -> Result<Vec<EnvironmentSummary>, CliError> {
     let trimmed = workspace_id.trim();
     if trimmed.is_empty() {
@@ -512,6 +639,7 @@ pub async fn list_environments(workspace_id: &str) -> Result<Vec<EnvironmentSumm
     parse_environments_json(&stdout)
 }
 
+/// Fetches full environment variables via `postman environment get <id> --json`.
 pub async fn get_environment(environment_id: &str) -> Result<EnvironmentDetail, CliError> {
     let trimmed = environment_id.trim();
     if trimmed.is_empty() {
@@ -524,6 +652,7 @@ pub async fn get_environment(environment_id: &str) -> Result<EnvironmentDetail, 
     parse_environment_detail_json(&stdout)
 }
 
+/// Sanitizes an arbitrary collection, folder, or request name into a safe filesystem segment.
 pub fn sanitize_fs_name(name: &str) -> String {
     let cleaned: String = name
         .trim()
@@ -542,6 +671,7 @@ pub fn sanitize_fs_name(name: &str) -> String {
     }
 }
 
+/// Extracts `(workspace_id, workspace_name)` from `postman workspace create --json` output.
 pub fn parse_created_workspace_json(raw: &str) -> Result<(String, String), CliError> {
     let val: Value =
         serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
@@ -611,6 +741,8 @@ fn normalize_scripts_for_v3_yaml(scripts: &Value) -> Option<Value> {
     }
 }
 
+/// Writes local collections and environments into a Postman v3 workspace directory tree
+/// under `dir/postman/` ready for `postman workspace push`.
 pub fn write_local_sync_workspace_files(
     dir: &Path,
     payload: &LocalSyncPayload,
@@ -764,6 +896,7 @@ pub fn write_local_sync_workspace_files(
     Ok(())
 }
 
+/// Creates a new Postman Cloud workspace and pushes all collections and environments in `payload`.
 pub async fn sync_local_to_new_workspace(
     payload: LocalSyncPayload,
 ) -> Result<SyncResult, CliError> {
@@ -928,6 +1061,8 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
     Ok(())
 }
 
+/// Writes a single collection and `.postman/resources.yaml` mapping into `dir` for
+/// `postman workspace push`.
 pub fn write_update_collection_workspace_files(
     dir: &Path,
     payload: &UpdateCollectionPayload,
@@ -1005,6 +1140,7 @@ pub fn write_update_collection_workspace_files(
     Ok(())
 }
 
+/// Permanently deletes a collection from Postman Cloud via `postman collection delete`.
 pub async fn delete_collection(collection_id: &str) -> Result<String, CliError> {
     let trimmed = collection_id.trim();
     if trimmed.is_empty() {
@@ -1016,6 +1152,7 @@ pub async fn delete_collection(collection_id: &str) -> Result<String, CliError> 
     run_postman(&["collection", "delete", trimmed, "--yes", "--json"]).await
 }
 
+/// Stages a temporary Postman v3 workspace and pushes an updated collection to Postman Cloud.
 pub async fn update_collection(
     payload: UpdateCollectionPayload,
 ) -> Result<UpdateCollectionResult, CliError> {
@@ -1055,6 +1192,8 @@ pub async fn update_collection(
     result
 }
 
+/// Writes a single environment and `.postman/resources.yaml` mapping into `dir` for
+/// `postman workspace push`.
 pub fn write_update_environment_workspace_files(
     dir: &Path,
     payload: &UpdateEnvironmentPayload,
@@ -1110,6 +1249,7 @@ pub fn write_update_environment_workspace_files(
     Ok(())
 }
 
+/// Stages a temporary Postman v3 workspace and pushes an updated environment to Postman Cloud.
 pub async fn update_environment(
     payload: UpdateEnvironmentPayload,
 ) -> Result<UpdateEnvironmentResult, CliError> {

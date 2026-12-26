@@ -1,9 +1,41 @@
+//! Core library crate for **LiteClient**, a lightweight Tauri desktop client
+//! and Postman CLI wrapper.
+//!
+//! # Architecture
+//!
+//! This crate wires together the native backend capabilities exposed to the
+//! frontend webview via Tauri IPC commands:
+//! - [`proxy`]: Native HTTP/HTTPS request proxy bypassing browser CORS and
+//!   supporting self-signed localhost TLS certificates.
+//! - [`cli`]: Postman CLI integration for workspaces, collections,
+//!   environments, authentication, and installation/updates.
+//! - [`demo_server`]: Built-in local HTTP/SSE mock server for testing flows
+//!   and requests offline.
+//! - [`git_ops`]: Git synchronization for exporting/importing Postman
+//!   collections as version-controlled JSON files.
+//! - [`commands`]: Tauri `#[tauri::command]` handlers and shared [`AppState`].
+//! - [`agent`] & [`bridge`]: Optional Postman Desktop Agent process management
+//!   and webview initialization bridge script helpers.
+//!
+//! # Usage
+//!
+//! Call [`run`] from the desktop binary (`main.rs`) or mobile entry point to
+//! initialize structured logging, register all Tauri IPC handlers, and launch
+//! the main application window.
+
+/// Optional local Postman Desktop Agent process discovery and lifecycle management.
 pub mod agent;
+/// Webview initialization script builder that injects proxy config and the JS bridge.
 pub mod bridge;
+/// Postman CLI wrapper for workspaces, collections, environments, and auth.
 pub mod cli;
+/// Tauri IPC command handlers and shared application state.
 pub mod commands;
+/// Embedded local mock HTTP/SSE server for offline testing and demos.
 pub mod demo_server;
+/// Git repository operations for syncing collections to and from disk.
 pub mod git_ops;
+/// Native HTTP/HTTPS proxy engine, host matching rules, and request/response types.
 pub mod proxy;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
@@ -12,6 +44,12 @@ use tracing_subscriber::EnvFilter;
 use crate::commands::AppState;
 use crate::proxy::{ProxyConfig, ProxyMode};
 
+/// Initializes logging, configures Tauri state and IPC command handlers, and
+/// launches the LiteClient desktop window.
+///
+/// # Panics
+///
+/// Panics if the Tauri application fails to build from the bundled context.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()

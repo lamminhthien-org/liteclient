@@ -1,3 +1,14 @@
+/**
+ * @fileoverview JavaScript script syntax highlighter, console log highlighter,
+ * and context-aware autocomplete engine for the Postman Lightweight script editor.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.ScriptEditorEngine`).
+ *
+ * @example
+ * const ScriptEditorEngine = require("./script-editor-engine.js");
+ * const html = ScriptEditorEngine.highlightJsHtml('pm.environment.set("k", "v");');
+ * const ctx = ScriptEditorEngine.getScriptCompletions("pm.env", 6, { phase: "before" });
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -7,6 +18,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /**
+   * Escape HTML special characters (`&`, `<`, `>`, `"`, `'`) to prevent XSS when rendering code or logs.
+   *
+   * @param {string} str - Raw input string.
+   * @returns {string} HTML-escaped string.
+   */
   function escapeHtml(str) {
     return String(str)
       .replace(/&/g, "&amp;")
@@ -107,6 +124,15 @@
     return ch >= "0" && ch <= "9";
   }
 
+  /**
+   * Tokenize and syntax-highlight JavaScript source code into HTML spans (`js-tok-*`).
+   * Appends a trailing space when `code` ends with a newline so `<pre><code>` backdrops align with `<textarea>`.
+   *
+   * @param {string|null|undefined} code - JavaScript source text.
+   * @returns {string} Highlighted HTML markup.
+   * @example
+   * const html = ScriptEditorEngine.highlightJsHtml("const x = pm.response.code;");
+   */
   function highlightJsHtml(code) {
     const src = String(code ?? "");
     if (!src) return "";
@@ -343,6 +369,15 @@
     return `<span class="con-line">${highlightConsoleFragment(raw)}</span>`;
   }
 
+  /**
+   * Highlight console log lines (badges like `[warn]`/`[error]`, URLs, HTTP methods, JSON tokens, and errors)
+   * into safe HTML spans.
+   *
+   * @param {string[]|string|null|undefined} logs - Array of log lines or a newline-delimited string.
+   * @returns {string} Newline-joined HTML markup for the console viewer.
+   * @example
+   * const html = ScriptEditorEngine.highlightConsoleHtml(["[info] GET https://api.example.com"]);
+   */
   function highlightConsoleHtml(logs) {
     const lines = Array.isArray(logs) ? logs : String(logs ?? "").split("\n");
     return lines.map((line) => highlightConsoleLine(line)).join("\n");
@@ -505,6 +540,21 @@
       });
   }
 
+  /**
+   * Compute context-aware autocomplete suggestions at `cursorPos` inside a pre-request or post-response script.
+   * Supports live variable names inside `pm.*.get/set/unset/has("...")`, `pm.expect(...)` chains,
+   * member access (`pm.*`, `console.*`, `JSON.*`, etc.), and global identifiers/snippets.
+   *
+   * @param {string} code - Current script text.
+   * @param {number} [cursorPos] - Caret index in `code` (defaults to end of `code`).
+   * @param {object} [options={}] - Completion options.
+   * @param {"before"|"after"} [options.phase="before"] - Script execution phase (controls `pm.response` availability).
+   * @param {string[]} [options.variables=[]] - Known variable names for string-argument suggestions.
+   * @param {boolean} [options.force=false] - When `true`, returns global completions even with an empty prefix.
+   * @returns {{items: Array<{label: string, kind: string, detail: string, insertText: string}>, replaceStart: number, replaceEnd: number, prefix: string}} Completion list and replacement range.
+   * @example
+   * const ctx = ScriptEditorEngine.getScriptCompletions("pm.env", 6, { phase: "before" });
+   */
   function getScriptCompletions(code, cursorPos, options = {}) {
     const src = String(code ?? "");
     const pos = Math.max(0, Math.min(Number(cursorPos ?? src.length), src.length));
@@ -570,6 +620,17 @@
     return { items: [], replaceStart: pos, replaceEnd: pos, prefix: "" };
   }
 
+  /**
+   * Apply a chosen completion item to `code` using the replacement range from {@link getScriptCompletions},
+   * positioning the cursor at the `$0` placeholder if present.
+   *
+   * @param {string} code - Current script text.
+   * @param {{replaceStart: number, replaceEnd: number}} completionContext - Context returned by {@link getScriptCompletions}.
+   * @param {{label: string, insertText?: string}} item - Selected completion item.
+   * @returns {{value: string, cursorPos: number}} Updated script text and new caret position.
+   * @example
+   * const applied = ScriptEditorEngine.applyCompletion(code, ctx, ctx.items[0]);
+   */
   function applyCompletion(code, completionContext, item) {
     const src = String(code ?? "");
     const start = completionContext.replaceStart;

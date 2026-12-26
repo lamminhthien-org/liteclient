@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -190,5 +191,62 @@ describe("PostmanTheme", () => {
     }
     assert.equal(visited[visited.length - 1], "dark");
     assert.equal(new Set(visited.slice(0, -1)).size, THEMES.length);
+  });
+
+  it("handles missing/null storage, missing/null document, and default globals safely", () => {
+    // Calling without arguments exercises getDefaultStorage() and getDefaultDocument()
+    assert.equal(loadTheme(), DEFAULT_THEME);
+    assert.equal(loadTheme(null), DEFAULT_THEME);
+    assert.equal(saveTheme("nord"), "nord");
+    assert.equal(saveTheme("nord", null), "nord");
+    assert.equal(applyTheme("nord"), "nord");
+    assert.equal(applyTheme("nord", null), "nord");
+    assert.equal(applyTheme("nord", { documentElement: {} }), "nord");
+    assert.equal(initTheme(), DEFAULT_THEME);
+    assert.equal(setTheme("dracula"), "dracula");
+    assert.equal(getCurrentTheme(), DEFAULT_THEME);
+    assert.equal(getCurrentTheme(null), DEFAULT_THEME);
+    assert.equal(getCurrentTheme({ documentElement: {} }), DEFAULT_THEME);
+  });
+
+  it("catches getter errors on global localStorage/document and exposes browser global", () => {
+    const origStorageDesc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const origDocDesc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    try {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        get() {
+          throw new Error("storage disabled");
+        },
+      });
+      Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        get() {
+          throw new Error("document unavailable");
+        },
+      });
+      assert.equal(loadTheme(), DEFAULT_THEME);
+      assert.equal(applyTheme("nord"), "nord");
+      assert.equal(getCurrentTheme(), DEFAULT_THEME);
+    } finally {
+      if (origStorageDesc) {
+        Object.defineProperty(globalThis, "localStorage", origStorageDesc);
+      } else {
+        delete globalThis.localStorage;
+      }
+      if (origDocDesc) {
+        Object.defineProperty(globalThis, "document", origDocDesc);
+      } else {
+        delete globalThis.document;
+      }
+    }
+
+    const filePath = path.join(__dirname, "theme.js");
+    const code = fs.readFileSync(filePath, "utf8");
+    const sandbox = {};
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(code, sandbox, { filename: `${filePath}.browser` });
+    assert.equal(sandbox.PostmanTheme.loadTheme(), "dark");
+    assert.equal(sandbox.PostmanTheme.applyTheme("nord"), "nord");
   });
 });

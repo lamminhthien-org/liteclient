@@ -1,3 +1,10 @@
+//! Native HTTP/HTTPS request executor backed by `reqwest`.
+//!
+//! Maintains four pooled `reqwest::Client` instances covering the 2×2 matrix of
+//! TLS verification (strict vs. self-signed localhost allowed) and HTTP redirect
+//! policy (follow up to 10 hops vs. no redirects). Tracks cumulative request
+//! counts and timing via [`ProxyStats`].
+
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
@@ -33,6 +40,7 @@ impl Default for ProxyEngine {
 }
 
 impl ProxyEngine {
+    /// Creates a new [`ProxyEngine`] initialized with `config` and pre-built pooled HTTP clients.
     pub fn new(config: ProxyConfig) -> Self {
         Self {
             config: RwLock::new(config),
@@ -44,6 +52,7 @@ impl ProxyEngine {
         }
     }
 
+    /// Returns a cloned snapshot of the active [`ProxyConfig`].
     pub async fn get_config(&self) -> ProxyConfig {
         self.config
             .read()
@@ -51,6 +60,7 @@ impl ProxyEngine {
             .clone()
     }
 
+    /// Replaces the active [`ProxyConfig`] and returns the newly stored configuration.
     pub async fn update_config(&self, config: ProxyConfig) -> ProxyConfig {
         let mut guard = self
             .config
@@ -60,6 +70,7 @@ impl ProxyEngine {
         config
     }
 
+    /// Returns a cloned snapshot of cumulative [`ProxyStats`].
     pub async fn get_stats(&self) -> ProxyStats {
         self.stats
             .read()
@@ -67,6 +78,12 @@ impl ProxyEngine {
             .clone()
     }
 
+    /// Validates and executes a [`ProxyRequest`], recording timing and outcome statistics.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProxyError`] if the URL, method, headers, or Base64 body are invalid,
+    /// if the proxy is disabled or the host is blocked, or if the network call fails or times out.
     pub async fn execute(&self, req: ProxyRequest) -> Result<ProxyResponse, ProxyError> {
         let started = Instant::now();
         let req_url = req.url.clone();

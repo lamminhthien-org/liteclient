@@ -1,24 +1,42 @@
+//! Serializable data types and errors for the native HTTP/HTTPS proxy.
+//!
+//! All structs and enums use `#[serde(rename_all = "camelCase")]` to match the
+//! JavaScript/TypeScript payloads sent over Tauri IPC.
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Default per-request timeout in milliseconds (30 seconds).
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 
+/// Controls which outbound hosts are eligible to be routed through [`super::ProxyEngine`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProxyMode {
+    /// Proxy only localhost, loopback, `.local`/`.localhost`, and RFC 1918 private hosts
+    /// (plus any configured `extra_proxy_hosts`).
     #[default]
     Localhost,
+    /// Proxy all non-bypassed HTTP/HTTPS hosts except protected Postman/auth domains.
     All,
+    /// Reject all proxy requests with [`ProxyError::ProxyDisabled`].
     Disabled,
 }
 
+/// Runtime configuration controlling proxy routing, TLS behavior, and timeouts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProxyConfig {
+    /// Active routing mode (`localhost`, `all`, or `disabled`).
     pub mode: ProxyMode,
+    /// When `true`, accepts self-signed/invalid TLS certificates on local/private hosts.
     pub allow_insecure_localhost_tls: bool,
+    /// Default request timeout in milliseconds when [`ProxyRequest::timeout_ms`] is unset.
     pub default_timeout_ms: u64,
+    /// Additional hostnames or wildcard patterns (e.g. `*.dev.internal`) to proxy in
+    /// [`ProxyMode::Localhost`].
     pub extra_proxy_hosts: Vec<String>,
+    /// Hostnames or wildcard patterns that must never be proxied.
     pub bypass_hosts: Vec<String>,
 }
 
@@ -34,64 +52,97 @@ impl Default for ProxyConfig {
     }
 }
 
+/// Outbound HTTP/HTTPS request payload received from the frontend over Tauri IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyRequest {
+    /// Target `http://` or `https://` URL.
     pub url: String,
+    /// HTTP method (e.g. `GET`, `POST`, `PUT`, `DELETE`, `PATCH`).
     pub method: String,
+    /// Ordered list of `(name, value)` request headers.
     #[serde(default)]
     pub headers: Vec<(String, String)>,
+    /// Optional Base64-encoded request body bytes.
     #[serde(default)]
     pub body_base64: Option<String>,
+    /// Optional per-request timeout override in milliseconds.
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+    /// Whether to follow HTTP `3xx` redirects (defaults to `true`).
     #[serde(default)]
     pub follow_redirects: Option<bool>,
 }
 
+/// HTTP/HTTPS response payload returned to the frontend over Tauri IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyResponse {
+    /// HTTP status code (e.g. `200`, `404`).
     pub status: u16,
+    /// Canonical reason phrase for `status` (e.g. `"OK"`).
     pub status_text: String,
+    /// Final URL after any redirects.
     pub url: String,
+    /// Response headers as `(name, value)` pairs.
     pub headers: Vec<(String, String)>,
+    /// Base64-encoded response body bytes.
     pub body_base64: String,
+    /// Total round-trip duration in milliseconds.
     pub duration_ms: u64,
 }
 
+/// Cumulative runtime telemetry tracked by [`super::ProxyEngine`].
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyStats {
+    /// Total number of requests executed since startup.
     pub total_requests: u64,
+    /// Number of requests that received an HTTP response.
     pub succeeded_requests: u64,
+    /// Number of requests that failed due to validation, network, or timeout errors.
     pub failed_requests: u64,
+    /// Most recently executed request URL, if any.
     pub last_url: Option<String>,
+    /// Duration in milliseconds of the most recently completed request, if any.
     pub last_duration_ms: Option<u64>,
 }
 
+/// Error variants returned when validating or executing a [`ProxyRequest`].
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProxyError {
+    /// The request URL could not be parsed.
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
+    /// The URL scheme is neither `http` nor `https`.
     #[error("unsupported URL scheme: {0}")]
     UnsupportedScheme(String),
+    /// The HTTP method string is not a valid RFC 9110 method token.
     #[error("invalid HTTP method: {0}")]
     InvalidMethod(String),
+    /// A request header name or value failed validation.
     #[error("invalid header '{name}' ({value}): {reason}")]
     InvalidHeader {
+        /// Header name.
         name: String,
+        /// Header value.
         value: String,
+        /// Validation failure reason.
         reason: String,
     },
+    /// `body_base64` could not be decoded as standard Base64.
     #[error("invalid base64 body: {0}")]
     InvalidBodyBase64(String),
+    /// The proxy engine is currently in [`ProxyMode::Disabled`].
     #[error("proxy is disabled")]
     ProxyDisabled,
+    /// The target host is blocked by proxy mode, bypass rules, or Postman/auth host protection.
     #[error("host is blocked from proxying: {0}")]
     BlockedHost(String),
+    /// An underlying network, TLS, or I/O error occurred while sending the request.
     #[error("request failed: {0}")]
     RequestFailed(String),
+    /// The request exceeded its configured timeout (in milliseconds).
     #[error("request timed out after {0} ms")]
     Timeout(u64),
 }

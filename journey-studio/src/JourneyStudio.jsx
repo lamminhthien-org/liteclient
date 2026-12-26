@@ -1,3 +1,11 @@
+/**
+ * @fileoverview Legacy API Journey Studio canvas component (`JourneyStudio`)
+ * built on `@xyflow/react`.
+ *
+ * Models linear and branching API request journeys using {@link ApiStepNode}
+ * steps, interactive response-field variable extraction, live step-by-step
+ * execution, and {@link ScriptExportModal} Postman v2.1 collection export.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
@@ -1545,6 +1553,14 @@ function JourneyStudioInner({ engine, host }) {
   );
 }
 
+/**
+ * Root Journey Studio component wrapped in a `ReactFlowProvider`.
+ *
+ * @param {object} props
+ * @param {object} props.engine - Journey execution and Postman script/collection generator engine.
+ * @param {object} [props.host] - Host bridge callbacks from `frontend/app.js`.
+ * @returns {JSX.Element}
+ */
 export function JourneyStudio(props) {
   return (
     <ReactFlowProvider>

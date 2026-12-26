@@ -1,3 +1,14 @@
+/**
+ * @fileoverview Request body parsing, encoding, query-parameter URL helpers, and
+ * JSON / `{{variable}}` syntax highlighting for Postman Lightweight.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.BodyEngine`).
+ *
+ * @example
+ * const BodyEngine = require("./body-engine.js");
+ * const state = BodyEngine.parsePostmanBody({ mode: "raw", raw: '{"ok":true}' });
+ * const payload = BodyEngine.buildRequestBodyPayload(state, {});
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -5,6 +16,10 @@
     root.BodyEngine = factory();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  /**
+   * Supported request body modes.
+   * @type {string[]}
+   */
   const BODY_MODES = [
     "none",
     "form-data",
@@ -14,6 +29,10 @@
     "graphql",
   ];
 
+  /**
+   * Default `Content-Type` header values mapped by raw body format.
+   * @type {Record<string, string>}
+   */
   const RAW_CONTENT_TYPES = {
     json: "application/json",
     text: "text/plain",
@@ -22,6 +41,13 @@
     xml: "application/xml",
   };
 
+  /**
+   * Create a blank normalized body state object with default empty rows for each mode.
+   *
+   * @returns {{mode: string, rawFormat: string, raw: string, formData: Array<object>, urlencoded: Array<object>, binary: object|null, graphql: {query: string, variables: string}}} Empty body state.
+   * @example
+   * const body = BodyEngine.createEmptyBodyState();
+   */
   function createEmptyBodyState() {
     return {
       mode: "none",
@@ -45,7 +71,13 @@
   const VAR_TOKEN_RE = /\{\{\s*([^{}\s]+)\s*\}\}/g;
 
   /**
-   * Escape plain text and highlight {{variable}} tokens as interactive spans.
+   * Escape plain text and highlight `{{variable}}` tokens as interactive HTML spans.
+   *
+   * @param {string} text - Input text that may contain `{{variable}}` placeholders.
+   * @param {Record<string, object>} [varDetails={}] - Map of variable names to resolution metadata; present keys get class `resolved`, others `unresolved`.
+   * @returns {string} HTML-escaped string with highlighted variable token spans.
+   * @example
+   * BodyEngine.highlightVarsInText("{{HOST}}/users", { HOST: { value: "https://api.example.com" } });
    */
   function highlightVarsInText(text, varDetails = {}) {
     const src = String(text ?? "");
@@ -72,9 +104,14 @@
 
   /**
    * Tokenize and syntax-highlight JSON text into safe HTML spans.
-   * Works on both valid and partially-typed JSON.
-   * When `varDetails` is provided, also highlights `{{variable}}` tokens inside
-   * strings, keys, and unquoted positions.
+   * Works on both valid and partially-typed JSON. When `varDetails` is provided,
+   * also highlights `{{variable}}` tokens inside strings, keys, and unquoted positions.
+   *
+   * @param {string} text - Raw JSON text.
+   * @param {Record<string, object>|null} [varDetails=null] - Optional variable resolution map for highlighting `{{var}}` tokens.
+   * @returns {string} Highlighted, HTML-escaped markup.
+   * @example
+   * const html = BodyEngine.highlightJsonHtml('{"active": true, "count": 3}');
    */
   function highlightJsonHtml(text, varDetails = null) {
     const src = String(text ?? "");
@@ -144,7 +181,12 @@
   }
 
   /**
-   * Parse query parameters from a URL string without breaking {{variable}} placeholders.
+   * Parse query parameters from a URL string without breaking `{{variable}}` placeholders.
+   *
+   * @param {string} url - URL string (may include query string, hash fragment, and `{{var}}` tokens).
+   * @returns {Array<{enabled: boolean, key: string, value: string}>} Extracted query parameter rows.
+   * @example
+   * BodyEngine.parseQueryParamsFromUrl("https://api.example.com/items?page=2&sort=asc");
    */
   function parseQueryParamsFromUrl(url) {
     const raw = String(url ?? "");
@@ -171,8 +213,16 @@
   }
 
   /**
-   * Rebuild a URL's query string from an array of { enabled, key, value } params,
-   * preserving base URL, hash fragment, and {{variable}} placeholders.
+   * Rebuild a URL's query string from an array of `{ enabled, key, value }` rows,
+   * preserving the base URL, hash fragment, and `{{variable}}` placeholders.
+   *
+   * @param {string} url - Original URL string.
+   * @param {Array<{enabled?: boolean, key?: string, value?: string}>} params - Query parameter rows.
+   * @returns {string} Reconstructed URL string.
+   * @example
+   * BodyEngine.buildUrlWithQueryParams("https://api.example.com/items#top", [
+   *   { enabled: true, key: "page", value: "2" },
+   * ]);
    */
   function buildUrlWithQueryParams(url, params) {
     const raw = String(url ?? "");
@@ -203,6 +253,14 @@
     return `${base}?${qs}${hash}`;
   }
 
+  /**
+   * Encode a `Uint8Array` into a Base64 string (uses `Buffer` in Node.js and `btoa` in browsers).
+   *
+   * @param {Uint8Array|null|undefined} bytes - Byte buffer to encode.
+   * @returns {string} Base64-encoded string, or `""` when empty.
+   * @example
+   * BodyEngine.uint8ArrayToBase64(new Uint8Array([72, 105])); // "SGk="
+   */
   function uint8ArrayToBase64(bytes) {
     if (!bytes || !bytes.length) return "";
     if (typeof Buffer !== "undefined") {
@@ -293,7 +351,13 @@
   }
 
   /**
-   * Parse a Postman V3 or V2.1 request body object into our normalized bodyState.
+   * Parse a Postman V3 or V2.1 request body object (or plain string) into a normalized body state.
+   *
+   * @param {object|string|null|undefined} body - Raw Postman body definition or string.
+   * @param {Array<object>|Record<string, string>|null} [headers] - Optional request headers used to infer `rawFormat` from `Content-Type`.
+   * @returns {object} Normalized body state compatible with {@link buildRequestBodyPayload}.
+   * @example
+   * const state = BodyEngine.parsePostmanBody({ mode: "raw", raw: '{"id":1}' });
    */
   function parsePostmanBody(body, headers) {
     const state = createEmptyBodyState();
@@ -398,7 +462,17 @@
   }
 
   /**
-   * Build the HTTP request body bytes + default Content-Type for any body mode.
+   * Encode a normalized body state into a Base64 HTTP payload, default `Content-Type`, and text preview.
+   *
+   * @param {object} bodyState - Normalized body state from {@link createEmptyBodyState} or {@link parsePostmanBody}.
+   * @param {Record<string, string>} [envVars] - Variable map passed to `interpolateFn`.
+   * @param {(template: string, vars: Record<string, string>) => string} [interpolateFn] - Optional variable interpolation function.
+   * @returns {{hasBody: boolean, bodyBase64: string|null, defaultContentType: string|null, textPreview: string}} Encoded request body payload.
+   * @example
+   * const payload = BodyEngine.buildRequestBodyPayload(
+   *   { mode: "raw", rawFormat: "json", raw: '{"ok":true}' },
+   *   {}
+   * );
    */
   function buildRequestBodyPayload(bodyState, envVars, interpolateFn) {
     const interp =

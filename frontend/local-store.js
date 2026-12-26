@@ -1,3 +1,21 @@
+/**
+ * @fileoverview Offline-first local storage for collections and requests.
+ *
+ * Manages persistence of local collections, requests, and offline preferences
+ * in `localStorage`, and builds selective payloads for syncing local items to
+ * a Postman cloud workspace.
+ *
+ * @example
+ * const LocalStore = require("./local-store.js");
+ * const data = LocalStore.loadLocalData(localStorage);
+ * const col = LocalStore.createLocalCollection(data, "My Local API");
+ * LocalStore.saveRequestToLocalCollection(data, col.id, {
+ *   name: "List Users",
+ *   method: "GET",
+ *   url: "http://localhost:3000/users",
+ * });
+ * LocalStore.saveLocalData(data, localStorage);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -5,9 +23,17 @@
     root.LocalStore = factory();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
+  /** @type {string} Storage key used in `localStorage`. */
   const STORAGE_KEY = "postman-lightweight.local-data.v1";
+  /** @type {string} Sentinel workspace ID representing the offline local workspace. */
   const LOCAL_WORKSPACE_ID = "__local__";
 
+  /**
+   * Create an empty default local store state object.
+   *
+   * @returns {{collections: Array<object>, environments: Record<string, object>|null, preferOffline: boolean}}
+   *   Fresh default local store payload.
+   */
   function createDefaultData() {
     return {
       collections: [],
@@ -16,6 +42,13 @@
     };
   }
 
+  /**
+   * Load local store data from storage, falling back to defaults if missing or corrupt.
+   *
+   * @param {Storage|null} [storage] - Storage implementation (defaults to `localStorage` if available).
+   * @returns {{collections: Array<object>, environments: Record<string, object>|null, preferOffline: boolean}}
+   *   Normalized local store data.
+   */
   function loadLocalData(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return createDefaultData();
     try {
@@ -32,6 +65,13 @@
     }
   }
 
+  /**
+   * Persist local store data to storage.
+   *
+   * @param {object} data - Local store state to serialize.
+   * @param {Storage|null} [storage] - Storage implementation (defaults to `localStorage` if available).
+   * @returns {boolean} `true` if persisted successfully, `false` otherwise.
+   */
   function saveLocalData(data, storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return false;
     try {
@@ -42,6 +82,16 @@
     }
   }
 
+  /**
+   * Create a new local collection and append it to `data.collections`.
+   *
+   * @param {{collections: Array<object>}} data - Local store state object (mutated in place).
+   * @param {string} name - Display name for the new collection.
+   * @returns {{id: string, name: string, $kind: string, isLocal: boolean, items: Array<object>}|null}
+   *   The created collection, or `null` if `name` is blank.
+   * @example
+   * const col = createLocalCollection(data, "Auth API");
+   */
   function createLocalCollection(data, name) {
     const trimmed = String(name || "").trim();
     if (!trimmed) return null;
@@ -57,6 +107,15 @@
     return col;
   }
 
+  /**
+   * Save (insert or update in-place by `id`) an HTTP request inside a local collection.
+   * Searches nested folders recursively when replacing an existing request.
+   *
+   * @param {{collections: Array<object>}} data - Local store state object.
+   * @param {string} collectionId - Target collection ID.
+   * @param {object} reqInput - Request fields (`id`, `name`, `method`, `url`, `headers`, `queryParams`, `body`, `auth`, `description`, `scripts`).
+   * @returns {object|null} The saved request item, or `null` if the collection is not found.
+   */
   function saveRequestToLocalCollection(data, collectionId, reqInput) {
     const col = data.collections.find((c) => c.id === collectionId);
     if (!col) return null;
@@ -101,6 +160,13 @@
     return item;
   }
 
+  /**
+   * Check whether there is any local collection or non-empty environment ready to sync.
+   *
+   * @param {{collections?: Array<object>}|null} data - Local store data.
+   * @param {Record<string, {vars?: Record<string, any>}>|null} environments - Map of local environments.
+   * @returns {boolean} `true` if at least one collection or environment variable exists.
+   */
   function hasSyncableLocalData(data, environments) {
     if (data && Array.isArray(data.collections) && data.collections.length > 0) {
       return true;
@@ -113,6 +179,19 @@
     return false;
   }
 
+  /**
+   * Build a selective sync payload containing only the user-selected collections and environments.
+   *
+   * @param {object} params - Sync selection options.
+   * @param {string} params.workspaceName - Target cloud workspace name.
+   * @param {string} [params.visibility="personal"] - Cloud workspace visibility.
+   * @param {Array<object>} [params.collections=[]] - Available local collections.
+   * @param {Array<string>} [params.selectedCollectionIds=[]] - IDs of collections to include.
+   * @param {Record<string, object>} [params.environments={}] - Available local environments keyed by ID.
+   * @param {Array<string>} [params.selectedEnvKeys=[]] - Keys of environments to include.
+   * @returns {{workspaceName: string, visibility: string, collections: Array<object>, environments: Array<object>}}
+   *   Normalized payload ready to send to the sync API.
+   */
   function buildSyncPayload({
     workspaceName,
     visibility = "personal",

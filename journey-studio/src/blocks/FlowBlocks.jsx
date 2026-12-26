@@ -1,3 +1,14 @@
+/**
+ * @fileoverview React Flow custom block components for the Postman Flows-style
+ * visual workflow builder ({@link FlowsStudio}).
+ *
+ * Defines 9 block types exported via {@link FLOW_NODE_TYPES}:
+ * `start`, `httpRequest`, `evaluate`, `display`, `condition`, `variable`,
+ * `delay`, `log`, and `annotation`. Each block receives standard React Flow
+ * node props `{ id, data, selected }` where `data._actions` provides host
+ * callbacks (`updateNodeData`, `duplicateNode`, `deleteNode`, etc.) and
+ * `data._runState` carries live execution status and outputs.
+ */
 import React, { useState } from "react";
 import { Handle, Position } from "@xyflow/react";
 import { BlockFloatingToolbar } from "./BlockFloatingToolbar.jsx";
@@ -44,6 +55,12 @@ function StatusBadge({ runState }) {
 /* ============================================================================
  * 1. START BLOCK (exact Postman Flows orange left accent bar)
  * ========================================================================== */
+/**
+ * Entry-point trigger block that seeds initial flow input variables.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function StartBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const inputs = Array.isArray(data.inputs) ? data.inputs : [];
@@ -151,6 +168,13 @@ export function StartBlock({ id, data, selected }) {
 /* ============================================================================
  * 2. HTTP REQUEST BLOCK (exact match to "Send POST Request to Echo")
  * ========================================================================== */
+/**
+ * HTTP request execution block supporting method, URL, headers, body, variable
+ * extraction, environment selection, and Success/Fail output handles.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function HttpRequestBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -460,6 +484,13 @@ export function HttpRequestBlock({ id, data, selected }) {
 /* ============================================================================
  * 3. EVALUATE BLOCK (exact match to Postman Flows Evaluate TS/FQL block)
  * ========================================================================== */
+/**
+ * Code and assertion evaluation block supporting TypeScript/JavaScript
+ * (`pm.test` / `pm.expect`) and FQL expressions over named block inputs.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function EvaluateBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -646,6 +677,13 @@ function isTestResultArray(val) {
   );
 }
 
+/**
+ * Output visualization block rendering live JSON trees, raw payloads, or
+ * formatted values received on its input handle.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function DisplayBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -825,6 +863,13 @@ export function DisplayBlock({ id, data, selected }) {
 /* ============================================================================
  * 5. IF / CONDITION BLOCK
  * ========================================================================== */
+/**
+ * Conditional branching (`If`) block routing execution to True or False
+ * output handles based on an expression or comparison rule.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function ConditionBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -895,6 +940,13 @@ export function ConditionBlock({ id, data, selected }) {
 /* ============================================================================
  * 6. CREATE / EXTRACT VARIABLE BLOCK (preserves random array pick!)
  * ========================================================================== */
+/**
+ * Variable assignment/lookup block (`Create Variable` / `Get Variable`) for
+ * reading or writing shared flow-scoped variables.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function VariableBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -1003,6 +1055,12 @@ export function VariableBlock({ id, data, selected }) {
 /* ============================================================================
  * 7. DELAY BLOCK
  * ========================================================================== */
+/**
+ * Timing block that pauses flow execution for a configurable duration in milliseconds.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function DelayBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -1049,6 +1107,13 @@ export function DelayBlock({ id, data, selected }) {
 /* ============================================================================
  * 8. LOG BLOCK
  * ========================================================================== */
+/**
+ * Console logging block that records evaluated expressions or messages to the
+ * Flows Studio execution log.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function LogBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const runState = data._runState;
@@ -1092,6 +1157,12 @@ export function LogBlock({ id, data, selected }) {
 /* ============================================================================
  * 9. ANNOTATION / TEXT BLOCK (from the 'T' tool on bottom dock)
  * ========================================================================== */
+/**
+ * Sticky-note text annotation block for documenting sections of a flow canvas.
+ *
+ * @param {{ id: string, data: object, selected?: boolean }} props
+ * @returns {JSX.Element}
+ */
 export function AnnotationBlock({ id, data, selected }) {
   const actions = useBlockActions(data);
   const updateData = (patch) => actions.updateNodeData?.(id, patch);
@@ -1121,6 +1192,11 @@ export function AnnotationBlock({ id, data, selected }) {
   );
 }
 
+/**
+ * React Flow `nodeTypes` registry mapping block type keys to their components.
+ *
+ * @type {Record<string, React.ComponentType<{ id: string, data: object, selected?: boolean }>>}
+ */
 export const FLOW_NODE_TYPES = {
   start: StartBlock,
   httpRequest: HttpRequestBlock,

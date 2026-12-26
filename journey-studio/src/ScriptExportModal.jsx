@@ -1,5 +1,21 @@
+/**
+ * @fileoverview Modal dialog for previewing, copying, exporting, and syncing
+ * auto-generated Postman test scripts and v2.1 collections from a Journey Studio flow.
+ */
 import React, { useMemo, useState } from "react";
 
+/**
+ * Displays generated collection-level scripts, per-request `pm.test` scripts, and
+ * full Postman v2.1 JSON, with actions to copy, download, save locally, or sync to
+ * Postman Cloud.
+ *
+ * @param {object} props
+ * @param {object} props.journey - Active journey model (name, nodes, edges, variables).
+ * @param {object} props.engine - `JourneyEngine` / `FlowsEngine` instance providing script/collection builders.
+ * @param {object} [props.host] - Host bridge (`saveGeneratedCollection`, `saveAndSyncToPostman`).
+ * @param {() => void} props.onClose - Callback invoked when the modal is dismissed.
+ * @returns {JSX.Element}
+ */
 export function ScriptExportModal({ journey, engine, host, onClose }) {
   const [collectionName, setCollectionName] = useState(journey.name || "API Journey Collection");
   const [activeTab, setActiveTab] = useState("overall");

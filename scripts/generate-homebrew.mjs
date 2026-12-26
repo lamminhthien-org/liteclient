@@ -1,4 +1,21 @@
 #!/usr/bin/env node
+/**
+ * @fileoverview Homebrew Cask (macOS) and Formula (Linux) generator for LiteClient releases.
+ *
+ * Renders `Casks/liteclient.rb` and `Formula/liteclient.rb` under `--out-dir`
+ * using release version metadata and SHA-256 checksums for macOS DMG and Linux
+ * AppImage release artifacts.
+ *
+ * @usage
+ *   node scripts/generate-homebrew.mjs \
+ *     --version <X.Y.Z> \
+ *     --out-dir <path> \
+ *     --macos-arm64-sha256 <sha256> \
+ *     --macos-x64-sha256 <sha256> \
+ *     --linux-amd64-sha256 <sha256> \
+ *     --linux-arm64-sha256 <sha256> \
+ *     [--asset-version <X.Y.Z>] [--tag <vX.Y.Z>] [--repo <owner/repo>]
+ */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -106,6 +123,12 @@ end
 `;
 }
 
+/**
+ * CLI entry point that validates required release flags and writes both
+ * `Casks/liteclient.rb` and `Formula/liteclient.rb` to `--out-dir`.
+ *
+ * @returns {void}
+ */
 function main() {
   const args = parseArgs(process.argv);
   const version = requireArg(args, "version").replace(/^v/, "");

@@ -1,3 +1,9 @@
+//! Git repository operations for version-controlling Postman collections on disk.
+//!
+//! Shells out to the system `git` binary via `tokio::process::Command` to inspect
+//! repository state, initialize or clone a repo, export/import collection JSON
+//! files under `collections/`, commit/push changes, and pull from `origin`.
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,30 +12,45 @@ use std::process::Output;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+/// Snapshot of a local directory's Git repository state and recent history.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitStatusInfo {
+    /// `true` if `repo_path` is inside a valid Git working tree.
     pub is_git_repo: bool,
+    /// Trimmed filesystem path inspected.
     pub repo_path: String,
+    /// Active branch name (or `"HEAD"` when detached; empty if not a repo).
     pub branch: String,
+    /// Configured `origin` remote URL, if any.
     pub remote_url: Option<String>,
+    /// Output lines from `git status --porcelain`.
     pub changed_files: Vec<String>,
+    /// Up to 10 recent commits from `git log -n 10 --oneline`.
     pub recent_commits: Vec<String>,
+    /// `true` if `git --version` succeeded on the host machine.
     pub git_available: bool,
 }
 
+/// A serialized Postman collection JSON file exchanged with a Git repository.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCollectionFile {
+    /// File name (e.g. `"my-api.postman_collection.json"`).
     pub filename: String,
+    /// Raw UTF-8 JSON content of the collection file.
     pub content: String,
 }
 
+/// Outcome of a [`git_commit_and_push`] invocation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCommitResult {
+    /// `true` if a new commit was created (`false` when working tree was clean).
     pub committed: bool,
+    /// `true` if the commit was pushed to the remote.
     pub pushed: bool,
+    /// Combined stdout/stderr output from `git commit` (and `git push`, if requested).
     pub output: String,
 }
 
@@ -109,6 +130,7 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Inspects `repo_path` and returns its [`GitStatusInfo`] (branch, remote, dirty files, recent commits).
 pub async fn git_status(repo_path: String) -> Result<GitStatusInfo, String> {
     let repo_path = repo_path.trim().to_string();
     if repo_path.is_empty() {
@@ -194,6 +216,8 @@ pub async fn git_status(repo_path: String) -> Result<GitStatusInfo, String> {
     })
 }
 
+/// Clones `remote_url` into `repo_path` (if missing or empty) or initializes a new Git repo
+/// and configures `origin` if `remote_url` is provided.
 pub async fn git_init_or_clone(
     repo_path: String,
     remote_url: Option<String>,
@@ -279,6 +303,9 @@ pub async fn git_init_or_clone(
     git_status(repo_path).await
 }
 
+/// Writes each [`GitCollectionFile`] under `<repo_path>/collections/` with sanitized `.json` filenames.
+///
+/// Returns the relative paths written (e.g. `collections/users.json`).
 pub async fn git_export_collections(
     repo_path: String,
     collections: Vec<GitCollectionFile>,
@@ -304,6 +331,8 @@ pub async fn git_export_collections(
     Ok(written)
 }
 
+/// Reads all `.json` files from `<repo_path>/collections/` and any top-level
+/// `*.postman_collection.json` files in `repo_path`, sorted by filename.
 pub async fn git_import_collections(repo_path: String) -> Result<Vec<GitCollectionFile>, String> {
     let repo_path = repo_path.trim().to_string();
     if repo_path.is_empty() {
@@ -366,6 +395,7 @@ pub async fn git_import_collections(repo_path: String) -> Result<Vec<GitCollecti
     Ok(results)
 }
 
+/// Stages all changes (`git add -A`), commits with `message`, and optionally pushes to `origin`.
 pub async fn git_commit_and_push(
     repo_path: String,
     message: String,
@@ -438,6 +468,7 @@ pub async fn git_commit_and_push(
     })
 }
 
+/// Runs `git pull` (or `git pull origin <branch>`) in `repo_path` and returns command output.
 pub async fn git_pull(repo_path: String, branch: Option<String>) -> Result<String, String> {
     let repo_path = repo_path.trim().to_string();
     if repo_path.is_empty() {

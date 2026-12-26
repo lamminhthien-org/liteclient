@@ -1,4 +1,22 @@
 #!/usr/bin/env node
+/**
+ * @fileoverview Cross-platform Tauri v2 desktop bundle builder for LiteClient.
+ *
+ * Detects the host OS (macOS, Windows, or Linux), selects appropriate default
+ * installer bundle formats (`app,dmg`, `nsis,msi`, or `appimage[,deb][,rpm]`),
+ * resolves the Tauri CLI binary (`node_modules/.bin/tauri`, `cargo tauri`, or
+ * `npx @tauri-apps/cli@2`), and runs `tauri build`.
+ *
+ * @usage
+ *   node scripts/build-bundle.mjs [options] [-- <extra tauri build flags>]
+ *   npm run build:bundle
+ *
+ * @flags
+ *   --dry-run              Print the detected OS, bundles, and command without building.
+ *   --bundles, -b <list>   Override default OS bundle targets (e.g. `--bundles dmg`).
+ *   --debug, -d            Build with the Cargo debug profile instead of release.
+ *   --target, -t <triple>  Cross-compile for a specific Rust target triple.
+ */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -64,6 +82,12 @@ function resolveTauriCommand() {
   return { cmd: npxCmd, prefixArgs: ["--yes", "@tauri-apps/cli@2"] };
 }
 
+/**
+ * Parses CLI flags, resolves the Tauri CLI and platform bundle targets, and
+ * executes `tauri build` (or prints the planned command when `--dry-run` is set).
+ *
+ * @returns {void}
+ */
 function main() {
   const rawArgs = process.argv.slice(2);
   const dryRun = rawArgs.includes("--dry-run");

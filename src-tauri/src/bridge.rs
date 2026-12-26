@@ -1,5 +1,12 @@
+//! Webview initialization script builder for the LiteClient JS bridge.
+//!
+//! Embeds `bridge/postman-bridge.js` at compile time and prepends a serialized
+//! [`ProxyConfig`] payload so the injected bridge starts with the active proxy
+//! settings immediately on page load.
+
 use crate::proxy::ProxyConfig;
 
+/// Compile-time embedded source of `bridge/postman-bridge.js`.
 pub const BRIDGE_SCRIPT_SOURCE: &str = include_str!("../../bridge/postman-bridge.js");
 
 /// Builds the full initialization script injected into every frame of the Postman Web webview.

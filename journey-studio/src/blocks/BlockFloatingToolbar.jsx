@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Floating quick-action toolbar displayed above a selected block
+ * node in the Flows Studio canvas.
+ */
 import React, { useState } from "react";
 
 const ACCENT_COLORS = [
@@ -10,6 +14,22 @@ const ACCENT_COLORS = [
   { id: "red", label: "Red", hex: "#f87171" },
 ];
 
+/**
+ * Renders quick-action controls (inspect, accent color picker, enable/disable,
+ * duplicate, and delete) for a Flows Studio block node.
+ *
+ * @param {object} props
+ * @param {string} props.nodeId - ID of the target React Flow node.
+ * @param {boolean} [props.disabled] - Whether the block is currently bypassed during execution.
+ * @param {string | null} [props.accentColor] - Active hex accent color or `null` for default.
+ * @param {(nodeId: string) => void} [props.onDuplicate] - Duplicates the block on the canvas.
+ * @param {(nodeId: string) => void} [props.onToggleDisable] - Toggles the block's disabled state.
+ * @param {(nodeId: string, hex: string | null) => void} [props.onChangeColor] - Updates the block accent color.
+ * @param {(nodeId: string) => void} [props.onOpenInspector] - Opens the side inspector for this block.
+ * @param {(nodeId: string) => void} [props.onDelete] - Deletes the block from the canvas.
+ * @param {boolean} [props.canDelete=true] - Whether the delete button is shown (false for Start block).
+ * @returns {JSX.Element}
+ */
 export function BlockFloatingToolbar({
   nodeId,
   disabled,

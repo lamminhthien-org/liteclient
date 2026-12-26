@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Custom React Flow node component representing a single HTTP API step
+ * in the Journey Studio canvas.
+ */
 import React from "react";
 import { Handle, Position } from "@xyflow/react";
 
@@ -9,6 +13,15 @@ const METHOD_COLORS = {
   DELETE: "#ff5c6c",
 };
 
+/**
+ * Renders an HTTP API step card with method badge, URL preview, variable extraction
+ * chips, live execution status pill, and left/right React Flow connection handles.
+ *
+ * @param {object} props
+ * @param {object} props.data - Step node data (`method`, `name`, `url`, `extractions`, `_runState`).
+ * @param {boolean} [props.selected] - Whether the node is currently selected on the canvas.
+ * @returns {JSX.Element}
+ */
 export function ApiStepNode({ data, selected }) {
   const method = String(data.method || "GET").toUpperCase();
   const methodColor = METHOD_COLORS[method] || "#939db2";

@@ -1,3 +1,20 @@
+/**
+ * @fileoverview Postman Collection v2.1.0 exporter.
+ *
+ * Converts internal/native Postman Lightweight collections, folders, requests,
+ * URLs, headers, bodies, auth configs, variables, and scripts into valid
+ * Postman Collection v2.1.0 JSON objects and formatted JSON strings.
+ *
+ * @example
+ * // Node.js
+ * const ExportCollection = require("./export-collection.js");
+ * const json = ExportCollection.formatCollectionJson(myCollection);
+ * const filename = ExportCollection.buildExportFilename(myCollection.name);
+ *
+ * @example
+ * // Browser global
+ * const v21 = window.ExportCollection.convertCollectionToPostmanV21(myCollection);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -8,6 +25,15 @@
   const POSTMAN_V21_SCHEMA =
     "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
 
+  /**
+   * Sanitize a string into a lowercase, hyphen-separated filename stem.
+   *
+   * @param {string} name - Raw collection or file name.
+   * @param {string} [fallback="collection"] - Fallback stem when `name` has no alphanumeric characters.
+   * @returns {string} Sanitized filename stem.
+   * @example
+   * sanitizeFilename("Users API (v2.1)!"); // => "users-api-v2-1"
+   */
   function sanitizeFilename(name, fallback = "collection") {
     const cleaned = String(name || "")
       .toLowerCase()
@@ -16,10 +42,24 @@
     return cleaned || fallback;
   }
 
+  /**
+   * Build a `.postman_collection.json` filename from a collection name.
+   *
+   * @param {string} name - Collection name.
+   * @returns {string} Safe export filename ending in `.postman_collection.json`.
+   * @example
+   * buildExportFilename("Payments API"); // => "payments-api.postman_collection.json"
+   */
   function buildExportFilename(name) {
     return `${sanitizeFilename(name)}.postman_collection.json`;
   }
 
+  /**
+   * Extract plain description text from either a string or a Postman `{ content: string }` object.
+   *
+   * @param {string|{ content?: string }|null|undefined} desc - Raw description field.
+   * @returns {string} Description text, or empty string if absent.
+   */
   function extractDescriptionText(desc) {
     if (!desc) return "";
     if (typeof desc === "string") return desc;
@@ -82,6 +122,16 @@
     return [];
   }
 
+  /**
+   * Convert a URL string or Postman URL object (plus optional explicit query parameters)
+   * into a structured Postman v2.1 URL object while preserving `{{variable}}` tokens.
+   *
+   * @param {string|Object} rawUrl - URL string or partial URL object.
+   * @param {Array<Object>|Record<string, *>|null} [explicitQueryParams=null] - Optional query params to attach/merge.
+   * @returns {Object} Postman v2.1 URL object (`{ raw, protocol?, host?, port?, path?, query?, hash? }`).
+   * @example
+   * buildPostmanUrl("https://api.example.com/users", [{ key: "page", value: "2" }]);
+   */
   function buildPostmanUrl(rawUrl, explicitQueryParams = null) {
     let raw = "";
     let existingQuery = [];
@@ -175,6 +225,14 @@
     return urlObj;
   }
 
+  /**
+   * Normalize request headers from an array of header objects or a key-value map
+   * into Postman v2.1 `header` array format.
+   *
+   * @param {Array<Object>|Record<string, *>|null|undefined} rawHeaders - Raw headers.
+   * @returns {Array<{ key: string, value: string, type: string, disabled?: boolean, description?: string }>}
+   *   Postman v2.1 header entries.
+   */
   function buildPostmanHeaders(rawHeaders) {
     if (!rawHeaders) return [];
     if (Array.isArray(rawHeaders)) {
@@ -225,6 +283,14 @@
     );
   }
 
+  /**
+   * Convert a request body (raw string, raw object, form-data, urlencoded, GraphQL, or binary)
+   * into a Postman v2.1 `body` object.
+   *
+   * @param {string|Object|null|undefined} rawBody - Raw body value or structured body descriptor.
+   * @param {Array<Object>} [headers] - Normalized headers used for Content-Type language inference.
+   * @returns {Object|undefined} Postman v2.1 body object, or `undefined` when empty/none.
+   */
   function buildPostmanBody(rawBody, headers) {
     if (!rawBody) return undefined;
 
@@ -350,6 +416,13 @@
     };
   }
 
+  /**
+   * Convert an auth configuration (AuthEngine config object or Postman v2.1 array format)
+   * into a Postman v2.1 `auth` object. Returns `undefined` for `inherit` or missing auth.
+   *
+   * @param {Object|null|undefined} rawAuth - Raw auth descriptor.
+   * @returns {Object|undefined} Postman v2.1 auth object, or `undefined` if inherited/absent.
+   */
   function buildPostmanAuth(rawAuth) {
     if (!rawAuth || typeof rawAuth !== "object") return undefined;
     const type = String(rawAuth.type || "").trim();
@@ -402,6 +475,14 @@
     return "";
   }
 
+  /**
+   * Convert `scripts` (v3 object/array) or `event` (v2.1 array) on a collection or item
+   * into Postman v2.1 `event` entries (`prerequest` and `test`).
+   *
+   * @param {Object|null|undefined} item - Collection, folder, or request item.
+   * @returns {Array<{ listen: "prerequest"|"test", script: { type: string, exec: string[] } }>}
+   *   Postman v2.1 event array.
+   */
   function buildPostmanEvents(item) {
     if (!item || typeof item !== "object") return [];
     let beforeRequest = "";
@@ -462,6 +543,13 @@
     return events;
   }
 
+  /**
+   * Normalize collection variables from an array or key-value map into Postman v2.1 `variable` entries.
+   *
+   * @param {Array<Object>|Record<string, *>|null|undefined} rawVars - Raw variables.
+   * @returns {Array<{ key: string, value: string, type: string, disabled?: boolean, description?: string }>}
+   *   Postman v2.1 variable array.
+   */
   function buildPostmanVariables(rawVars) {
     if (!rawVars) return [];
     if (Array.isArray(rawVars)) {
@@ -491,6 +579,12 @@
     return [];
   }
 
+  /**
+   * Recursively count the number of requests and folders in an exported Postman v2.1 `item` tree.
+   *
+   * @param {Array<Object>} items - Exported Postman v2.1 items array.
+   * @returns {{ requests: number, folders: number }} Total request and folder counts.
+   */
   function countExportStats(items) {
     let requests = 0;
     let folders = 0;
@@ -507,6 +601,15 @@
     return { requests, folders };
   }
 
+  /**
+   * Convert a single internal folder or HTTP request item into a Postman v2.1 item.
+   *
+   * @param {Object} item - Internal folder or request item.
+   * @param {Object} [options={}] - Conversion options.
+   * @param {Record<string, { auth?: Object, description?: string }>} [options.requestOverrides]
+   *   Per-request overrides keyed by item `id`.
+   * @returns {Object|null} Postman v2.1 folder/request item, or `null` for invalid input.
+   */
   function convertItemToPostmanV21(item, options = {}) {
     if (!item || typeof item !== "object") return null;
 
@@ -575,6 +678,15 @@
     return exported;
   }
 
+  /**
+   * Convert a collection object into a complete Postman Collection v2.1.0 JSON structure.
+   *
+   * @param {Object} collection - Internal or Postman-shaped collection object.
+   * @param {Object} [overrides={}] - Optional overrides for `name`, `description`, `auth`, `variables`, `events`, and `requestOverrides`.
+   * @returns {Object} Postman Collection v2.1.0 object (`{ info, item, auth?, variable?, event? }`).
+   * @example
+   * const v21 = convertCollectionToPostmanV21(col, { name: "Exported API" });
+   */
   function convertCollectionToPostmanV21(collection, overrides = {}) {
     const col = collection && typeof collection === "object" ? collection : {};
     const name = String(overrides.name ?? col.name ?? "Exported Collection").trim() || "Exported Collection";
@@ -623,6 +735,13 @@
     return result;
   }
 
+  /**
+   * Convert a collection to Postman Collection v2.1.0 format and serialize it as pretty-printed JSON.
+   *
+   * @param {Object} collection - Collection object to export.
+   * @param {Object} [overrides={}] - Optional overrides forwarded to {@link convertCollectionToPostmanV21}.
+   * @returns {string} Pretty-printed JSON string (2-space indentation).
+   */
   function formatCollectionJson(collection, overrides = {}) {
     return JSON.stringify(convertCollectionToPostmanV21(collection, overrides), null, 2);
   }

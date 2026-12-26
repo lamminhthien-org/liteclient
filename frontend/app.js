@@ -1,3 +1,31 @@
+/**
+ * @fileoverview Main frontend controller for **LiteClient** (Postman CLI Wrapper).
+ *
+ * Orchestrates the entire desktop UI inside a self-executing IIFE, connecting
+ * DOM views and user interactions to:
+ * - **Tauri IPC (`window.__TAURI__.core.invoke`)**: Native Rust HTTP proxy
+ *   (`proxy_request`), Postman CLI commands (`cli_status`, `list_workspaces`,
+ *   `list_collections`, `get_collection`, `update_collection`, environments,
+ *   sync, install/login/logout), embedded demo server, and Git collection sync.
+ * - **Modular Frontend Engines (`window.*`)**: `ScriptsEngine`, `BodyEngine`,
+ *   `AuthEngine`, `DocsEngine`, `LocalStore`, `CloudCache`, `ExportCollection`,
+ *   `ImportCollection`, `CollectionOps`, `CollectionRunner`, `PostmanTabDirty`,
+ *   `PostmanTabHistory`, `ScriptTemplates`, `ScriptEditorEngine`,
+ *   `ResponseHistory`, `FlowsEngine`, and the React Flow `FlowsStudio` bundle.
+ *
+ * # Major Feature Regions
+ * 1. State Initialization, Engine Imports & DOM References
+ * 2. Request Body, Query Params & Response Rendering
+ * 3. CLI Precheck, Workspace/Collection/Environment Loading & Caching
+ * 4. Sidebar Tree, Multi-Tab Manager & Request History
+ * 5. Environment & Collection Variables, Auth & Documentation Editors
+ * 6. Variable Token Highlighting, Hover Inspector & Autocomplete
+ * 7. Request Execution (`sendRequest`), Test Results & Console Logs
+ * 8. Flows / Journey Studio Host Bridge (`createFlowsHost`)
+ * 9. Cloud Sync, Collection Export & Script Editor / Visual Builder
+ * 10. Theme Switcher, Context Menus, Collection Modals & Collection Runner
+ * 11. Sidebars, Code Snippets, Git Resources, Import & App Bootstrap
+ */
 (() => {
   const invoke =
     window.__TAURI__?.core?.invoke ||
@@ -405,6 +433,10 @@
   function getActiveTab() {
     return state.openTabs.find((t) => t.id === state.activeTabId) || null;
   }
+
+  // ==========================================================================
+  // Request Body, Query Params & Response Rendering
+  // ==========================================================================
 
   function ensureTabBody(tab) {
     if (!tab) return bodyEngine.createEmptyBodyState();
@@ -1101,6 +1133,10 @@
     els.welcomeScreen.classList.remove("hidden");
   }
 
+  // ==========================================================================
+  // CLI Precheck, Workspaces, Collections & Cloud Environments Loading
+  // ==========================================================================
+
   async function runPrecheck({ autoEnter = false } = {}) {
     els.recheckBtn.disabled = true;
     els.continueBtn.disabled = true;
@@ -1779,6 +1815,10 @@
     }
     return frag;
   }
+
+  // ==========================================================================
+  // Sidebar Tree, Multi-Tab Bar, Tab Switcher & Request History
+  // ==========================================================================
 
   function renderTree() {
     const query = state.filterText.trim().toLowerCase();
@@ -2542,6 +2582,10 @@
 
   const cloudEnvSyncTimers = new Map();
   const cloudColVarsSyncTimers = new Map();
+
+  // ==========================================================================
+  // Environment & Collection Variables Management
+  // ==========================================================================
 
   function scheduleCloudEnvironmentSync(env) {
     if (!env || !env.isCloud || !env.id || !isCloudWorkspaceActive() || !invoke) return;
@@ -3435,6 +3479,10 @@
     }
   }
 
+  // ==========================================================================
+  // Variable Token Highlighting, Hover Inspector & Autocomplete
+  // ==========================================================================
+
   function syncUrlHighlightScroll() {
     if (!els.reqUrlHighlight || !els.reqUrl) return;
     els.reqUrlHighlight.style.transform = `translateX(${-els.reqUrl.scrollLeft}px)`;
@@ -3810,6 +3858,10 @@
       els.resConsoleLog.textContent = logs.join("\n");
     }
   }
+
+  // ==========================================================================
+  // HTTP Request Execution, Test Assertions & Console Output
+  // ==========================================================================
 
   async function sendRequest() {
     const rawUrl = els.reqUrl.value.trim();
@@ -4370,6 +4422,10 @@
   const flowsStudioViewEl = document.getElementById("flows-studio-view");
   let flowsMounted = false;
 
+  // ==========================================================================
+  // Flows / Journey Studio Host Bridge
+  // ==========================================================================
+
   function createFlowsHost() {
     return {
       getWorkspaceCollections() {
@@ -4743,6 +4799,10 @@
       saveRequestTab(getActiveTab());
     });
   }
+
+  // ==========================================================================
+  // Cloud Sync & Collection Export Modals
+  // ==========================================================================
 
   function openSyncModal() {
     if (!els.syncModal) return;
@@ -5382,6 +5442,10 @@
       }, 1200);
     }
   }
+
+  // ==========================================================================
+  // Script Editor, Contracts, Templates & Visual Script Builder
+  // ==========================================================================
 
   function getActiveScriptEditor() {
     return state.activeScriptSubtab === "after" ? els.reqScriptAfter : els.reqScriptBefore;
@@ -6388,6 +6452,10 @@
     els.bodyGqlVarsBackdrop.scrollTop = els.bodyGqlVars.scrollTop;
     els.bodyGqlVarsBackdrop.scrollLeft = els.bodyGqlVars.scrollLeft;
   });
+
+  // ==========================================================================
+  // Theme Switcher & Collection Storage / Cloud Sync Helpers
+  // ==========================================================================
 
   function initThemeSwitcher() {
     const themeApi = window.PostmanTheme;
@@ -8229,6 +8297,10 @@
 
   wireCollectionRunnerEvents();
 
+  // ==========================================================================
+  // Sidebars, Code Snippet Generator & Resizers
+  // ==========================================================================
+
   function initSidebarsAndCodeSnippet() {
     const snippetEngine = window.PostmanCodeSnippetEngine || null;
     const leftSidebar = document.getElementById("left-sidebar");
@@ -9307,6 +9379,10 @@
     document.getElementById("git-commit-btn")?.addEventListener("click", () => handleGitCommit(false));
     document.getElementById("git-push-btn")?.addEventListener("click", () => handleGitCommit(true));
   }
+
+  // ==========================================================================
+  // Response Body Search & Application Bootstrap
+  // ==========================================================================
 
   function initBodySearch() {
     function openSearch(target) {

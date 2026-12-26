@@ -1,3 +1,22 @@
+/**
+ * @fileoverview Visual API Journey execution, extraction, assertion, and Postman export engine.
+ *
+ * Supports DAG topological ordering of journey steps, `{{variable}}` template interpolation,
+ * response value extraction (exact, random, first, last, index, header, status), response path
+ * discovery, step assertions, async multi-step execution, Postman post-response script
+ * generation, LocalStore / Postman v2.1 collection export, built-in demo journeys, and
+ * `localStorage` persistence.
+ *
+ * @example
+ * // Node.js
+ * const JourneyEngine = require("./journey-engine.js");
+ * const journey = JourneyEngine.createSocialDemoJourney("http://127.0.0.1:4010");
+ * const summary = await JourneyEngine.runJourney({ journey, sendRequest });
+ *
+ * @example
+ * // Browser global
+ * const journeys = window.JourneyEngine.loadJourneys();
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -9,6 +28,13 @@
 
   const STORAGE_KEY = "postman-lightweight.api-journeys.v1";
 
+  /**
+   * Replace `{{varName}}` placeholders in a string using `vars`, leaving unknown keys intact.
+   *
+   * @param {*} text - Template string (non-strings are returned unchanged).
+   * @param {Record<string, *>|null|undefined} vars - Variable lookup map.
+   * @returns {*} Interpolated string or original non-string value.
+   */
   function interpolateTemplate(text, vars) {
     if (typeof text !== "string") return text;
     if (!vars || typeof vars !== "object") return text;
@@ -20,6 +46,14 @@
     });
   }
 
+  /**
+   * Parse a dot/bracket JSON path string (e.g. `"$.posts[0].title"`) into property/index tokens.
+   *
+   * @param {string} path - JSON path expression.
+   * @returns {Array<string|number>} Ordered path segments (numbers for array indices, `"*"` for wildcard).
+   * @example
+   * splitPath("$.posts[0].id"); // => ["posts", 0, "id"]
+   */
   function splitPath(path) {
     if (!path || typeof path !== "string") return [];
     const tokens = [];
@@ -34,6 +68,13 @@
     return tokens;
   }
 
+  /**
+   * Safely read a nested value from an object/array using a dot/bracket path expression.
+   *
+   * @param {*} obj - Root value to traverse.
+   * @param {string} path - Path expression (empty, `"$"`, or `"."` returns `obj`).
+   * @returns {*} Resolved value, or `undefined` if any segment is missing.
+   */
   function getByPath(obj, path) {
     if (obj === null || obj === undefined) return undefined;
     if (!path || path === "$" || path === ".") return obj;
@@ -70,11 +111,12 @@
 
   /**
    * Extract a value from an API response using an extraction rule.
-   * rule = {
-   *   id, variableName, source: "body" | "header" | "status",
-   *   mode: "exact" | "random" | "first" | "last" | "index",
-   *   path, arrayPath, itemPath, index
-   * }
+   *
+   * @param {Object} response - Normalized response `{ status, headers, json?, body? }`.
+   * @param {Object} rule - Extraction rule (`{ variableName, source?, mode?, path?, arrayPath?, itemPath?, index? }`).
+   * @param {function(): number} [randomFn=Math.random] - RNG function for `mode: "random"`.
+   * @returns {{ ok: boolean, value?: string, rawValue?: *, pickedIndex?: number, arrayLength?: number, error?: string }}
+   *   Extraction outcome.
    */
   function extractValueByRule(response, rule, randomFn = Math.random) {
     if (!rule || !rule.variableName) {
@@ -153,6 +195,10 @@
   /**
    * Discover inspectable JSON paths (both exact scalar paths and array-item paths)
    * so the UI can let users click any property to extract or randomly pick from an array.
+   *
+   * @param {*} data - Sample JSON response data.
+   * @param {number} [maxDepth=4] - Maximum recursion depth.
+   * @returns {{ exact: Array<Object>, arrayItems: Array<Object> }} Discovered scalar and array-item paths.
    */
   function discoverResponsePaths(data, maxDepth = 4) {
     const exact = [];
@@ -229,8 +275,14 @@
   /**
    * Topologically sort journey nodes according to directed edges.
    * When edges exist, only connected workflow nodes are included (isolated scratch nodes
-   * sitting unwired on the canvas are skipped unless includeIsolated is true), and connected
-   * chains are followed depth-first so a flow completes end-to-end without jumping prematurely.
+   * sitting unwired on the canvas are skipped unless `options.includeIsolated` is true), and
+   * connected chains are followed depth-first so a flow completes end-to-end without jumping prematurely.
+   *
+   * @param {Array<Object>} [nodes=[]] - Journey step nodes.
+   * @param {Array<{ source: string, target: string }>} [edges=[]] - Directed edges between node IDs.
+   * @param {Object} [options={}] - Ordering options.
+   * @param {boolean} [options.includeIsolated=false] - Include unconnected nodes even when edges exist.
+   * @returns {Array<Object>} Ordered journey nodes.
    */
   function orderJourneyNodes(nodes = [], edges = [], options = {}) {
     const includeIsolated = Boolean(options.includeIsolated);
@@ -328,6 +380,14 @@
     return out;
   }
 
+  /**
+   * Evaluate a journey node's assertions against a normalized HTTP response.
+   * Defaults to a `status-ok` (2xx) check when the node defines no explicit assertions.
+   *
+   * @param {Object} node - Journey node containing `data.assertions`.
+   * @param {{ status: number, json?: * }} response - Normalized response object.
+   * @returns {Array<{ label: string, passed: boolean, error: string|null }>} Per-assertion outcomes.
+   */
   function evaluateAssertions(node, response) {
     const assertions = Array.isArray(node.data?.assertions) && node.data.assertions.length > 0
       ? node.data.assertions
@@ -372,7 +432,28 @@
   }
 
   /**
-   * Execute an entire API Journey step by step.
+   * Execute an entire API Journey step by step, interpolating variables, running assertions,
+   * extracting variables into shared state, and emitting lifecycle events.
+   *
+   * @param {Object} params - Execution parameters.
+   * @param {Object} params.journey - Journey definition `{ nodes, edges, variables? }`.
+   * @param {Record<string, *>} [params.initialVars={}] - Initial variables overriding `journey.variables`.
+   * @param {function({ method: string, url: string, headers: Object, body: string|null }): Promise<Object>} params.sendRequest
+   *   Async transport function that executes a single HTTP request.
+   * @param {function(Object): void} [params.onEvent] - Optional lifecycle event callback (`step-start`, `step-complete`, `step-delay`, `step-error`, `journey-complete`).
+   * @param {function(): number} [params.randomFn=Math.random] - RNG function for random extractions.
+   * @param {boolean} [params.stopOnError=true] - Halt execution on the first failed step or transport error.
+   * @param {number} [params.stepDelayMs=0] - Delay in milliseconds between consecutive steps.
+   * @returns {Promise<{
+   *   ok: boolean,
+   *   totalSteps: number,
+   *   executedSteps: number,
+   *   passedSteps: number,
+   *   failedSteps: number,
+   *   durationMs: number,
+   *   finalVars: Record<string, *>,
+   *   steps: Array<Object>
+   * }>} Journey run summary.
    */
   async function runJourney({
     journey,
@@ -574,7 +655,12 @@
   }
 
   /**
-   * Generate idiomatic Postman post-response test script for a single journey step.
+   * Generate an idiomatic Postman post-response test script for a single journey step,
+   * including `pm.test` assertions, variable extractions, and `postman.setNextRequest(...)`.
+   *
+   * @param {Object} node - Current journey step node.
+   * @param {Object|null} [nextNode=null] - Next step node in execution order, or `null` for the final step.
+   * @returns {string} Generated JavaScript post-response script.
    */
   function generateStepPostResponseScript(node, nextNode = null) {
     const data = node.data || {};
@@ -725,7 +811,10 @@
   }
 
   /**
-   * Generate a collection-level overview script (for Postman Collection > Scripts > Post-response).
+   * Generate a collection-level overview test script (for Postman Collection > Scripts > Post-response).
+   *
+   * @param {Object} journey - Journey definition.
+   * @returns {string} Generated collection-level JavaScript test script.
    */
   function generateCollectionLevelScript(journey) {
     const ordered = orderJourneyNodes(journey.nodes || [], journey.edges || []);
@@ -749,7 +838,11 @@
   }
 
   /**
-   * Build a postman-lightweight LocalStore collection from a Journey.
+   * Build a postman-lightweight LocalStore collection from a Journey, including generated
+   * post-response scripts and initial/extracted collection variables.
+   *
+   * @param {Object} journey - Journey definition.
+   * @returns {Object} Native LocalStore collection object.
    */
   function buildLocalCollectionFromJourney(journey) {
     const ordered = orderJourneyNodes(journey.nodes || [], journey.edges || []);
@@ -818,6 +911,9 @@
 
   /**
    * Build a standard Postman Collection v2.1.0 JSON object ready for import or Newman/Postman CLI.
+   *
+   * @param {Object} journey - Journey definition.
+   * @returns {Object} Postman Collection v2.1.0 JSON object.
    */
   function buildPostmanV21CollectionFromJourney(journey) {
     const localCol = buildLocalCollectionFromJourney(journey);
@@ -899,8 +995,11 @@
   }
 
   /**
-   * Built-in example Social Feed API Journey matching the user's scenario:
-   * Login -> List Posts -> Random Post Detail -> Like -> Comment -> Share -> Logout
+   * Create the built-in Social Feed demo journey:
+   * Login -> List Posts -> Random Post Detail -> Like -> Comment -> Share -> Logout.
+   *
+   * @param {string} [baseUrl="http://127.0.0.1:4010"] - Demo server base URL.
+   * @returns {Object} Demo journey definition.
    */
   function createSocialDemoJourney(baseUrl = "http://127.0.0.1:4010") {
     const id = `journey-social-demo-${Date.now()}`;
@@ -1071,8 +1170,11 @@
   }
 
   /**
-   * Built-in JSONPlaceholder API Journey covering all core REST operations:
-   * List Posts -> Get Post -> Nested Comments -> Filter Comments -> Create -> Update (PUT) -> Patch -> Delete
+   * Create the built-in JSONPlaceholder demo journey covering core REST operations:
+   * List Posts -> Get Post -> Nested Comments -> Filter Comments -> Create -> Update (PUT) -> Patch -> Delete.
+   *
+   * @param {string} [baseUrl="https://jsonplaceholder.typicode.com"] - API base URL.
+   * @returns {Object} Demo journey definition.
    */
   function createJsonPlaceholderDemoJourney(baseUrl = "https://jsonplaceholder.typicode.com") {
     const id = `journey-jsonplaceholder-demo-${Date.now()}`;
@@ -1272,6 +1374,12 @@
     };
   }
 
+  /**
+   * Load persisted journeys from a Storage-compatible object (defaults to browser `localStorage`).
+   *
+   * @param {Storage|null} [storage] - Storage backend with `getItem(key)`.
+   * @returns {Array<Object>} Parsed array of journeys, or `[]` on missing/corrupt data.
+   */
   function loadJourneys(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return [];
     try {
@@ -1284,6 +1392,13 @@
     }
   }
 
+  /**
+   * Persist an array of journeys to a Storage-compatible object (defaults to browser `localStorage`).
+   *
+   * @param {Array<Object>} journeys - Journeys array to serialize.
+   * @param {Storage|null} [storage] - Storage backend with `setItem(key, value)`.
+   * @returns {boolean} `true` if saved successfully, `false` otherwise.
+   */
   function saveJourneys(journeys, storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return false;
     try {

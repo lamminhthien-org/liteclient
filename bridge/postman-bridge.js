@@ -1,11 +1,34 @@
 /**
- * LiteClient — Injected Fetch & XMLHttpRequest Proxy Bridge
+ * @fileoverview LiteClient HTTP/JSON Proxy Bridge & Tauri IPC Fetch/XHR Adapter.
+ *
+ * Intercepts `window.fetch` and `window.XMLHttpRequest` inside the Postman Web
+ * WebView and routes matching local/LAN (or configured) HTTP/HTTPS requests
+ * through the native Tauri IPC command `proxy_request`, bypassing browser CORS,
+ * mixed-content, and forbidden-header restrictions while passing Postman's own
+ * API and SSO/auth traffic directly to the browser's native network stack.
  *
  * Dual-mode vanilla JavaScript (zero dependencies, no build step):
- *  - WebView / Browser: auto-installs idempotently on `window` via Tauri v2
- *    `initialization_script_for_all_frames(...)`.
- *  - Node.js: exports `createPostmanBridge` and pure helper functions via
- *    CommonJS `module.exports` for unit testing.
+ * - **WebView / Browser**: Auto-installs idempotently on `window` via Tauri v2
+ *   `initialization_script_for_all_frames(...)`, exposing `window.__LITECLIENT_BRIDGE__`.
+ * - **Node.js**: Exports `createPostmanBridge` and pure URL/header/encoding
+ *   helpers via CommonJS `module.exports` for unit testing and tooling.
+ *
+ * @example
+ * // Node.js / CommonJS usage
+ * const { createPostmanBridge, shouldProxyUrl } = require('./bridge/postman-bridge.js');
+ * const bridge = createPostmanBridge(globalThis, {
+ *   invoke: (cmd, args) => tauriInvoke(cmd, args),
+ *   initialConfig: { mode: 'localhost', defaultTimeoutMs: 30000 },
+ *   enableHud: false,
+ * });
+ * await bridge.setMode('all');
+ * const recent = bridge.getRecentRequests();
+ * bridge.uninstall();
+ *
+ * @example
+ * // Browser / WebView console usage (auto-installed on window)
+ * await window.__LITECLIENT_BRIDGE__.setMode('localhost');
+ * console.log(window.__LITECLIENT_BRIDGE__.getConfig());
  */
 (function (rootFactory) {
   'use strict';
@@ -134,9 +157,12 @@
   }
 
   /**
-   * Encode a Uint8Array (or ArrayBuffer / ArrayBufferView) into a Base64 string.
-   * Pure JS implementation — handles arbitrarily large binary payloads without
-   * call-stack limits or runtime-specific globals.
+   * Encode a Uint8Array (or ArrayBuffer / ArrayBufferView / array-like) into a
+   * Base64 string. Pure JS implementation that handles arbitrarily large binary
+   * payloads without call-stack limits or runtime-specific globals.
+   *
+   * @param {Uint8Array|ArrayBuffer|ArrayBufferView|ArrayLike<number>|null|undefined} input
+   * @returns {string} Base64-encoded string (empty string for null/empty input).
    */
   function uint8ArrayToBase64(input) {
     if (!input) {
@@ -193,7 +219,11 @@
   }
 
   /**
-   * Decode a Base64 string into a Uint8Array.
+   * Decode a Base64 string into a `Uint8Array`, ignoring whitespace and invalid
+   * characters.
+   *
+   * @param {string|null|undefined} base64 - Base64-encoded input string.
+   * @returns {Uint8Array} Decoded binary bytes.
    */
   function base64ToUint8Array(base64) {
     if (!base64 || typeof base64 !== 'string') {
@@ -368,8 +398,12 @@
   }
 
   /**
-   * Returns true if hostname refers to localhost, loopback, link-local,
-   * RFC 1918 private LAN, CGNAT, or local/internal DNS suffixes.
+   * Returns `true` if `hostname` refers to localhost, loopback, link-local,
+   * RFC 1918 private LAN, CGNAT, IPv6 ULA/link-local/loopback, or `.local` /
+   * `.internal` / `.localhost` DNS suffixes.
+   *
+   * @param {string} hostname - Hostname or IP literal (with or without IPv6 brackets).
+   * @returns {boolean}
    */
   function isLocalOrPrivateHost(hostname) {
     var h = normalizeHostname(hostname);
@@ -448,8 +482,11 @@
   }
 
   /**
-   * Returns true if hostname belongs to Postman's own infrastructure or
-   * SSO/auth providers that must never be proxied.
+   * Returns `true` if `hostname` belongs to Postman's own infrastructure or
+   * SSO/auth providers that must never be intercepted by the proxy.
+   *
+   * @param {string} hostname - Hostname to classify.
+   * @returns {boolean}
    */
   function isPostmanOrAuthHost(hostname) {
     var h = normalizeHostname(hostname);
@@ -496,10 +533,13 @@
   }
 
   /**
-   * Resolve a string, URL, or Request-like input into an absolute URL string.
-   * Returns null if resolution fails.
+   * Parse a string, `URL`, or `Request`-like input into a `URL` instance.
+   *
+   * @param {string|URL|{url: string}|null|undefined} urlInput
+   * @param {string} [baseHref] - Optional base URL for resolving relative paths.
+   * @returns {URL|null}
    */
-  function resolveRequestUrl(urlInput, baseHref) {
+  function parseRequestUrl(urlInput, baseHref) {
     if (urlInput == null) {
       return null;
     }
@@ -519,15 +559,33 @@
     }
 
     try {
-      var parsed = baseHref ? new URL(raw, baseHref) : new URL(raw);
-      return parsed.href;
+      return baseHref ? new URL(raw, baseHref) : new URL(raw);
     } catch (_) {
       return null;
     }
   }
 
   /**
-   * Decide whether a given URL should be routed through the Rust proxy.
+   * Resolve a string, `URL`, or `Request`-like input into an absolute URL string.
+   *
+   * @param {string|URL|{url: string}|null|undefined} urlInput
+   * @param {string} [baseHref] - Optional base URL for resolving relative paths.
+   * @returns {string|null} Absolute URL string, or `null` if resolution fails.
+   */
+  function resolveRequestUrl(urlInput, baseHref) {
+    var parsed = parseRequestUrl(urlInput, baseHref);
+    return parsed ? parsed.href : null;
+  }
+
+  /**
+   * Decide whether a given URL should be routed through the native Rust proxy
+   * based on the active bridge configuration, scheme, Postman/auth exclusions,
+   * Desktop Agent port exclusion (10533), and host allow/bypass lists.
+   *
+   * @param {string|URL|{url: string}} urlString - Target URL or Request-like input.
+   * @param {object} [config] - Bridge proxy configuration (`mode`, `extraProxyHosts`, `bypassHosts`).
+   * @param {string} [baseHref] - Base URL for resolving relative paths.
+   * @returns {boolean} `true` if the request should be proxied via Tauri IPC.
    */
   function shouldProxyUrl(urlString, config, baseHref) {
     var effectiveConfig = config || DEFAULT_CONFIG;
@@ -535,15 +593,8 @@
       return false;
     }
 
-    var resolved = resolveRequestUrl(urlString, baseHref);
-    if (!resolved) {
-      return false;
-    }
-
-    var parsed;
-    try {
-      parsed = new URL(resolved);
-    } catch (_) {
+    var parsed = parseRequestUrl(urlString, baseHref);
+    if (!parsed) {
       return false;
     }
 
@@ -593,8 +644,11 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * Normalize Headers, array of [name, value] tuples, or plain object into
-   * `[string, string][]` preserving duplicate header entries.
+   * Normalize a `Headers` instance, array of `[name, value]` tuples, or plain
+   * object map into `[string, string][]`, preserving duplicate header entries.
+   *
+   * @param {Headers|Array<[string, string]>|Record<string, string|string[]>|null|undefined} headersInput
+   * @returns {Array<[string, string]>}
    */
   function normalizeHeaders(headersInput) {
     var result = [];
@@ -685,7 +739,10 @@
 
   /**
    * Parse an HTTP raw headers string (CRLF or LF separated) into
-   * `[name, value][]`.
+   * `[name, value][]` tuples.
+   *
+   * @param {string|null|undefined} raw - Raw HTTP header block.
+   * @returns {Array<[string, string]>}
    */
   function parseRawHeadersString(raw) {
     var result = [];
@@ -777,8 +834,13 @@
   }
 
   /**
-   * Serialize any Fetch/XHR body into `{ bodyBase64, contentType }`.
-   * Always returns a Promise.
+   * Serialize any Fetch/XHR request body (`string`, `URLSearchParams`,
+   * `ArrayBuffer`, `ArrayBufferView`, `FormData`, `Blob`, `ReadableStream`, or
+   * fallback stringifiable value) into Base64 along with an inferred
+   * `Content-Type` header when applicable.
+   *
+   * @param {*} body - Request payload to serialize.
+   * @returns {Promise<{ bodyBase64: string|null, contentType: string|null }>}
    */
   async function serializeBodyToBase64(body) {
     if (body === null || body === undefined) {
@@ -961,6 +1023,27 @@
   // Bridge Installer Factory
   // ---------------------------------------------------------------------------
 
+  /**
+   * Install the LiteClient `fetch` and `XMLHttpRequest` proxy bridge onto a
+   * target global object (e.g. `window` or a test sandbox). Idempotent: calling
+   * it more than once on the same `globalObj` returns the existing bridge API.
+   *
+   * @param {object} globalObj - Target global object providing `fetch` / `XMLHttpRequest`.
+   * @param {object} [options] - Optional installation overrides.
+   * @param {Function} [options.invoke] - Custom Tauri IPC invoke function `(cmd, args) => Promise<any>`.
+   * @param {object} [options.initialConfig] - Initial proxy config overriding defaults/seeded config.
+   * @param {boolean} [options.enableHud=true] - Set `false` to disable the floating top-frame status HUD.
+   * @param {boolean} [options.syncInitialConfig=false] - Fetch latest config via `get_proxy_config` on install.
+   * @param {object} [options.document] - Custom DOM `document` for HUD mounting.
+   * @param {{ href?: string }} [options.location] - Custom location object for resolving relative URLs.
+   * @returns {{
+   *   getConfig: () => object,
+   *   setMode: (mode: 'localhost'|'all'|'disabled') => Promise<object>,
+   *   updateConfig: (patch: object) => Promise<object>,
+   *   getRecentRequests: () => Array<object>,
+   *   uninstall: () => void
+   * }} Public bridge control API (also attached at `globalObj.__LITECLIENT_BRIDGE__`).
+   */
   function createPostmanBridge(globalObj, options) {
     if (!globalObj || typeof globalObj !== 'object') {
       throw new TypeError('createPostmanBridge requires a target global object');
@@ -1211,6 +1294,15 @@
       return response;
     }
 
+    /**
+     * Intercepted `window.fetch` handler. Routes matching URLs through the
+     * native `proxy_request` IPC command and delegates all other requests to
+     * the original `fetch` implementation.
+     *
+     * @param {string|URL|Request} input
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     */
     function hookedFetch(input, init) {
       var invoke = getInvoke();
       var reqLike = isRequestLike(input);
@@ -1404,6 +1496,14 @@
       };
     }
 
+    /**
+     * Intercepted `window.XMLHttpRequest` constructor. Transparently delegates
+     * non-proxied URLs to the native `XMLHttpRequest` while routing matching
+     * URLs through the Tauri `proxy_request` IPC command with full XHR event,
+     * header, timeout, abort, and `responseType` compatibility.
+     *
+     * @constructor
+     */
     function BridgeXMLHttpRequest() {
       this._native =
         typeof OriginalXHR === 'function' ? new OriginalXHR() : null;
@@ -2099,10 +2199,22 @@
     // Public Control API
     // -------------------------------------------------------------------------
 
+    /**
+     * Return a normalized shallow copy of the current bridge proxy config.
+     *
+     * @returns {object}
+     */
     function getConfig() {
       return normalizeConfig(state.config, DEFAULT_CONFIG);
     }
 
+    /**
+     * Merge a partial configuration patch into the active bridge config and
+     * synchronize it with the native backend via `update_proxy_config`.
+     *
+     * @param {object} patch - Partial config fields to update.
+     * @returns {Promise<object>} Updated normalized configuration.
+     */
     async function updateConfig(patch) {
       var nextConfig = normalizeConfig(patch, state.config);
       state.config = nextConfig;
@@ -2134,6 +2246,13 @@
       return getConfig();
     }
 
+    /**
+     * Switch the proxy routing mode (`'localhost'`, `'all'`, or `'disabled'`)
+     * and persist the change via `updateConfig`.
+     *
+     * @param {'localhost'|'all'|'disabled'} mode
+     * @returns {Promise<object>} Updated normalized configuration.
+     */
     async function setMode(mode) {
       if (VALID_MODES.indexOf(mode) === -1) {
         throw new RangeError(
@@ -2146,6 +2265,11 @@
       return updateConfig({ mode: mode });
     }
 
+    /**
+     * Return a copy of the most recent proxied request log entries (newest first).
+     *
+     * @returns {Array<{ method: string, url: string, status: number, durationMs: number, ok: boolean, error: string|null, timestamp: number }>}
+     */
     function getRecentRequests() {
       return state.recentRequests.map(function (item) {
         return {
@@ -2160,6 +2284,10 @@
       });
     }
 
+    /**
+     * Restore the original `fetch` and `XMLHttpRequest` implementations,
+     * tear down the floating HUD if mounted, and remove the global bridge key.
+     */
     function uninstall() {
       if (state.uninstalled) {
         return;

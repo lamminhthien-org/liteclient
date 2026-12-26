@@ -1,3 +1,10 @@
+//! Embedded local HTTP mock server for offline API testing and Journey Studio demos.
+//!
+//! Spawns a lightweight `tokio::net::TcpListener` on `127.0.0.1` (default port
+//! [`DEFAULT_DEMO_PORT`] = `4010`) serving an in-memory Social Feed REST API
+//! with authentication (`/api/auth/login`, `/api/auth/logout`), posts CRUD,
+//! likes, shares, comments, and health check endpoints.
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -9,13 +16,18 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, Mutex};
 
+/// Default localhost port used when [`DemoServerManager::start`] is called with `None`.
 pub const DEFAULT_DEMO_PORT: u16 = 4010;
 
+/// Serializable status snapshot returned by [`DemoServerManager`] and Tauri commands.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DemoServerStatus {
+    /// `true` while the embedded TCP listener task is active.
     pub running: bool,
+    /// Base URL (e.g. `http://127.0.0.1:4010`) when running, or `None` when stopped.
     pub url: Option<String>,
+    /// Bound TCP port when running, or `None` when stopped.
     pub port: Option<u16>,
 }
 
@@ -147,6 +159,10 @@ struct RunningHandle {
     shutdown_tx: oneshot::Sender<()>,
 }
 
+/// Lifecycle manager for the embedded in-memory Social Feed demo HTTP server.
+///
+/// Only one server instance runs at a time; calling [`DemoServerManager::start`]
+/// while already running returns the existing [`DemoServerStatus`].
 pub struct DemoServerManager {
     running: Mutex<Option<RunningHandle>>,
 }
@@ -158,12 +174,14 @@ impl Default for DemoServerManager {
 }
 
 impl DemoServerManager {
+    /// Creates a new [`DemoServerManager`] in the stopped state.
     pub fn new() -> Self {
         Self {
             running: Mutex::new(None),
         }
     }
 
+    /// Returns the current [`DemoServerStatus`] without altering server state.
     pub async fn status(&self) -> DemoServerStatus {
         let guard = self.running.lock().await;
         match &*guard {
@@ -180,6 +198,10 @@ impl DemoServerManager {
         }
     }
 
+    /// Starts the embedded demo server on `requested_port` (or [`DEFAULT_DEMO_PORT`] if `None`).
+    ///
+    /// Passing `Some(0)` lets the OS assign an ephemeral free port. If the server is
+    /// already running, returns its active status immediately.
     pub async fn start(&self, requested_port: Option<u16>) -> Result<DemoServerStatus, String> {
         let mut guard = self.running.lock().await;
         if let Some(handle) = &*guard {
@@ -239,6 +261,7 @@ impl DemoServerManager {
         })
     }
 
+    /// Signals the running demo server task to shut down and returns a stopped status.
     pub async fn stop(&self) -> DemoServerStatus {
         let mut guard = self.running.lock().await;
         if let Some(handle) = guard.take() {

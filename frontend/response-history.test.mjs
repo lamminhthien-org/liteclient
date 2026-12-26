@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -149,4 +152,168 @@ test("buildContractSnippets and buildBuilderStepsFromContract generate runnable 
   });
   assert.equal(builderRes.ok, true);
   assert.ok(builderRes.tests.every((t) => t.passed));
+});
+
+test("truncateBody, createHistoryEntry, loadHistory, saveHistory, and recordHistoryEntry cover all edge cases", () => {
+  assert.equal(ResponseHistory.truncateBody(null), "");
+  assert.equal(ResponseHistory.truncateBody(undefined), "");
+  assert.equal(ResponseHistory.truncateBody({ a: 1 }), '{"a":1}');
+  assert.equal(ResponseHistory.truncateBody("abcdef", 3), "abc\n... [truncated 3 chars]");
+
+  // Default createHistoryEntry and primitive/null KV normalization
+  const defaultEntry = ResponseHistory.createHistoryEntry();
+  assert.equal(defaultEntry.method, "GET");
+  assert.equal(defaultEntry.requestBody.mode, "none");
+  assert.equal(defaultEntry.status, 0);
+
+  const kvEdge = ResponseHistory.createHistoryEntry({
+    queryParams: 42,
+    requestHeaders: { valid: null, "": "skip" },
+    responseHeaders: [null, { key: "", value: "x" }, { key: "X-A", value: null }],
+    status: "not-a-number",
+    durationMs: "bad",
+  });
+  assert.deepEqual(kvEdge.queryParams, []);
+  assert.deepEqual(kvEdge.requestHeaders, [{ key: "valid", value: "", disabled: false }]);
+  assert.deepEqual(kvEdge.responseHeaders, [{ key: "X-A", value: "", disabled: false }]);
+
+  // loadHistory: null storage, empty storage, non-array JSON, corrupt JSON
+  assert.deepEqual(ResponseHistory.loadHistory(null), []);
+  const mem = createMemoryStorage();
+  assert.deepEqual(ResponseHistory.loadHistory(mem), []);
+  mem.setItem(ResponseHistory.HISTORY_STORAGE_KEY, '{"not":"array"}');
+  assert.deepEqual(ResponseHistory.loadHistory(mem), []);
+  mem.setItem(ResponseHistory.HISTORY_STORAGE_KEY, "{broken");
+  assert.deepEqual(ResponseHistory.loadHistory(mem), []);
+
+  // saveHistory: null storage, non-array, quota fallback, and double failure
+  ResponseHistory.saveHistory([], null);
+  ResponseHistory.saveHistory(null, mem);
+  assert.deepEqual(ResponseHistory.loadHistory(mem), []);
+
+  let calls = 0;
+  const quotaStorage = {
+    setItem(k, v) {
+      calls++;
+      if (calls === 1) throw new Error("QuotaExceededError");
+      mem.setItem(k, v);
+    },
+  };
+  ResponseHistory.saveHistory([{ url: "https://a.test" }], quotaStorage);
+  assert.equal(calls, 2);
+
+  const alwaysFailStorage = {
+    setItem() {
+      throw new Error("AlwaysFail");
+    },
+  };
+  ResponseHistory.saveHistory([{ url: "https://a.test" }], alwaysFailStorage);
+
+  // recordHistoryEntry without storage and with non-array entries
+  const rec = ResponseHistory.recordHistoryEntry(null, { url: "https://b.test" });
+  assert.equal(rec.history.length, 1);
+});
+
+test("inferJsonFields covers null, arrays, nested objects, maxDepth, and maxFields", () => {
+  assert.deepEqual(ResponseHistory.inferJsonFields(null), []);
+  assert.deepEqual(ResponseHistory.inferJsonFields({ a: 1 }, "", -1), []);
+
+  // Top-level array of objects with and without prefix
+  const arrFields = ResponseHistory.inferJsonFields([{ id: 1 }]);
+  assert.ok(arrFields.some((f) => f.path === "0.id"));
+  const prefixedArr = ResponseHistory.inferJsonFields([{ id: 1 }], "root");
+  assert.ok(prefixedArr.some((f) => f.path === "root" && f.type === "array"));
+  assert.ok(prefixedArr.some((f) => f.path === "root.0.id"));
+
+  // Nested object, null value, and maxFields cap
+  const complex = {
+    empty: null,
+    meta: { nested: "ok" },
+    a: 1,
+    b: 2,
+    c: 3,
+  };
+  const capped = ResponseHistory.inferJsonFields(complex, "", 3, 4);
+  assert.equal(capped.length, 4);
+  assert.ok(capped.some((f) => f.path === "empty" && f.type === "null"));
+  assert.ok(capped.some((f) => f.path === "meta" && f.type === "object"));
+});
+
+test("buildApiContract, Postman Example conversion, and local contracts storage cover all edge cases", () => {
+  const minimal = ResponseHistory.buildApiContract({
+    includeQueryParams: false,
+    includePayload: false,
+    includeResponse: false,
+    responseBody: "{invalid",
+  });
+  assert.equal(minimal.response, null);
+  assert.equal(minimal.request.body, null);
+  assert.deepEqual(minimal.request.queryParams, []);
+
+  assert.equal(ResponseHistory.contractToPostmanExample(null), null);
+  const minimalExample = ResponseHistory.contractToPostmanExample(minimal);
+  assert.equal(minimalExample.status, "Contract");
+  assert.equal(minimalExample.originalRequest.body, undefined);
+
+  assert.equal(ResponseHistory.postmanExampleToContract(null), null);
+  const fromStrBody = ResponseHistory.postmanExampleToContract({
+    request: {
+      method: "POST",
+      url: { raw: "https://example.com?x=1", query: [{ key: "x", value: "1" }] },
+      body: '{"ok":true}',
+    },
+    _contract: { includeResponse: false },
+  });
+  assert.equal(fromStrBody.response, null);
+  assert.equal(fromStrBody.request.url, "https://example.com?x=1");
+  assert.equal(fromStrBody.request.body.raw, '{"ok":true}');
+
+  const fromContentBody = ResponseHistory.postmanExampleToContract({
+    originalRequest: { body: { content: "plain" } },
+    code: "bad",
+    body: "{not-json",
+  });
+  assert.equal(fromContentBody.request.body.raw, "plain");
+  assert.equal(fromContentBody.response.status, 200);
+
+  // loadLocalContracts & saveLocalContracts
+  assert.deepEqual(ResponseHistory.loadLocalContracts(null), []);
+  ResponseHistory.saveLocalContracts([], null);
+
+  const mem = createMemoryStorage();
+  assert.deepEqual(ResponseHistory.loadLocalContracts(mem), []);
+  ResponseHistory.saveLocalContracts([minimal], mem);
+  assert.equal(ResponseHistory.loadLocalContracts(mem).length, 1);
+
+  ResponseHistory.saveLocalContracts("not-an-array", mem);
+  assert.deepEqual(ResponseHistory.loadLocalContracts(mem), []);
+
+  mem.setItem(ResponseHistory.CONTRACTS_STORAGE_KEY, '{"bad":true}');
+  assert.deepEqual(ResponseHistory.loadLocalContracts(mem), []);
+  mem.setItem(ResponseHistory.CONTRACTS_STORAGE_KEY, "{broken");
+  assert.deepEqual(ResponseHistory.loadLocalContracts(mem), []);
+
+  ResponseHistory.saveLocalContracts([minimal], {
+    setItem() {
+      throw new Error("Storage full");
+    },
+  });
+});
+
+test("browser global export attaches ResponseHistory to window", () => {
+  const filePath = fileURLToPath(new URL("./response-history.js", import.meta.url));
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = { Object, Array, String, Number, Boolean, Math, Date, JSON };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  const fn = vm.compileFunction(code, ["exports", "require", "module", "__filename", "__dirname"], {
+    filename: filePath,
+    parsingContext: ctx,
+  });
+  fn({}, undefined, { exports: {} }, filePath, "");
+  fn(undefined, undefined, undefined, filePath, "");
+
+  assert.ok(sandbox.ResponseHistory);
+  assert.equal(sandbox.ResponseHistory.truncateBody("hi", 10), "hi");
 });

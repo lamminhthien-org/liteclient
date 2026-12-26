@@ -1,3 +1,9 @@
+//! Host and URL classification rules for the native HTTP/HTTPS proxy.
+//!
+//! Determines which outbound URLs are eligible to pass through
+//! [`super::ProxyEngine`] based on [`ProxyConfig`], loopback/RFC 1918/link-local
+//! IP ranges, wildcard host patterns, and protected Postman/OAuth domains.
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::Url;

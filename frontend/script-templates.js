@@ -1,3 +1,16 @@
+/**
+ * @fileoverview Script templates, Visual Script Builder code generator, storage
+ * serialization, and API-contract snippet/step builders for before-request and
+ * after-response Postman scripts.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.ScriptTemplates`).
+ *
+ * @example
+ * const ScriptTemplates = require("./script-templates.js");
+ * const code = ScriptTemplates.generateScriptFromSteps("after", [
+ *   { type: "assert_status", operator: "equals", expected: "200" },
+ * ]);
+ */
 /* global module, window */
 (function (root, factory) {
   const api = factory();
@@ -10,6 +23,10 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
+  /**
+   * Built-in before-request and after-response script snippet templates.
+   * @type {Array<{id: string, phase: "before"|"after", category: string, name: string, description: string, code: string}>}
+   */
   const TEMPLATES = [
     // ─── Before request templates ───────────────────────────────
     {
@@ -136,6 +153,10 @@
     },
   ];
 
+  /**
+   * Visual Script Builder action definitions grouped by execution phase (`before` / `after`).
+   * @type {{before: Array<{type: string, label: string, defaults: object}>, after: Array<{type: string, label: string, defaults: object}>}}
+   */
   const BUILDER_ACTIONS = {
     before: [
       {
@@ -203,15 +224,33 @@
     ],
   };
 
+  /**
+   * Return all built-in script templates for a given execution phase.
+   *
+   * @param {"before"|"after"} phase - Execution phase (`"after"` for post-response; anything else defaults to `"before"`).
+   * @returns {Array<object>} Matching template descriptors.
+   */
   function getTemplatesForPhase(phase) {
     const normalized = phase === "after" ? "after" : "before";
     return TEMPLATES.filter((t) => t.phase === normalized);
   }
 
+  /**
+   * Look up a built-in script template by its unique ID.
+   *
+   * @param {string} id - Template ID (e.g. `"status-200"`, `"set-env"`).
+   * @returns {object|null} Matching template descriptor, or `null` if not found.
+   */
   function getTemplateById(id) {
     return TEMPLATES.find((t) => t.id === id) || null;
   }
 
+  /**
+   * Return the available Visual Script Builder action definitions for a phase.
+   *
+   * @param {"before"|"after"} phase - Execution phase.
+   * @returns {Array<{type: string, label: string, defaults: object}>} Builder action descriptors.
+   */
   function getBuilderActionsForPhase(phase) {
     return phase === "after" ? BUILDER_ACTIONS.after : BUILDER_ACTIONS.before;
   }
@@ -248,6 +287,15 @@
     return jsStr(raw ?? "");
   }
 
+  /**
+   * Generate JavaScript source code for a single Visual Script Builder step.
+   *
+   * @param {"before"|"after"} phase - Execution phase.
+   * @param {object} step - Builder step configuration (e.g. `{ type: "assert_status", operator: "equals", expected: "200" }`).
+   * @returns {string} Generated JavaScript snippet, or `""` if the step is invalid/incomplete.
+   * @example
+   * ScriptTemplates.generateStepCode("before", { type: "set_env", key: "ts", valueType: "timestamp" });
+   */
   function generateStepCode(phase, step) {
     if (!step || typeof step !== "object") return "";
     const type = step.type;
@@ -448,6 +496,13 @@
     }
   }
 
+  /**
+   * Generate a complete JavaScript script by joining code generated for each Visual Script Builder step.
+   *
+   * @param {"before"|"after"} phase - Execution phase.
+   * @param {Array<object>} steps - Ordered list of builder step objects.
+   * @returns {string} Combined JavaScript source code.
+   */
   function generateScriptFromSteps(phase, steps) {
     if (!Array.isArray(steps) || steps.length === 0) return "";
     const blocks = steps
@@ -456,6 +511,13 @@
     return blocks.join("\n\n");
   }
 
+  /**
+   * Normalize and trim `{ beforeRequest, afterResponse }` scripts for persistence.
+   * Returns `null` when both scripts are empty or whitespace-only.
+   *
+   * @param {{beforeRequest?: string, afterResponse?: string}|null|undefined} scripts - Script pair.
+   * @returns {{beforeRequest?: string, afterResponse?: string}|null} Compact storage object, or `null` if empty.
+   */
   function serializeScriptsForStorage(scripts) {
     const before = String(scripts?.beforeRequest || "").trim();
     const after = String(scripts?.afterResponse || "").trim();
@@ -466,6 +528,12 @@
     return out;
   }
 
+  /**
+   * Extract the list of inferred JSON response field paths from an API contract.
+   *
+   * @param {object|null|undefined} contract - API contract object from `ResponseHistory.buildApiContract`.
+   * @returns {string[]} Array of dot-delimited JSON field paths.
+   */
   function extractContractFieldPaths(contract) {
     if (!contract || typeof contract !== "object") return [];
     const fields = Array.isArray(contract.schema?.responseFields)
@@ -474,6 +542,13 @@
     return fields.map((f) => f.path).filter(Boolean);
   }
 
+  /**
+   * Build ready-to-insert before-request or after-response code snippets derived from a saved API contract.
+   *
+   * @param {object|null|undefined} contract - API contract object.
+   * @param {"before"|"after"} [phase="after"] - Target script phase.
+   * @returns {Array<{id: string, phase: string, category: string, name: string, description: string, code: string}>} Generated contract snippets.
+   */
   function buildContractSnippets(contract, phase = "after") {
     if (!contract || typeof contract !== "object") return [];
     const snippets = [];
@@ -581,6 +656,13 @@
     return snippets;
   }
 
+  /**
+   * Build Visual Script Builder step objects derived from a saved API contract.
+   *
+   * @param {object|null|undefined} contract - API contract object.
+   * @param {"before"|"after"} [phase="after"] - Target script phase.
+   * @returns {Array<object>} Builder steps ready for {@link generateScriptFromSteps}.
+   */
   function buildBuilderStepsFromContract(contract, phase = "after") {
     if (!contract || typeof contract !== "object") return [];
     const steps = [];

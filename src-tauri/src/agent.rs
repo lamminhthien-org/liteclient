@@ -1,9 +1,16 @@
+//! Optional local Postman Desktop Agent lifecycle management.
+//!
+//! Detects whether a Postman Desktop Agent is already listening on
+//! [`POSTMAN_AGENT_PORT`] (`10533`) and, if not, locates a local macOS
+//! installation to spawn and stop cleanly with the LiteClient process.
+
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
+/// Default localhost TCP port used by the Postman Desktop Agent (`10533`).
 pub const POSTMAN_AGENT_PORT: u16 = 10533;
 
 /// Manages an optional local Postman Desktop Agent process on macOS.
@@ -23,6 +30,7 @@ impl Default for PostmanAgentManager {
 }
 
 impl PostmanAgentManager {
+    /// Creates a new [`PostmanAgentManager`] with no spawned child process.
     pub fn new() -> Self {
         Self {
             child: Mutex::new(None),

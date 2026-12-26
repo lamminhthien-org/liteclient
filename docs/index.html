@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiteClient — Codebase Architecture &amp; API Documentation</title>
+  <meta name="description" content="Official architecture, module API reference, data flows, and 100% unit test coverage documentation for LiteClient (Tauri v2 + Rust + Modular JS)." />
+  <link rel="stylesheet" href="assets/docs.css" />
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js" defer></script>
+  <script src="assets/docs.js" defer></script>
+</head>
+<body>
+  <div class="mobile-bar">
+    <strong>LiteClient Docs</strong>
+    <div>
+      <button class="btn" data-theme-toggle type="button">Theme</button>
+      <button class="btn" id="mobile-menu-btn" type="button">Menu</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-icon">LC</div>
+        <div>
+          <div class="brand-title">LiteClient Docs</div>
+          <div class="brand-sub">v1.7.1 · Tauri v2 + Rust + JS</div>
+        </div>
+      </div>
+
+      <input id="doc-search" class="search-box" type="search" placeholder="Search modules, APIs..." aria-label="Search modules and APIs" />
+
+      <div>
+        <div class="nav-group-label">Architecture</div>
+        <ul class="nav-list">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#system-architecture">System Diagram</a></li>
+          <li><a href="#data-flows">Data Flows &amp; Lifecycle</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="nav-group-label">Code Reference</div>
+        <ul class="nav-list">
+          <li><a href="#js-engines">JS Engines &amp; Bridge <span class="nav-badge">22</span></a></li>
+          <li><a href="#rust-backend">Rust Backend &amp; IPC <span class="nav-badge">28</span></a></li>
+          <li><a href="#visual-studio">Flows &amp; Journey Studio</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="nav-group-label">Quality &amp; Ops</div>
+        <ul class="nav-list">
+          <li><a href="#coverage">Unit Test Coverage <span class="nav-badge">100%</span></a></li>
+          <li><a href="#screenshots">UI Showcase</a></li>
+          <li><a href="#development">Build &amp; CI/CD</a></li>
+        </ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn" data-theme-toggle type="button" style="flex:1">Toggle Theme</button>
+        <a class="btn" href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="hero" id="overview">
+        <div class="hero-eyebrow">Architecture &amp; Code Documentation</div>
+        <h1>LiteClient Engineering Portal</h1>
+        <p>
+          An unofficial, lightweight desktop GUI wrapper for Postman CLI built with <strong>Tauri v2 + Rust</strong>,
+          <strong>21 zero-dependency modular JavaScript engines</strong>, a <strong>dual-mode HTTP/IPC bridge</strong>,
+          and a <strong>React Flow</strong> visual studio for Flows &amp; API Journeys.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#system-architecture">Explore Architecture</a>
+          <a class="btn" href="#js-engines">Browse 22 JS Modules</a>
+          <a class="btn" href="#coverage">100% Coverage Report</a>
+          <a class="btn" href="ARCHITECTURE.md">Markdown Source</a>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-value green">100.00%</div>
+            <div class="kpi-label">Line Coverage (22 JS Modules)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">257 + 39</div>
+            <div class="kpi-label">JS + Rust Unit Tests Passing</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value accent">28</div>
+            <div class="kpi-label">Tauri v2 IPC Commands</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">25</div>
+            <div class="kpi-label">Code Snippet Targets</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">17</div>
+            <div class="kpi-label">Built-in Desktop Themes</div>
+          </div>
+        </div>
+      </header>
+
+      <section id="system-architecture">
+        <h2>1. System Architecture</h2>
+        <p class="section-lead">
+          LiteClient keeps native OS, Git, Postman CLI, and CORS-free HTTP networking in Rust, while isolating all business logic
+          (auth signing, scripting, OpenAPI/HAR/Postman import-export, collection runner, flows &amp; journey execution) inside pure UMD JS engines.
+        </p>
+
+        <div class="diagram-card">
+          <div class="diagram-title">Layered Architecture Diagram</div>
+          <div class="mermaid">
+flowchart TB
+    subgraph UI["Desktop WebView UI (Tauri v2)"]
+        INDEX["frontend/index.html + styles.css"]
+        APP["frontend/app.js (Workbench Controller)"]
+        STUDIO["journey-studio/src/*.jsx (React Flow Canvas)"]
+        ENGINES["21 Modular JS Engines (100% Line Coverage)"]
+        BRIDGE["bridge/postman-bridge.js (fetch/XHR IPC Bridge + HUD)"]
+    end
+
+    subgraph RUST["Rust Native Backend (src-tauri/src/)"]
+        LIB["lib.rs (Tauri Builder &amp; Tracing)"]
+        CMD["commands.rs (28 IPC Commands)"]
+        PROXY["proxy/ (reqwest Pooled HTTP Engine)"]
+        CLI["cli.rs (Postman CLI &amp; V3 Parser)"]
+        GIT["git_ops.rs (Git Sync)"]
+        DEMO["demo_server.rs (Embedded Demo API)"]
+    end
+
+    subgraph EXT["External Systems"]
+        PMCLI["Postman CLI -&gt; Postman Cloud"]
+        APIS["Target REST / GraphQL APIs"]
+        GITREPO["Git Repositories"]
+    end
+
+    INDEX --&gt; APP
+    APP --&gt; ENGINES
+    APP --&gt; STUDIO
+    STUDIO --&gt; ENGINES
+    APP -- "Tauri invoke()" --&gt; CMD
+    BRIDGE -- "Tauri invoke()" --&gt; CMD
+    LIB --&gt; CMD
+    CMD --&gt; PROXY
+    CMD --&gt; CLI
+    CMD --&gt; GIT
+    CMD --&gt; DEMO
+    PROXY --&gt; APIS
+    CLI --&gt; PMCLI
+    GIT --&gt; GITREPO
+    DEMO -. "http://127.0.0.1:4010" .-&gt; PROXY
+          </div>
+        </div>
+      </section>
+
+      <section id="data-flows">
+        <h2>2. Data Flows &amp; Request Lifecycle</h2>
+        <p class="section-lead">
+          Every HTTP request flows through pre-request scripting, variable interpolation, auth &amp; body serialization,
+          Tauri IPC into Rust's pooled <code>reqwest</code> engine, and post-response assertion &amp; contract capture.
+        </p>
+
+        <div class="diagram-card">
+          <div class="diagram-title">Request Execution Sequence</div>
+          <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor User
+    participant App as frontend/app.js
+    participant Scripts as ScriptsEngine
+    participant AuthBody as AuthEngine &amp; BodyEngine
+    participant IPC as Tauri IPC (commands.rs)
+    participant Proxy as Rust ProxyEngine
+    participant API as Target API
+    participant Store as ResponseHistory &amp; Cookies
+
+    User-&gt;&gt;App: Click Send
+    App-&gt;&gt;Scripts: runScript(beforeRequest, pmContext)
+    Scripts--&gt;&gt;App: Mutated vars, headers, body, logs
+    App-&gt;&gt;Scripts: interpolateVariables(url, headers, body)
+    App-&gt;&gt;AuthBody: applyAuthToRequest() + buildRequestBodyPayload()
+    App-&gt;&gt;IPC: invoke("proxy_request", ProxyRequest)
+    IPC-&gt;&gt;Proxy: engine.execute(request)
+    Proxy-&gt;&gt;API: Native HTTP/HTTPS (no CORS)
+    API--&gt;&gt;Proxy: Status, Headers, Body, Timing
+    Proxy--&gt;&gt;IPC: ProxyResponse
+    IPC--&gt;&gt;App: Response payload
+    App-&gt;&gt;Scripts: runScript(afterResponse, pm.response)
+    Scripts--&gt;&gt;App: Test results, extracted env vars, logs
+    App-&gt;&gt;Store: recordHistoryEntry() + parseResponseCookies()
+    App--&gt;&gt;User: Render Response, Tests, Console &amp; Cookies
+          </div>
+        </div>
+
+        <div class="diagram-card">
+          <div class="diagram-title">Workspace Sync Modes (Cloud, Local &amp; Git)</div>
+          <div class="mermaid">
+flowchart LR
+    UI["LiteClient Workbench"]
+    subgraph CLOUD["Postman Cloud Mode"]
+        CACHE["CloudCache (SWR)"]
+        CLI["Rust cli.rs (postman CLI)"]
+        PM["Postman Cloud"]
+    end
+    subgraph LOCAL["Offline Local Mode"]
+        LS["LocalStore (localStorage)"]
+    end
+    subgraph GIT["Git Sync Mode"]
+        EXP["ExportCollection / ImportCollection"]
+        GOPS["Rust git_ops.rs"]
+        REPO["Git Repository"]
+    end
+
+    UI &lt;--&gt; CACHE
+    CACHE &lt;--&gt; CLI
+    CLI &lt;--&gt; PM
+    UI &lt;--&gt; LS
+    LS -. "sync_local_to_new_workspace" .-&gt; CLI
+    UI &lt;--&gt; EXP
+    EXP &lt;--&gt; GOPS
+    GOPS &lt;--&gt; REPO
+          </div>
+        </div>
+      </section>
+
+      <section id="js-engines">
+        <h2>3. Modular JS Engines &amp; Bridge Reference</h2>
+        <p class="section-lead">
+          All 21 frontend engines and <code>bridge/postman-bridge.js</code> feature complete JSDoc usage documentation
+          and 100.00% unit test line coverage. Filter by domain or search from the sidebar.
+        </p>
+
+        <div class="filter-bar">
+          <button class="chip active" data-filter="All" type="button">All (22)</button>
+          <button class="chip" data-filter="Bridge & IPC" type="button">Bridge &amp; IPC</button>
+          <button class="chip" data-filter="HTTP & Auth" type="button">HTTP &amp; Auth</button>
+          <button class="chip" data-filter="Scripts & Editor" type="button">Scripts &amp; Editor</button>
+          <button class="chip" data-filter="Collections & I/O" type="button">Collections &amp; I/O</button>
+          <button class="chip" data-filter="Runner & Flows" type="button">Runner &amp; Flows</button>
+          <button class="chip" data-filter="State & UX" type="button">State &amp; UX</button>
+        </div>
+
+        <div class="module-grid" id="module-grid"></div>
+      </section>
+
+      <section id="rust-backend">
+        <h2>4. Rust Native Backend &amp; Tauri IPC</h2>
+        <p class="section-lead">
+          The Rust backend in <code>src-tauri/src/</code> is documented with Rustdoc (<code>//!</code> and <code>///</code>)
+          and exposes 28 async <code>#[tauri::command]</code> handlers verified by 39 unit &amp; integration tests.
+        </p>
+
+        <div class="table-wrap" style="margin-bottom: 18px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Module Path</th>
+                <th>Responsibility</th>
+              </tr>
+            </thead>
+            <tbody id="rust-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>IPC Group</th>
+                <th>Tauri Commands</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>HTTP Proxy &amp; Health</strong></td>
+                <td><code>proxy_request</code> <code>get_proxy_config</code> <code>update_proxy_config</code> <code>get_proxy_stats</code> <code>health_check</code></td>
+              </tr>
+              <tr>
+                <td><strong>Postman CLI &amp; Cloud Sync</strong></td>
+                <td><code>cli_status</code> <code>list_workspaces</code> <code>list_collections</code> <code>get_collection</code> <code>delete_collection</code> <code>update_collection</code> <code>list_environments</code> <code>get_environment</code> <code>update_environment</code> <code>sync_local_to_new_workspace</code> <code>install_postman_cli</code> <code>update_postman_cli</code> <code>login_postman_cli</code> <code>logout_postman_cli</code></td>
+              </tr>
+              <tr>
+                <td><strong>Embedded Demo Server</strong></td>
+                <td><code>demo_server_status</code> <code>start_demo_server</code> <code>stop_demo_server</code></td>
+              </tr>
+              <tr>
+                <td><strong>Git Operations</strong></td>
+                <td><code>git_status</code> <code>git_init_or_clone</code> <code>git_export_collections</code> <code>git_import_collections</code> <code>git_commit_and_push</code> <code>git_pull</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="visual-studio">
+        <h2>5. Flows &amp; API Journey Studio</h2>
+        <p class="section-lead">
+          Built with React 19 and <code>@xyflow/react</code> in <code>journey-studio/src/</code> and bundled via <code>esbuild</code>
+          into standalone WebView bundles (<code>frontend/flows-studio.bundle.js</code> &amp; <code>frontend/journey-studio.bundle.js</code>).
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Component</th>
+                <th>Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>journey-studio/src/FlowsStudio.jsx</code></td><td>Interactive visual Flows canvas powered by <code>FlowsEngine</code> with live block execution and output inspection.</td></tr>
+              <tr><td><code>journey-studio/src/blocks/FlowBlocks.jsx</code></td><td>Node components for Start, HTTP Request, Evaluate (FQL/JS), Condition, Variable, Delay, Log, Display, and Annotation blocks.</td></tr>
+              <tr><td><code>journey-studio/src/blocks/BlockFloatingToolbar.jsx</code></td><td>Contextual floating toolbar for running, duplicating, disabling, or deleting canvas blocks.</td></tr>
+              <tr><td><code>journey-studio/src/blocks/JsonTreeViewer.jsx</code></td><td>Collapsible JSON tree picker for visually selecting response extraction paths.</td></tr>
+              <tr><td><code>journey-studio/src/JourneyStudio.jsx</code></td><td>Multi-step API Journey builder powered by <code>JourneyEngine</code> with live variable chaining.</td></tr>
+              <tr><td><code>journey-studio/src/ApiStepNode.jsx</code></td><td>Custom React Flow node displaying HTTP method, URL, status badge, latency, and extracted variables.</td></tr>
+              <tr><td><code>journey-studio/src/ScriptExportModal.jsx</code></td><td>Exports a visual API Journey into a Postman v2.1 collection with auto-generated <code>pm.test</code> scripts.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="coverage">
+        <h2>6. Unit Test Coverage Matrix (100% Line Coverage)</h2>
+        <p class="section-lead">
+          Verified via Node's built-in coverage runner (<code>npm run test:coverage</code>) — <strong>257 JS unit tests</strong>
+          across 22 suites achieving <strong>100.00% line coverage</strong> with zero uncovered lines and zero coverage-ignore directives.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Line Coverage</th>
+                <th>Branch %</th>
+                <th>Functions %</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="coverage-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="screenshots">
+        <h2>7. Desktop UI Showcase</h2>
+        <p class="section-lead">Key workflows rendered natively in the Tauri v2 desktop application.</p>
+        <div class="gallery">
+          <figure class="shot-card">
+            <img src="screenshots/app-demo.png" alt="LiteClient Desktop Workbench" loading="lazy" />
+            <figcaption class="shot-caption">Main Workbench — Collections, Tabs, Params &amp; Response Viewer</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="screenshots/api-journey-run-passed.png" alt="API Journey Live Execution" loading="lazy" />
+            <figcaption class="shot-caption">API Journey Canvas — Live Execution &amp; Variable Chaining</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="screenshots/collection-runner.png" alt="Collection Runner Results" loading="lazy" />
+            <figcaption class="shot-caption">Collection Runner — Functional &amp; Performance Iterations</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="screenshots/scripts-builder-after.png" alt="Visual Script Builder" loading="lazy" />
+            <figcaption class="shot-caption">No-Code Visual Script Builder &amp; Contract Assertions</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="development">
+        <h2>8. Quick Start, Testing &amp; CI/CD</h2>
+        <p class="section-lead">Run the app locally, verify 100% test coverage, or build cross-platform installers.</p>
+<pre><code># Run all JS (257) + Rust (39) unit tests
+npm test
+
+# Verify 100% line coverage across all 22 JS modules
+npm run test:coverage
+
+# Launch desktop app in dev mode
+npm run dev
+
+# Auto-detect OS and build native installer (.dmg, .msi/.exe, .AppImage/.deb/.rpm)
+npm run build:bundle</code></pre>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -408,4 +411,291 @@ test("renameRequestInItems, duplicateRequestInItems, and deleteRequestFromItems 
   assert.ok(deleted.deleted);
   assert.equal(deleted.deleted.id, duped.request.id);
   assert.equal(deleted.items[0].items.length, col.items[0].items.length);
+});
+
+
+test("UMD browser global export attaches CollectionOps to root", () => {
+  const filePath = fileURLToPath(new URL("./collection-ops.js", import.meta.url));
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = { globalThis: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: filePath });
+  assert.equal(typeof sandbox.CollectionOps.generateId, "function");
+  const cjsSandbox = { module: { exports: {} }, globalThis: {} };
+  vm.runInNewContext(code, cjsSandbox, { filename: filePath });
+  assert.equal(typeof cjsSandbox.module.exports.generateId, "function");
+});
+
+test("tree operations cover Date cloning, v2.1 item arrays, deep insertion, fallbacks, and not-found cases", () => {
+  const created = new Date("2025-01-01T00:00:00Z");
+  const v21Col = {
+    id: "col-v21",
+    name: "V21",
+    createdAt: created,
+    description: { content: "Rich desc" },
+    item: [
+      {
+        id: "f-outer",
+        name: "Outer",
+        $kind: "folder",
+        item: [
+          {
+            id: "f-inner",
+            name: "Inner",
+            $kind: "folder",
+          },
+          {
+            id: "r-inner",
+            name: "Inner Req",
+            request: {
+              method: "CUSTOM",
+              url: {
+                protocol: "https",
+                host: ["api", "test", "local"],
+                port: "8443",
+                path: ["v1", "items"],
+              },
+              description: { content: "Req desc" },
+            },
+          },
+          {
+            id: "r-raw-url",
+            name: "Raw URL Req",
+            request: {
+              method: "GET",
+              url: { raw: "https://raw.example.com/a" },
+            },
+          },
+          {
+            id: "r-no-url",
+            name: "No URL Req",
+            method: "GET",
+            url: 12345,
+          },
+        ],
+      },
+    ],
+  };
+
+  const dup = CollectionOps.duplicateCollection(v21Col);
+  assert.ok(dup.createdAt instanceof Date);
+  assert.equal(dup.createdAt.getTime(), created.getTime());
+  assert.notEqual(dup.createdAt, created);
+  assert.equal(dup.item[0].name, "Outer");
+
+  const flat = CollectionOps.flattenCollectionRequests(v21Col.item);
+  assert.equal(flat.length, 3);
+  assert.equal(flat[0].url, "https://api.test.local:8443/v1/items");
+  assert.equal(flat[1].url, "https://raw.example.com/a");
+  assert.equal(flat[2].url, "");
+
+  // Insert into deeply nested folder that has neither items nor item yet
+  const addedFolder = CollectionOps.addFolderToItems(v21Col.item, "Sub", "f-inner");
+  assert.equal(addedFolder.items[0].item[0].items[0].name, "Sub");
+
+  // Fallback to root when parentFolderId does not exist
+  const fallbackFolder = CollectionOps.addFolderToItems(v21Col.item, "Fallback", "missing-id");
+  assert.equal(fallbackFolder.items[fallbackFolder.items.length - 1].name, "Fallback");
+  const fallbackReq = CollectionOps.addRequestToItems(v21Col.item, { name: "FB" }, "missing-id");
+  assert.equal(fallbackReq.items[fallbackReq.items.length - 1].name, "FB");
+
+  // Rename, duplicate, delete inside v2.1 `item` array + not-found + invalid args
+  assert.equal(CollectionOps.renameRequestInItems(v21Col.item, "", "X").request, null);
+  assert.equal(CollectionOps.renameRequestInItems(v21Col.item, "missing", "X").request, null);
+  const ren = CollectionOps.renameRequestInItems(v21Col.item, "r-inner", "Renamed");
+  assert.equal(ren.request.name, "Renamed");
+
+  assert.equal(CollectionOps.duplicateRequestInItems(v21Col.item, "").request, null);
+  assert.equal(CollectionOps.duplicateRequestInItems(v21Col.item, "missing").request, null);
+  const dupReq = CollectionOps.duplicateRequestInItems(v21Col.item, "r-inner");
+  assert.equal(dupReq.request.name, "Inner Req Copy");
+
+  assert.equal(CollectionOps.deleteRequestFromItems(v21Col.item, "").deleted, null);
+  assert.equal(CollectionOps.deleteRequestFromItems(v21Col.item, "missing").deleted, null);
+  const delReq = CollectionOps.deleteRequestFromItems(v21Col.item, "r-inner");
+  assert.equal(delReq.deleted.id, "r-inner");
+
+  // Sort v2.1 `item` with method tie-breaker (same method rank) and unknown method rank
+  const sorted = CollectionOps.sortCollectionItems(v21Col.item, "method", true);
+  assert.equal(sorted[0].item[0].name, "No URL Req");
+  assert.equal(sorted[0].item[1].name, "Raw URL Req");
+  assert.equal(sorted[0].item[2].name, "Inner Req"); // CUSTOM rank 98 before folder rank 99
+});
+
+test("generateOpenApiSpec covers path normalization, queryParams, all body modes, schema types, and server fallback", () => {
+  const col = {
+    name: "Edge API",
+    description: { invalid: true },
+    variables: { notUrl: "hello" },
+    items: [
+      {
+        id: "r1",
+        name: "Plain Host",
+        method: "GET",
+        url: "api.edge.com/v1/items?a=1&b=",
+        queryParams: [
+          { key: "explicit", value: "yes" },
+          { key: "disabled", value: "no", disabled: true },
+          { key: "explicit", value: "dup" },
+        ],
+        description: { content: "Detailed description" },
+      },
+      {
+        id: "r2",
+        name: "Var No Slash",
+        method: "POST",
+        url: "{{host}}orders/{{orderId}}",
+        body: JSON.stringify({ score: 3.14, empty: null, tags: [] }),
+      },
+      {
+        id: "r3",
+        name: "String Plain Body",
+        method: "POST",
+        url: "bare-path",
+        body: "plain text payload",
+      },
+      {
+        id: "r4",
+        name: "Empty String Body",
+        method: "POST",
+        url: "",
+        body: "   ",
+      },
+      {
+        id: "r5",
+        name: "Formdata Body",
+        method: "PUT",
+        url: "https://fallback.example.com/upload",
+        body: {
+          mode: "formdata",
+          formdata: [
+            { key: "title", value: "doc", type: "text" },
+            { key: "file", type: "file" },
+            { key: "skip", value: "1", disabled: true },
+          ],
+        },
+      },
+      {
+        id: "r5b",
+        name: "Formdata Content Fallback",
+        method: "PUT",
+        url: "https://fallback.example.com/upload2",
+        body: {
+          mode: "formdata",
+          content: [{ key: "note", value: "hi" }],
+        },
+      },
+      {
+        id: "r6",
+        name: "Urlencoded Body",
+        method: "PATCH",
+        url: "https://fallback.example.com/form",
+        body: {
+          mode: "urlencoded",
+          content: [{ key: "k", value: "v" }],
+        },
+      },
+      {
+        id: "r7",
+        name: "Raw Non-JSON Body",
+        method: "POST",
+        url: "https://fallback.example.com/raw-text",
+        body: { mode: "raw", content: "not-json" },
+      },
+      {
+        id: "r8",
+        name: "None & Invalid Bodies",
+        method: "POST",
+        url: "https://fallback.example.com/none",
+        body: { mode: "none" },
+      },
+      {
+        id: "r9",
+        name: "Number Body",
+        method: "POST",
+        url: "https://fallback.example.com/num",
+        body: 42,
+      },
+      {
+        id: "r10",
+        name: "Empty Raw Object",
+        method: "POST",
+        url: "https://fallback.example.com/empty-raw",
+        body: { mode: "raw", raw: "   " },
+      },
+    ],
+  };
+
+  const spec = CollectionOps.generateOpenApiSpec(col);
+  assert.equal(spec.servers[0].url, "https://fallback.example.com");
+  assert.equal(spec.paths["/v1/items"].get.description, "Detailed description");
+  assert.ok(spec.paths["/v1/items"].get.parameters.some((p) => p.name === "explicit"));
+  assert.ok(spec.paths["/{orderId}"].post.requestBody.content["application/json"]);
+  assert.equal(
+    spec.paths["/{orderId}"].post.requestBody.content["application/json"].schema.properties
+      .score.type,
+    "number"
+  );
+  assert.equal(
+    spec.paths["/{orderId}"].post.requestBody.content["application/json"].schema.properties
+      .empty.nullable,
+    true
+  );
+  assert.ok(spec.paths["/bare-path"].post.requestBody.content["text/plain"]);
+  assert.equal(spec.paths["/"].post.requestBody, undefined);
+  assert.equal(
+    spec.paths["/upload"].put.requestBody.content["multipart/form-data"].schema.properties.file
+      .format,
+    "binary"
+  );
+  assert.ok(spec.paths["/form"].patch.requestBody.content["application/x-www-form-urlencoded"]);
+  assert.ok(spec.paths["/raw-text"].post.requestBody.content["text/plain"]);
+  assert.equal(spec.paths["/none"].post.requestBody, undefined);
+  assert.equal(spec.paths["/num"].post.requestBody, undefined);
+  assert.equal(spec.paths["/empty-raw"].post.requestBody, undefined);
+
+  // Non-object collection fallback
+  const emptySpec = CollectionOps.generateOpenApiSpec(null);
+  assert.equal(emptySpec.info.title, "API Collection");
+});
+
+test("formatOpenApiYaml and matchMockRoute cover all YAML value shapes and route mismatch branches", () => {
+  const complex = {
+    emptyStr: "",
+    spaced: " leading ",
+    boolWord: "true",
+    numWord: "123",
+    multiline: "line1\nline2",
+    nil: null,
+    inf: Infinity,
+    emptyArr: [],
+    emptyObj: {},
+    scalars: ["a", 1, true, null],
+    nestedArrs: [[], [1, 2]],
+    objArr: [
+      {},
+      { nested: { a: 1 }, emptySub: {}, emptyList: [], deepList: [{ x: 1 }] },
+      { firstEmpty: {}, secondEmpty: [], thirdNested: { k: "v" } },
+    ],
+    "true": "quoted-keyword-key",
+  };
+  const yaml = CollectionOps.formatOpenApiYaml(complex);
+  assert.ok(yaml.includes('emptyStr: ""'));
+  assert.ok(yaml.includes('boolWord: "true"'));
+  assert.ok(yaml.includes('numWord: "123"'));
+  assert.ok(yaml.includes("inf: null"));
+  assert.ok(yaml.includes("emptyArr: []"));
+  assert.ok(yaml.includes("emptyObj: {}"));
+  assert.ok(yaml.includes("- []"));
+  assert.ok(yaml.includes("- {}"));
+  assert.ok(yaml.includes('"true": quoted-keyword-key'));
+  assert.equal(CollectionOps.formatOpenApiYaml("scalar"), "scalar\n");
+
+  assert.equal(CollectionOps.matchMockRoute(null, "GET", "/a"), null);
+  const mock = CollectionOps.createMockConfig({
+    name: "M",
+    items: [{ id: "1", name: "R", method: "GET", url: "/a/b" }],
+  });
+  assert.equal(CollectionOps.matchMockRoute(mock, "GET", "/a/c"), null);
+  assert.equal(CollectionOps.matchMockRoute(mock, "GET", "/a/b/c"), null);
 });

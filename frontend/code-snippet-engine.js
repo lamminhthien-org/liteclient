@@ -1,3 +1,19 @@
+/**
+ * @fileoverview Multi-language HTTP code snippet generator and lightweight syntax
+ * highlighter supporting 25 Postman-compatible language/library targets.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.PostmanCodeSnippetEngine`).
+ *
+ * @example
+ * const CodeSnippetEngine = require("./code-snippet-engine.js");
+ * const curl = CodeSnippetEngine.generateCodeSnippet("curl", {
+ *   method: "POST",
+ *   url: "https://api.example.com/users",
+ *   headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
+ *   bodyMode: "raw",
+ *   body: '{"name":"Ada"}',
+ * });
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -7,6 +23,10 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /**
+   * Supported target language/library descriptors.
+   * @type {Array<{id: string, label: string, syntax: string}>}
+   */
   const LANGUAGES = [
     { id: "c-libcurl", label: "C - libcurl", syntax: "c" },
     { id: "csharp-httpclient", label: "C# - HttpClient", syntax: "csharp" },
@@ -35,6 +55,10 @@
     { id: "swift-urlsession", label: "Swift - URLSession", syntax: "swift" },
   ];
 
+  /**
+   * Default code generation formatting options.
+   * @type {{followRedirects: boolean, indentCount: number, indentType: string, trimBody: boolean, multiline: boolean}}
+   */
   const DEFAULT_OPTIONS = {
     followRedirects: true,
     indentCount: 2,
@@ -43,10 +67,25 @@
     multiline: true,
   };
 
+  /**
+   * Return a shallow copy of all supported code snippet language targets.
+   *
+   * @returns {Array<{id: string, label: string, syntax: string}>} Supported languages list.
+   * @example
+   * const langs = CodeSnippetEngine.getLanguages();
+   */
   function getLanguages() {
     return LANGUAGES.slice();
   }
 
+  /**
+   * Look up a language descriptor by its ID, falling back to `"curl"` if not found.
+   *
+   * @param {string} id - Language target ID (e.g. `"javascript-fetch"`, `"python-requests"`).
+   * @returns {{id: string, label: string, syntax: string}} Matching language descriptor.
+   * @example
+   * const lang = CodeSnippetEngine.getLanguageById("python-requests");
+   */
   function getLanguageById(id) {
     return LANGUAGES.find((l) => l.id === id) || LANGUAGES.find((l) => l.id === "curl");
   }
@@ -851,6 +890,20 @@
     "swift-urlsession": genSwiftUrlSession,
   };
 
+  /**
+   * Generate an HTTP client code snippet for the specified language target.
+   * Falls back to `"curl"` if `langId` is unrecognized.
+   *
+   * @param {string} langId - Target language ID from {@link LANGUAGES}.
+   * @param {object} request - Request descriptor (`method`, `url`, `headers`, `bodyMode`, `body`, `formFields`, `urlencodedFields`).
+   * @param {object} [options] - Formatting options overriding {@link DEFAULT_OPTIONS}.
+   * @returns {string} Generated source code snippet.
+   * @example
+   * const snippet = CodeSnippetEngine.generateCodeSnippet("javascript-fetch", {
+   *   method: "GET",
+   *   url: "https://api.example.com/health",
+   * });
+   */
   function generateCodeSnippet(langId, request, options) {
     const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
     const req = normalizeRequest(request, opts);
@@ -866,6 +919,15 @@
       .replace(/"/g, "&quot;");
   }
 
+  /**
+   * Escape and syntax-highlight a generated code snippet as safe HTML spans.
+   *
+   * @param {string} code - Raw snippet source code.
+   * @param {string} [langId] - Language ID used to select syntax rules (e.g. shell flags vs Rust attributes).
+   * @returns {string} HTML-escaped snippet with `cs-tok-*` span classes.
+   * @example
+   * const html = CodeSnippetEngine.highlightSnippetHtml("curl --location 'https://example.com'", "curl");
+   */
   function highlightSnippetHtml(code, langId) {
     const raw = String(code || "");
     if (!raw) return "";

@@ -1,3 +1,24 @@
+/**
+ * @fileoverview Lightweight Postman-compatible pre-request and post-response script engine.
+ *
+ * Provides variable map normalization, scope resolution (collection vs. environment),
+ * `{{variable}}` template interpolation, sandboxed script execution with `pm.*` APIs
+ * (`pm.environment`, `pm.collectionVariables`, `pm.variables`, `pm.request`, `pm.response`,
+ * `pm.test`, `pm.expect`), and script extraction from Postman v2.1 / v3 items.
+ *
+ * @example
+ * // Node.js (CommonJS / ESM)
+ * const ScriptsEngine = require("./scripts-engine.js");
+ * const url = ScriptsEngine.interpolateVariables("{{host}}/users", { host: "https://api.example.com" });
+ * const res = ScriptsEngine.runScript(
+ *   'pm.test("200 OK", () => pm.response.to.have.status(200));',
+ *   { response: { code: 200, status: "OK", body: "{}" } }
+ * );
+ *
+ * @example
+ * // Browser global
+ * window.ScriptsEngine.interpolateVariables("Bearer {{token}}", { token: "abc" });
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -41,6 +62,16 @@
     }
   }
 
+  /**
+   * Normalize a raw variables collection (array of `{ key, value, currentValue, disabled }`
+   * entries or key-value object map) into a flat `{ [key]: string }` map, skipping disabled entries.
+   *
+   * @param {Array<Object>|Record<string, *>|null|undefined} raw - Raw variables list or map.
+   * @returns {Record<string, string>} Normalized variable key-to-string-value map.
+   * @example
+   * normalizeVariablesMap([{ key: "HOST", value: "http://localhost:3000" }]);
+   * // => { HOST: "http://localhost:3000" }
+   */
   function normalizeVariablesMap(raw) {
     const out = {};
     if (!raw) return out;
@@ -71,6 +102,18 @@
     return out;
   }
 
+  /**
+   * Merge collection-scoped and environment-scoped variables with environment variables
+   * taking precedence over collection variables.
+   *
+   * @param {Record<string, *>|null|undefined} collectionVars - Collection-level variables.
+   * @param {Record<string, *>|null|undefined} envVars - Environment-level variables (higher precedence).
+   * @returns {{ merged: Record<string, string>, details: Record<string, { value: string, scope: "collection"|"environment" }> }}
+   *   Merged values and per-key scope metadata.
+   * @example
+   * resolveVariableScopes({ HOST: "http://col", ID: "1" }, { ID: "2" });
+   * // => { merged: { HOST: "http://col", ID: "2" }, details: { ... } }
+   */
   function resolveVariableScopes(collectionVars, envVars) {
     const col = collectionVars && typeof collectionVars === "object" ? collectionVars : {};
     const env = envVars && typeof envVars === "object" ? envVars : {};
@@ -92,6 +135,17 @@
     return { merged, details };
   }
 
+  /**
+   * Replace `{{varName}}` placeholders in a template string using the provided variable map.
+   * Unknown or nullish keys are left untouched. Non-string inputs are returned as-is.
+   *
+   * @param {*} template - Input string containing `{{key}}` placeholders.
+   * @param {Record<string, *>|null|undefined} vars - Variable lookup map.
+   * @returns {*} Interpolated string, or the original value if `template` is not a string.
+   * @example
+   * interpolateVariables("{{baseUrl}}/users/{{id}}", { baseUrl: "https://api.test", id: 7 });
+   * // => "https://api.test/users/7"
+   */
   function interpolateVariables(template, vars) {
     if (typeof template !== "string") return template;
     if (!vars || typeof vars !== "object") return template;
@@ -321,6 +375,32 @@
     return chain;
   }
 
+  /**
+   * Execute a Postman-compatible pre-request or post-response JavaScript snippet with a
+   * `pm` API object and captured `console`.
+   *
+   * @param {string} code - JavaScript source code to execute.
+   * @param {Object} [context={}] - Execution context.
+   * @param {Record<string, *>} [context.vars] - Environment variables (alias: `context.environment`).
+   * @param {Record<string, *>} [context.environment] - Alias for `context.vars`.
+   * @param {Record<string, *>} [context.collectionVars] - Collection-level variables.
+   * @param {Object} [context.request] - Request object `{ url, method, headers, body }` mutable by pre-request scripts.
+   * @param {Object} [context.response] - Response object `{ code, status, headers, body }` for post-response scripts.
+   * @returns {{
+   *   ok: boolean,
+   *   error: string|null,
+   *   tests: Array<{ name: string, passed: boolean, error: string|null }>,
+   *   logs: string[],
+   *   updatedVars: Record<string, *>,
+   *   updatedCollectionVars: Record<string, *>,
+   *   mutatedRequest: { url: string, method: string, headers: Record<string, string>, body: * }
+   * }} Script execution result including assertion outcomes, console output, and updated variables.
+   * @example
+   * const res = runScript('pm.environment.set("token", pm.response.json().token);', {
+   *   vars: {},
+   *   response: { code: 200, status: "OK", body: '{"token":"abc"}' },
+   * });
+   */
   function runScript(code, context = {}) {
     const vars = { ...(context.vars || context.environment || {}) };
     const colVars = { ...(context.collectionVars || {}) };
@@ -497,6 +577,18 @@
     return "";
   }
 
+  /**
+   * Extract `beforeRequest` (pre-request) and `afterResponse` (test) script strings
+   * from a collection item in Postman v3 (`scripts` object/array) or v2.1 (`event` array) format.
+   *
+   * @param {Object|null|undefined} item - Collection request or folder item.
+   * @returns {{ beforeRequest: string, afterResponse: string }} Extracted script source strings.
+   * @example
+   * extractScriptsFromItem({
+   *   event: [{ listen: "test", script: { exec: ["pm.test('ok', () => {});"] } }]
+   * });
+   * // => { beforeRequest: "", afterResponse: "pm.test('ok', () => {});" }
+   */
   function extractScriptsFromItem(item) {
     const result = { beforeRequest: "", afterResponse: "" };
     if (!item || typeof item !== "object") return result;

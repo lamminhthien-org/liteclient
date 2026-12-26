@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { createDemoServer } from "../examples/journey-demo-server/server.mjs";
 
@@ -302,4 +305,262 @@ test("createJsonPlaceholderDemoJourney executes all 8 REST steps and chains vari
   assert.equal(summary.finalVars.userId, "1");
   assert.equal(summary.finalVars.commentEmail, "alice@example.com");
   assert.equal(summary.finalVars.createdPostId, "101");
+});
+
+
+test("UMD browser global export attaches JourneyEngine to root", () => {
+  const filePath = fileURLToPath(new URL("./journey-engine.js", import.meta.url));
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = { globalThis: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: filePath });
+  assert.equal(typeof sandbox.JourneyEngine.runJourney, "function");
+  const cjsSandbox = { module: { exports: {} }, globalThis: {} };
+  vm.runInNewContext(code, cjsSandbox, { filename: filePath });
+  assert.equal(typeof cjsSandbox.module.exports.runJourney, "function");
+});
+
+test("interpolateTemplate, splitPath, getByPath, extractValueByRule, and discoverResponsePaths cover edge cases", () => {
+  assert.equal(JourneyEngine.interpolateTemplate(123, { a: 1 }), 123);
+  assert.equal(JourneyEngine.interpolateTemplate("{{a}}", null), "{{a}}");
+  assert.equal(JourneyEngine.interpolateTemplate("{{missing}}", { a: 1 }), "{{missing}}");
+
+  assert.deepEqual(JourneyEngine.splitPath(""), []);
+  assert.deepEqual(JourneyEngine.splitPath("$.items[0].name"), ["items", 0, "name"]);
+  assert.deepEqual(JourneyEngine.splitPath("items[*].id"), ["items", "*", "id"]);
+  assert.equal(JourneyEngine.getByPath(null, "a"), undefined);
+  assert.deepEqual(JourneyEngine.getByPath({ a: 1 }, "$"), { a: 1 });
+  assert.equal(JourneyEngine.getByPath({ a: null }, "a.b"), undefined);
+
+  // Header extraction with tuple array, object array, missing header, non-object headers
+  const tupleResp = {
+    status: 201,
+    headers: [
+      ["X-Tuple", "t1"],
+      { key: "X-Obj", value: "o1" },
+    ],
+    json: { list: [{ id: 10 }, { id: 20 }], empty: [] },
+  };
+  assert.equal(JourneyEngine.extractValueByRule(tupleResp, null).ok, false);
+  assert.deepEqual(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "st", source: "status" }),
+    { ok: true, value: "201" }
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "h1", source: "header", path: "x-tuple" }).value,
+    "t1"
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "h2", source: "header", path: "x-obj" }).value,
+    "o1"
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "h3", source: "header", path: "x-miss" }).ok,
+    false
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule({ status: 200, headers: "bad" }, { variableName: "h4", source: "header", path: "x" }).ok,
+    false
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule({ status: 200, headers: { "X-Other": "1" } }, { variableName: "h5", source: "header", path: "x-missing" }).ok,
+    false
+  );
+
+  // Exact missing, empty array, index valid + out of bounds, itemPath missing
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "m", mode: "exact", path: "nope" }).ok,
+    false
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "e", mode: "first", arrayPath: "empty" }).ok,
+    false
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "idxOk", mode: "index", arrayPath: "list", itemPath: "id", index: 1 }).value,
+    "20"
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "idxBad", mode: "index", arrayPath: "list", index: 5 }).ok,
+    false
+  );
+  assert.equal(
+    JourneyEngine.extractValueByRule(tupleResp, { variableName: "itemMiss", mode: "first", arrayPath: "list", itemPath: "missing" }).ok,
+    false
+  );
+
+  // discoverResponsePaths with primitive array
+  const disc = JourneyEngine.discoverResponsePaths({ tags: ["a", "b"], nil: null });
+  assert.ok(disc.arrayItems.some((a) => a.label === "tags[*]" && a.sampleValue === "a"));
+  assert.ok(disc.exact.some((e) => e.path === "nil" && e.valueType === "null"));
+});
+
+test("orderJourneyNodes handles y/id tie-breaking and cycles; evaluateAssertions covers failure modes", () => {
+  const nodes = [
+    { id: "b", position: { x: 10, y: 20 } },
+    { id: "a", position: { x: 10, y: 20 } },
+    { id: "c", position: { x: 10, y: 5 } },
+  ];
+  // Cycle: a -> b -> c -> a
+  const edges = [
+    { source: "a", target: "b" },
+    { source: "b", target: "c" },
+    { source: "c", target: "a" },
+    { source: "a", target: "a" }, // self-loop ignored
+    { source: "ghost", target: "a" }, // unknown node ignored
+  ];
+  const ordered = JourneyEngine.orderJourneyNodes(nodes, edges);
+  assert.deepEqual(
+    ordered.map((n) => n.id),
+    ["c", "a", "b"]
+  );
+
+  // Default status-ok failing + explicit assertions failing
+  const defaultFail = JourneyEngine.evaluateAssertions({ id: "s1", data: {} }, { status: 500 });
+  assert.equal(defaultFail[0].passed, false);
+
+  const explicitFails = JourneyEngine.evaluateAssertions(
+    {
+      id: "s2",
+      data: {
+        assertions: [
+          { type: "status-equals", expected: 200 },
+          { type: "status-ok" },
+          { type: "json-path-exists", path: "missing" },
+          { type: "json-path-equals", path: "state", expected: "done" },
+        ],
+      },
+    },
+    { status: 400, json: { state: "pending" } }
+  );
+  assert.equal(explicitFails.every((r) => !r.passed), true);
+});
+
+test("runJourney handles missing sendRequest, invalid JSON body, object headers, failed extractions, stopOnError, and thrown errors", async () => {
+  await assert.rejects(
+    () => JourneyEngine.runJourney({ journey: { nodes: [] }, sendRequest: null }),
+    /requires a sendRequest function/
+  );
+
+  // Failed extraction + non-JSON response + object headers + stopOnError: true
+  const events = [];
+  const failExtractSummary = await JourneyEngine.runJourney({
+    journey: {
+      nodes: [
+        {
+          id: "n1",
+          data: {
+            name: "Plain Text Step",
+            method: "GET",
+            url: "http://mock/text",
+            headers: { "X-Custom": "{{val}}" },
+            extractions: [{ variableName: "missingVar", mode: "exact", path: "nope" }],
+          },
+        },
+        {
+          id: "n2",
+          data: { name: "Should Not Run", method: "GET", url: "http://mock/2" },
+        },
+      ],
+      edges: [{ source: "n1", target: "n2" }],
+    },
+    initialVars: { val: "hello" },
+    stopOnError: true,
+    sendRequest: async () => ({ status: 200, headers: {}, bodyText: "not valid json" }),
+    onEvent: (e) => events.push(e.type),
+  });
+  assert.equal(failExtractSummary.ok, false);
+  assert.equal(failExtractSummary.executedSteps, 1);
+  assert.ok(events.includes("step-complete"));
+  assert.ok(events.includes("journey-complete"));
+
+  // Thrown transport error with stopOnError: true and false
+  const errEvents = [];
+  const errSummary = await JourneyEngine.runJourney({
+    journey: {
+      nodes: [
+        { id: "e1", data: { name: "Throws", method: "GET", url: "http://mock/boom" } },
+        { id: "e2", data: { name: "Skipped", method: "GET", url: "http://mock/next" } },
+      ],
+      edges: [{ source: "e1", target: "e2" }],
+    },
+    stopOnError: true,
+    sendRequest: async () => {
+      throw new Error("network down");
+    },
+    onEvent: (e) => errEvents.push(e.type),
+  });
+  assert.equal(errSummary.ok, false);
+  assert.equal(errSummary.executedSteps, 1);
+  assert.equal(errSummary.steps[0].error, "network down");
+  assert.ok(errEvents.includes("step-error"));
+});
+
+test("generateStepPostResponseScript and buildPostmanV21CollectionFromJourney cover all assertion, extraction, and preRequestScript modes", () => {
+  const node = {
+    id: "step-all",
+    data: {
+      name: "Full Step",
+      method: "POST",
+      url: "{{baseUrl}}/items",
+      preRequestScript: 'console.log("pre");',
+      assertions: [
+        { type: "status-ok" },
+        { type: "json-path-exists", path: "items[0].x-code" },
+      ],
+      extractions: [
+        { variableName: "reqId", source: "header", path: "X-Request-Id" },
+        { variableName: "lastId", mode: "last", arrayPath: "items", itemPath: "id" },
+        { variableName: "idxId", mode: "index", arrayPath: "items", itemPath: "id", index: 1 },
+      ],
+    },
+  };
+
+  const script = JourneyEngine.generateStepPostResponseScript(node, null);
+  assert.ok(script.includes("to.be.at.least(200)"));
+  assert.ok(script.includes('jsonData?.items?.[0]?.["x-code"]'));
+  assert.ok(script.includes('pm.response.headers.get("X-Request-Id")'));
+  assert.ok(script.includes("arr_lastId[arr_lastId.length - 1]"));
+  assert.ok(script.includes("arr_idxId[1]"));
+
+  const v21 = JourneyEngine.buildPostmanV21CollectionFromJourney({
+    name: "PreScript Journey",
+    nodes: [node],
+    edges: [],
+  });
+  assert.equal(v21.item[0].event[0].listen, "prerequest");
+  assert.deepEqual(v21.item[0].event[0].script.exec, ['console.log("pre");']);
+});
+
+test("loadJourneys and saveJourneys handle valid, empty, malformed, null, and throwing storage", () => {
+  assert.deepEqual(JourneyEngine.loadJourneys(null), []);
+  assert.equal(JourneyEngine.saveJourneys([], null), false);
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+  };
+
+  assert.deepEqual(JourneyEngine.loadJourneys(mockStorage), []);
+  assert.equal(JourneyEngine.saveJourneys([{ id: "j1" }], mockStorage), true);
+  assert.deepEqual(JourneyEngine.loadJourneys(mockStorage), [{ id: "j1" }]);
+
+  // Non-array JSON and invalid JSON
+  store.set(JourneyEngine.STORAGE_KEY, '{"not":"array"}');
+  assert.deepEqual(JourneyEngine.loadJourneys(mockStorage), []);
+  store.set(JourneyEngine.STORAGE_KEY, "{bad-json");
+  assert.deepEqual(JourneyEngine.loadJourneys(mockStorage), []);
+
+  // Throwing storage
+  const badStorage = {
+    getItem: () => {
+      throw new Error("denied");
+    },
+    setItem: () => {
+      throw new Error("quota");
+    },
+  };
+  assert.deepEqual(JourneyEngine.loadJourneys(badStorage), []);
+  assert.equal(JourneyEngine.saveJourneys([{ id: "j1" }], badStorage), false);
 });

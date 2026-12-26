@@ -1,3 +1,25 @@
+/**
+ * @fileoverview Pure, immutable collection operations and code/spec generators.
+ *
+ * Provides helpers for mutating collection trees without side effects (add/rename/duplicate/delete
+ * folders and requests, sort, duplicate, fork, move), generating Postman test scripts,
+ * OpenAPI 3.0.3 JSON/YAML specs, mock server configs and route matchers, monitor configs,
+ * Postman CLI commands, and GitHub Actions CI/CD workflows.
+ *
+ * @example
+ * // Node.js
+ * const CollectionOps = require("./collection-ops.js");
+ * const { items, request } = CollectionOps.addRequestToItems([], {
+ *   name: "Health",
+ *   method: "GET",
+ *   url: "https://api.example.com/health",
+ * });
+ * const openApiYaml = CollectionOps.formatOpenApiYaml(CollectionOps.generateOpenApiSpec({ name: "API", items }));
+ *
+ * @example
+ * // Browser global
+ * const flat = window.CollectionOps.flattenCollectionRequests(collection.items);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -18,6 +40,14 @@
 
   let idCounter = 0;
 
+  /**
+   * Generate a unique local identifier with a sanitized prefix, timestamp, counter, and random suffix.
+   *
+   * @param {string} [prefix="local"] - Prefix for the generated ID.
+   * @returns {string} Unique identifier string.
+   * @example
+   * generateId("req"); // => "req-1700000000000-1-a1b2"
+   */
   function generateId(prefix = "local") {
     idCounter += 1;
     const safePrefix = String(prefix || "local")
@@ -98,6 +128,14 @@
     return raw ? String(raw).toUpperCase() : "";
   }
 
+  /**
+   * Recursively flatten all HTTP requests in a collection item tree, preserving each request's folder path.
+   *
+   * @param {Array<Object>} items - Root collection items (folders and requests).
+   * @param {string[]} [folderPath=[]] - Current folder path prefix (used internally during recursion).
+   * @returns {Array<{ item: Object, id: string, name: string, method: string, url: string, folderPath: string[] }>}
+   *   Flat list of request descriptors.
+   */
   function flattenCollectionRequests(items, folderPath = []) {
     const result = [];
     const list = Array.isArray(items) ? items : [];
@@ -154,6 +192,15 @@
     return false;
   }
 
+  /**
+   * Immutably add a new folder at the root of `items` or inside a specified parent folder.
+   * Falls back to appending at root if `parentFolderId` is not found.
+   *
+   * @param {Array<Object>} items - Existing collection items.
+   * @param {string} name - Folder name (defaults to `"New Folder"` if blank).
+   * @param {string|null} [parentFolderId=null] - Target parent folder ID, or `null` for root.
+   * @returns {{ items: Array<Object>, folder: Object }} Updated items tree and newly created folder.
+   */
   function addFolderToItems(items, name, parentFolderId = null) {
     const nextItems = deepClone(Array.isArray(items) ? items : []);
     const folder = {
@@ -170,6 +217,15 @@
     return { items: nextItems, folder };
   }
 
+  /**
+   * Immutably add a new HTTP request at the root of `items` or inside a specified parent folder.
+   * Falls back to appending at root if `parentFolderId` is not found.
+   *
+   * @param {Array<Object>} items - Existing collection items.
+   * @param {Object} [reqInput={}] - Request fields (`id`, `name`, `method`, `url`, `headers`, `queryParams`, `body`, `auth`, `description`, `scripts`).
+   * @param {string|null} [parentFolderId=null] - Target parent folder ID, or `null` for root.
+   * @returns {{ items: Array<Object>, request: Object }} Updated items tree and newly created request.
+   */
   function addRequestToItems(items, reqInput = {}, parentFolderId = null) {
     const nextItems = deepClone(Array.isArray(items) ? items : []);
     const input = reqInput && typeof reqInput === "object" ? reqInput : {};
@@ -213,6 +269,14 @@
     return cloned;
   }
 
+  /**
+   * Immutably rename a request anywhere in the collection tree by ID.
+   *
+   * @param {Array<Object>} items - Collection items tree.
+   * @param {string} requestId - ID of the request to rename.
+   * @param {string} newName - New non-empty name for the request.
+   * @returns {{ items: Array<Object>, request: Object|null }} Updated tree and the renamed request (or `null` if not found).
+   */
   function renameRequestInItems(items, requestId, newName) {
     const nextItems = deepClone(Array.isArray(items) ? items : []);
     const trimmed = String(newName || "").trim();
@@ -240,6 +304,13 @@
     return { items: nextItems, request: updated };
   }
 
+  /**
+   * Immutably duplicate a request in place (immediately after the original) with a fresh ID and `" Copy"` suffix.
+   *
+   * @param {Array<Object>} items - Collection items tree.
+   * @param {string} requestId - ID of the request to duplicate.
+   * @returns {{ items: Array<Object>, request: Object|null }} Updated tree and the duplicated request (or `null` if not found).
+   */
   function duplicateRequestInItems(items, requestId) {
     const nextItems = deepClone(Array.isArray(items) ? items : []);
     if (!requestId) return { items: nextItems, request: null };
@@ -271,6 +342,13 @@
     return { items: nextItems, request: clonedReq };
   }
 
+  /**
+   * Immutably remove a request anywhere in the collection tree by ID.
+   *
+   * @param {Array<Object>} items - Collection items tree.
+   * @param {string} requestId - ID of the request to delete.
+   * @returns {{ items: Array<Object>, deleted: Object|null }} Updated tree and the removed request (or `null` if not found).
+   */
   function deleteRequestFromItems(items, requestId) {
     const nextItems = deepClone(Array.isArray(items) ? items : []);
     if (!requestId) return { items: nextItems, deleted: null };
@@ -297,6 +375,14 @@
     return { items: nextItems, deleted };
   }
 
+  /**
+   * Deep-clone a collection and regenerate IDs for the collection and all nested folders and requests.
+   *
+   * @param {Object} col - Source collection object.
+   * @param {Object} [options={}] - Duplication options.
+   * @param {string} [options.name] - Optional custom name for the duplicate (defaults to `"<name> Copy"`).
+   * @returns {Object} Cloned collection with regenerated IDs.
+   */
   function duplicateCollection(col, { name } = {}) {
     const source = col && typeof col === "object" ? col : {};
     const cloned = deepClone(source);
@@ -342,6 +428,14 @@
     return nameA.localeCompare(nameB);
   }
 
+  /**
+   * Immutably sort collection items by name or HTTP method, optionally recursing into nested folders.
+   *
+   * @param {Array<Object>} items - Collection items tree.
+   * @param {"name-asc"|"name-desc"|"method"} [mode="name-asc"] - Sort order.
+   * @param {boolean} [recursive=true] - Whether to recursively sort items inside folders.
+   * @returns {Array<Object>} New sorted items tree.
+   */
   function sortCollectionItems(items, mode = "name-asc", recursive = true) {
     const list = deepClone(Array.isArray(items) ? items : []);
     list.sort((a, b) => compareItemsByMode(a, b, mode));
@@ -361,6 +455,21 @@
     return list;
   }
 
+  /**
+   * Fork a collection into a target workspace, returning the cloned collection, fork metadata,
+   * and an optional local dependency descriptor when `useAs === "dependency"`.
+   *
+   * @param {Object} col - Source collection object.
+   * @param {Object} [options={}] - Fork options.
+   * @param {string} [options.targetWorkspaceId="__local__"] - Destination workspace ID.
+   * @param {string} [options.targetWorkspaceName="Local Workspace"] - Destination workspace display name.
+   * @param {string} [options.label] - Custom fork label/name.
+   * @param {string[]} [options.envKeys=[]] - Environment keys associated with the fork.
+   * @param {boolean} [options.autoPull=false] - Whether to auto-pull upstream changes.
+   * @param {boolean} [options.watchSource=true] - Whether to watch the source collection.
+   * @param {"fork"|"dependency"} [options.useAs="fork"] - Fork mode.
+   * @returns {{ collection: Object, forkMeta: Object, dependencyDescriptor: Object|null }} Fork result.
+   */
   function forkCollection(
     col,
     {
@@ -434,6 +543,17 @@
     };
   }
 
+  /**
+   * Move a collection to another workspace and pause any monitors linked to that collection.
+   *
+   * @param {Object} col - Source collection object.
+   * @param {Object} [options={}] - Move options.
+   * @param {string} [options.targetWorkspaceId] - New workspace ID.
+   * @param {string} [options.targetWorkspaceName] - New workspace display name.
+   * @param {Array<Object>} [options.monitors=[]] - Existing monitors list (not mutated).
+   * @returns {{ collection: Object, updatedMonitors: Array<Object>, pausedMonitorCount: number }}
+   *   Updated collection, cloned monitors array, and count of paused monitors.
+   */
   function moveCollection(
     col,
     { targetWorkspaceId, targetWorkspaceName, monitors = [] } = {}
@@ -470,6 +590,14 @@
     };
   }
 
+  /**
+   * Generate starter `pm.test(...)` post-response test scripts for every request in a collection
+   * based on its HTTP method (status code, response time, and JSON checks).
+   *
+   * @param {Object} col - Collection object.
+   * @returns {Array<{ requestId: string, name: string, method: string, url: string, script: string }>}
+   *   Generated test script descriptors per request.
+   */
   function generateTestsForCollection(col) {
     const source = col && typeof col === "object" ? col : {};
     const requests = flattenCollectionRequests(getChildItems(source));
@@ -552,10 +680,6 @@
       }
     }
 
-    if (!pathPart.startsWith("/")) {
-      pathPart = `/${pathPart}`;
-    }
-
     // Convert :param and {{var}} path segments to {param} / {var}
     pathPart = pathPart
       .replace(/\{\{\s*([^}\s]+)\s*\}\}/g, "{$1}")
@@ -630,18 +754,15 @@
     if (t === "number") {
       return Number.isInteger(value) ? { type: "integer" } : { type: "number" };
     }
-    if (t === "string") return { type: "string" };
-    if (t === "object") {
-      const properties = {};
-      for (const key of Object.keys(value)) {
-        properties[key] = inferJsonSchema(value[key]);
-      }
-      return {
-        type: "object",
-        properties,
-      };
+    if (t === "string" || t !== "object") return { type: "string" };
+    const properties = {};
+    for (const key of Object.keys(value)) {
+      properties[key] = inferJsonSchema(value[key]);
     }
-    return { type: "string" };
+    return {
+      type: "object",
+      properties,
+    };
   }
 
   function extractRequestBodySpec(item) {
@@ -792,6 +913,16 @@
     return servers;
   }
 
+  /**
+   * Generate an OpenAPI 3.0.3 specification object from a collection's folders, requests,
+   * path/query parameters, variables/servers, and JSON/form request bodies.
+   *
+   * @param {Object} col - Collection object.
+   * @returns {Object} OpenAPI 3.0.3 document object.
+   * @example
+   * const spec = generateOpenApiSpec(collection);
+   * console.log(spec.openapi); // => "3.0.3"
+   */
   function generateOpenApiSpec(col) {
     const source = col && typeof col === "object" ? col : {};
     const requests = flattenCollectionRequests(getChildItems(source));
@@ -1015,10 +1146,24 @@
     return lines;
   }
 
+  /**
+   * Serialize an OpenAPI specification object (or arbitrary plain JS value) to YAML text.
+   *
+   * @param {*} spec - OpenAPI specification object.
+   * @returns {string} YAML string terminated with a newline.
+   */
   function formatOpenApiYaml(spec) {
     return `${toYamlLines(spec, 0).join("\n")}\n`;
   }
 
+  /**
+   * Create a mock server configuration with default mock routes for every request in a collection.
+   *
+   * @param {Object} col - Collection object.
+   * @param {Object} [options={}] - Mock options.
+   * @param {string} [options.baseUrl="http://localhost:4010"] - Base URL for the mock server.
+   * @returns {Object} Mock configuration with generated `routes`.
+   */
   function createMockConfig(col, { baseUrl = "http://localhost:4010" } = {}) {
     const source = col && typeof col === "object" ? col : {};
     const requests = flattenCollectionRequests(getChildItems(source));
@@ -1076,6 +1221,15 @@
     );
   }
 
+  /**
+   * Match an incoming HTTP method and URL against a mock server configuration's routes,
+   * supporting both static segments and dynamic `{param}` / `:param` segments.
+   *
+   * @param {Object} mockConfig - Mock configuration produced by {@link createMockConfig}.
+   * @param {string} method - HTTP method (e.g. `"GET"`, `"POST"`).
+   * @param {string} url - Request URL or path.
+   * @returns {Object|null} First matching route descriptor, or `null` if none match.
+   */
   function matchMockRoute(mockConfig, method, url) {
     if (!mockConfig || !Array.isArray(mockConfig.routes)) return null;
     const reqMethod = String(method || "GET").toUpperCase();
@@ -1104,6 +1258,17 @@
     return null;
   }
 
+  /**
+   * Create a scheduled monitor configuration for a collection.
+   *
+   * @param {Object} col - Collection object.
+   * @param {Object} [options={}] - Monitor options.
+   * @param {string} [options.name] - Custom monitor name.
+   * @param {number} [options.intervalMinutes=60] - Run interval in minutes (positive number).
+   * @param {string} [options.environmentKey=""] - Environment key to run against.
+   * @param {boolean} [options.enabled=true] - Whether the monitor starts active.
+   * @returns {Object} Monitor configuration object.
+   */
   function createMonitorConfig(
     col,
     { name, intervalMinutes = 60, environmentKey = "", enabled = true } = {}
@@ -1129,6 +1294,17 @@
     };
   }
 
+  /**
+   * Build a `postman collection run` CLI command string for a collection.
+   *
+   * @param {Object} col - Collection object.
+   * @param {Object} [options={}] - CLI flags.
+   * @param {string} [options.environmentName=""] - Environment file/name (`-e`).
+   * @param {number} [options.iterations=1] - Iteration count (`-n`, included when > 1).
+   * @param {number} [options.delayMs=0] - Delay between requests in ms (`--delay-request`).
+   * @param {boolean} [options.bail=false] - Stop on first failure (`--bail`).
+   * @returns {string} Formatted Postman CLI command.
+   */
   function buildPostmanCliCommand(
     col,
     { environmentName = "", iterations = 1, delayMs = 0, bail = false } = {}
@@ -1159,6 +1335,13 @@
     return parts.join(" ");
   }
 
+  /**
+   * Generate a GitHub Actions workflow YAML string that installs Postman CLI and runs the collection.
+   *
+   * @param {Object} col - Collection object.
+   * @param {Object} [options={}] - Options forwarded to {@link buildPostmanCliCommand}.
+   * @returns {string} GitHub Actions YAML workflow content.
+   */
   function buildCiCdYaml(
     col,
     { environmentName = "", iterations = 1, delayMs = 0, bail = false } = {}

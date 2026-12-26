@@ -1,3 +1,24 @@
+/**
+ * @fileoverview Authorization engine supporting Postman V2.1/V3 auth parsing,
+ * inheritance resolution, serialization, and runtime request signing (Bearer,
+ * Basic, API Key, OAuth 2.0, and HMAC-signed JWT).
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.AuthEngine`).
+ *
+ * @example
+ * const AuthEngine = require("./auth-engine.js");
+ * const auth = AuthEngine.parsePostmanAuth({
+ *   type: "bearer",
+ *   bearer: [{ key: "token", value: "{{authToken}}" }],
+ * });
+ * const result = await AuthEngine.applyAuthToRequest({
+ *   url: "https://api.example.com/items",
+ *   headers: {},
+ *   auth,
+ *   vars: { authToken: "secret-token" },
+ *   interpolate: (s, v) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => v[k] ?? ""),
+ * });
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -5,6 +26,10 @@
     root.AuthEngine = factory();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
+  /**
+   * Registry of all supported authentication scheme definitions and their UI field schemas.
+   * @type {Array<{id: string, label: string, group: string, requestOnly?: boolean, icon: string, description: string, fields: Array<object>}>}
+   */
   const AUTH_TYPES = [
     {
       id: "inherit",
@@ -250,10 +275,27 @@
 
   const AUTH_TYPE_MAP = new Map(AUTH_TYPES.map((t) => [t.id, t]));
 
+  /**
+   * Look up metadata and field definitions for an authentication type ID.
+   * Falls back to the `"noauth"` definition if `typeId` is unknown.
+   *
+   * @param {string} typeId - Auth type identifier (e.g. `"bearer"`, `"basic"`, `"jwt"`).
+   * @returns {object} Auth type metadata descriptor from {@link AUTH_TYPES}.
+   * @example
+   * const meta = AuthEngine.getAuthTypeMeta("bearer");
+   */
   function getAuthTypeMeta(typeId) {
     return AUTH_TYPE_MAP.get(typeId) || AUTH_TYPE_MAP.get("noauth");
   }
 
+  /**
+   * Create a blank normalized auth state object.
+   *
+   * @param {string} [defaultType="inherit"] - Initial auth type (`"inherit"` for requests, `"noauth"` for collections).
+   * @returns {{type: string, config: Record<string, string>}} Normalized empty auth state.
+   * @example
+   * const reqAuth = AuthEngine.createEmptyAuthState("inherit");
+   */
   function createEmptyAuthState(defaultType = "inherit") {
     return {
       type: AUTH_TYPE_MAP.has(defaultType) ? defaultType : "noauth",
@@ -281,8 +323,17 @@
   }
 
   /**
-   * Parses Postman V2.1 or V3 auth objects into normalized { type, config }.
-   * If rawAuth is null/undefined, returns defaultType ("inherit" for requests, "noauth" for collections).
+   * Parse a Postman V2.1 or V3 auth object into a normalized `{ type, config }` state.
+   * If `rawAuth` is null/undefined or has no type, returns an empty state with `defaultType`.
+   *
+   * @param {object|null|undefined} rawAuth - Raw Postman auth object.
+   * @param {string} [defaultType="inherit"] - Fallback type when `rawAuth` is absent (`"inherit"` for requests, `"noauth"` for collections).
+   * @returns {{type: string, config: Record<string, string>}} Normalized auth state with field defaults applied.
+   * @example
+   * const state = AuthEngine.parsePostmanAuth({
+   *   type: "apikey",
+   *   credentials: { key: "X-API-Key", value: "123" },
+   * });
    */
   function parsePostmanAuth(rawAuth, defaultType = "inherit") {
     if (!rawAuth || typeof rawAuth !== "object") {
@@ -324,7 +375,13 @@
   }
 
   /**
-   * Serializes normalized { type, config } to Postman-compatible auth object (or null for inherit).
+   * Serialize a normalized `{ type, config }` auth state back to a Postman-compatible auth object.
+   * Returns `null` when `authState` is missing or set to `"inherit"`.
+   *
+   * @param {{type?: string, config?: Record<string, string>}|null|undefined} authState - Normalized auth state.
+   * @returns {object|null} Postman-compatible auth object, or `null` for inherited auth.
+   * @example
+   * const raw = AuthEngine.serializePostmanAuth({ type: "bearer", config: { token: "abc" } });
    */
   function serializePostmanAuth(authState) {
     if (!authState || !authState.type || authState.type === "inherit") {
@@ -348,7 +405,13 @@
   }
 
   /**
-   * Resolves effective auth for a request, following "inherit" to parent collection auth.
+   * Resolve the effective auth configuration for a request, following `"inherit"` to its parent collection auth.
+   *
+   * @param {{type?: string, config?: Record<string, string>}|null|undefined} requestAuth - Request-level auth state.
+   * @param {{type?: string, config?: Record<string, string>}|null|undefined} collectionAuth - Parent collection-level auth state.
+   * @returns {{type: string, config: Record<string, string>, inherited: boolean}} Resolved auth configuration.
+   * @example
+   * const effective = AuthEngine.resolveEffectiveAuth({ type: "inherit", config: {} }, colAuth);
    */
   function resolveEffectiveAuth(requestAuth, collectionAuth) {
     const req = requestAuth && requestAuth.type ? requestAuth : createEmptyAuthState("inherit");
@@ -369,6 +432,13 @@
     };
   }
 
+  /**
+   * Check whether a request has an active (non-`"noauth"` / non-`"inherit"`) auth scheme after inheritance resolution.
+   *
+   * @param {{type?: string, config?: Record<string, string>}|null|undefined} requestAuth - Request-level auth state.
+   * @param {{type?: string, config?: Record<string, string>}|null|undefined} collectionAuth - Parent collection-level auth state.
+   * @returns {boolean} `true` if an active authorization scheme will be applied.
+   */
   function hasActiveAuth(requestAuth, collectionAuth) {
     const resolved = resolveEffectiveAuth(requestAuth, collectionAuth);
     return resolved.type !== "noauth" && resolved.type !== "inherit";
@@ -404,6 +474,18 @@
     return base64UrlEncodeBytes(new TextEncoder().encode(str));
   }
 
+  /**
+   * Sign a JSON Web Token (JWT) using Web Crypto HMAC (`HS256`, `HS384`, or `HS512`).
+   * Non-JSON `payloadStr` values are wrapped as `{ data: payloadStr }`.
+   *
+   * @param {string} algorithm - HMAC algorithm (`"HS256"`, `"HS384"`, or `"HS512"`). Defaults to `"HS256"`.
+   * @param {string} secret - Shared HMAC secret key.
+   * @param {string} [payloadStr] - JSON string representing the JWT claims payload.
+   * @returns {Promise<string>} Compact JWS string (`header.payload.signature`).
+   * @throws {Error} If the Web Crypto API (`crypto.subtle`) is unavailable.
+   * @example
+   * const jwt = await AuthEngine.signJwtHmac("HS256", "my-secret", '{"sub":"42"}');
+   */
   async function signJwtHmac(algorithm, secret, payloadStr) {
     const alg = ["HS256", "HS384", "HS512"].includes(algorithm) ? algorithm : "HS256";
     const hashName = alg === "HS384" ? "SHA-384" : alg === "HS512" ? "SHA-512" : "SHA-256";
@@ -450,8 +532,23 @@
   }
 
   /**
-   * Applies resolved auth to request URL and headers (does not overwrite explicit user headers).
-   * Returns { url, headers, notes }.
+   * Apply the resolved authorization scheme to a request's URL and headers.
+   * Existing user-supplied headers (matched case-insensitively) are never overwritten.
+   *
+   * @param {object} options - Request and auth inputs.
+   * @param {string} options.url - Target request URL.
+   * @param {Record<string, string>} [options.headers={}] - Existing request headers map.
+   * @param {{type?: string, config?: Record<string, string>}|null} [options.auth] - Request-level auth state.
+   * @param {{type?: string, config?: Record<string, string>}|null} [options.collectionAuth=null] - Parent collection auth state.
+   * @param {Record<string, string>} [options.vars={}] - Variables map passed to `interpolate`.
+   * @param {((template: string, vars: Record<string, string>) => string)|null} [options.interpolate=null] - Optional variable interpolation function.
+   * @returns {Promise<{url: string, headers: Record<string, string>, notes: string[], appliedType: string, inherited?: boolean}>} Updated request URL, headers, notes, and applied auth type.
+   * @example
+   * const res = await AuthEngine.applyAuthToRequest({
+   *   url: "https://api.example.com/v1/users",
+   *   headers: {},
+   *   auth: { type: "bearer", config: { token: "my-token" } },
+   * });
    */
   async function applyAuthToRequest({
     url,

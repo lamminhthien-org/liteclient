@@ -1,3 +1,18 @@
+/**
+ * @fileoverview Markdown documentation generator and safe Markdown-to-HTML renderer
+ * for API requests and Postman collections.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.DocsEngine`).
+ *
+ * @example
+ * const DocsEngine = require("./docs-engine.js");
+ * const md = DocsEngine.generateRequestMarkdown({
+ *   name: "List Users",
+ *   method: "GET",
+ *   url: "https://api.example.com/users",
+ * });
+ * const html = DocsEngine.renderMarkdownHtml(md);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -14,8 +29,13 @@
   }
 
   /**
-   * Extracts plain Markdown string from Postman V2.1/V3 description field
-   * (which can be a string, `{ content, type }`, or null/undefined).
+   * Extract a plain Markdown string from a Postman V2.1/V3 description field
+   * (which may be a string, `{ content, type }`, `{ text }`, or null/undefined).
+   *
+   * @param {string|{content?: string, text?: string}|null|undefined} rawDesc - Raw description value.
+   * @returns {string} Extracted Markdown string, or `""` when empty.
+   * @example
+   * DocsEngine.extractDescription({ content: "Creates a user." }); // "Creates a user."
    */
   function extractDescription(rawDesc) {
     if (!rawDesc) return "";
@@ -68,7 +88,14 @@
   }
 
   /**
-   * Safe, lightweight Markdown-to-HTML renderer for API documentation.
+   * Render a Markdown string into sanitized HTML for API documentation previews.
+   * Supports headings, fenced code blocks, tables, lists, blockquotes, horizontal rules,
+   * inline code, links (sanitized), bold, italic, and strikethrough.
+   *
+   * @param {string|null|undefined} markdown - Markdown source text.
+   * @returns {string} Safe HTML string.
+   * @example
+   * const html = DocsEngine.renderMarkdownHtml("# Overview\n\nUse **Bearer** auth.");
    */
   function renderMarkdownHtml(markdown) {
     const src = String(markdown || "").replace(/\r\n/g, "\n");
@@ -218,7 +245,25 @@
   }
 
   /**
-   * Generates clean Markdown documentation for a single request.
+   * Generate clean Markdown documentation for a single HTTP request.
+   *
+   * @param {object} options - Request documentation metadata.
+   * @param {string} [options.name="Untitled Request"] - Request display name.
+   * @param {string} [options.method="GET"] - HTTP method.
+   * @param {string} [options.url=""] - Request URL.
+   * @param {string|object} [options.description=""] - Request description (Markdown string or Postman object).
+   * @param {string} [options.authSummary=""] - Human-readable authorization summary.
+   * @param {Array<object>|Record<string, string>} [options.queryParams=[]] - Query parameters list or map.
+   * @param {Array<object>|Record<string, string>} [options.headers=[]] - Request headers list or map.
+   * @param {object|null} [options.body=null] - Normalized request body state.
+   * @returns {string} Generated Markdown string.
+   * @example
+   * const md = DocsEngine.generateRequestMarkdown({
+   *   name: "Create User",
+   *   method: "POST",
+   *   url: "{{HOST}}/users",
+   *   body: { mode: "raw", rawFormat: "json", raw: '{"name":"Ada"}' },
+   * });
    */
   function generateRequestMarkdown({
     name = "Untitled Request",
@@ -318,6 +363,15 @@
     return lines.join("\n");
   }
 
+  /**
+   * Flatten a nested collection folder/item tree into a flat list of `{ item, folderPath }` entries.
+   *
+   * @param {Array<object>} items - Collection items (requests and/or nested folders).
+   * @param {string[]} [folderPath=[]] - Accumulated parent folder names.
+   * @returns {Array<{item: object, folderPath: string[]}>} Flattened request entries with folder breadcrumbs.
+   * @example
+   * const flat = DocsEngine.flattenCollectionRequests(collection.items);
+   */
   function flattenCollectionRequests(items, folderPath = []) {
     const out = [];
     for (const item of items || []) {
@@ -332,7 +386,23 @@
   }
 
   /**
-   * Generates full Markdown documentation for an entire collection.
+   * Generate full Markdown documentation for an entire collection, including
+   * collection description, authorization summary, variables table, and all endpoints.
+   *
+   * @param {object} options - Collection documentation metadata.
+   * @param {string} [options.name="Collection"] - Collection name.
+   * @param {string|object} [options.description=""] - Collection description.
+   * @param {string} [options.authSummary=""] - Human-readable collection authorization summary.
+   * @param {Record<string, string>} [options.variables={}] - Collection variables map.
+   * @param {Array<object>} [options.items=[]] - Collection items tree.
+   * @param {((item: object) => string)|null} [options.getRequestDescription=null] - Optional resolver for per-request descriptions.
+   * @returns {string} Generated collection Markdown document.
+   * @example
+   * const md = DocsEngine.generateCollectionMarkdown({
+   *   name: "Users API",
+   *   variables: { HOST: "https://api.example.com" },
+   *   items: [{ name: "List Users", method: "GET", url: "{{HOST}}/users" }],
+   * });
    */
   function generateCollectionMarkdown({
     name = "Collection",

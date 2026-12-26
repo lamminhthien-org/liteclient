@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const CollectionRunner = require("./runner-engine.js");
 
@@ -400,4 +405,147 @@ test("formatRunSummaryText produces concise summaries for passed, failed, aborte
 
   const emptyText = CollectionRunner.formatRunSummaryText(null);
   assert.equal(emptyText, "No run results available.");
+
+  const failedText = CollectionRunner.formatRunSummaryText({
+    ok: false,
+    aborted: false,
+    durationMs: 55,
+    summary: {
+      totalSteps: 2,
+      completedSteps: 2,
+      passedRequests: 1,
+      failedRequests: 1,
+      totalTests: 2,
+      passedTests: 1,
+      failedTests: 1,
+    },
+    performance: { avgMs: 25, p95Ms: "not-a-number" },
+  });
+  assert.match(failedText, /Failed: 1\/2 requests passed/);
+  assert.match(failedText, /avg 25ms, p95 25ms/);
+
+  const minimalText = CollectionRunner.formatRunSummaryText({ ok: true });
+  assert.match(minimalText, /Passed: 0\/0 requests passed in 0ms/);
+});
+
+test("parseIterationData covers empty CSV rows, LF line endings, and blank header columns", () => {
+  const onlyCommas = CollectionRunner.parseIterationData(",", "csv");
+  assert.equal(onlyCommas.ok, false);
+  assert.match(onlyCommas.error, /no rows/i);
+
+  const blankCol = CollectionRunner.parseIterationData("a,,b\n1,ignored,2\n3,ignored,4", "csv");
+  assert.equal(blankCol.ok, true);
+  assert.deepEqual(blankCol.columns, ["a", "b"]);
+  assert.deepEqual(blankCol.rows, [
+    { a: "1", b: "2" },
+    { a: "3", b: "4" },
+  ]);
+
+  const defaultFormat = CollectionRunner.parseIterationData("x\r1");
+  assert.equal(defaultFormat.ok, true);
+  assert.deepEqual(defaultFormat.rows, [{ x: "1" }]);
+});
+
+test("computePerformanceMetrics handles non-array input, invalid durations, and zero total duration", () => {
+  assert.equal(CollectionRunner.computePerformanceMetrics(null).totalRequests, 0);
+
+  const zeroDur = CollectionRunner.computePerformanceMetrics([
+    null,
+    { ok: true, durationMs: NaN },
+    { ok: true, durationMs: -5 },
+  ]);
+  assert.equal(zeroDur.totalRequests, 3);
+  assert.equal(zeroDur.successfulRequests, 2);
+  assert.equal(zeroDur.failedRequests, 1);
+  assert.equal(zeroDur.totalDurationMs, 0);
+  assert.equal(zeroDur.throughputRps, 0);
+});
+
+test("buildRunPlan handles non-array inputs, default config, and duplicate/missing IDs", () => {
+  const emptyPlan = CollectionRunner.buildRunPlan(null);
+  assert.deepEqual(emptyPlan.requests, []);
+  assert.equal(emptyPlan.totalSteps, 0);
+
+  const plan = CollectionRunner.buildRunPlan(
+    [{ id: "a" }, { name: "no-id" }, { id: "b" }],
+    {
+      orderIds: ["b", "b", "a"],
+      options: null,
+      iterationRows: "not-an-array",
+    }
+  );
+  assert.deepEqual(plan.requests.map((r) => r.id ?? r.name), ["b", "a", "no-id"]);
+  assert.deepEqual(plan.iterationRows, []);
+});
+
+test("executeRun covers normal delay completion, synchronous abort before delay, and edge outputs", async () => {
+  const controller = new AbortController();
+  const plan = CollectionRunner.buildRunPlan(
+    [{ id: "r1" }, { id: "r2" }],
+    { options: { delayMs: 5, stopOnError: false } }
+  );
+
+  // Normal delay completion with an active (non-aborted) signal
+  const runNormal = await CollectionRunner.executeRun(
+    plan,
+    async ({ index }) => {
+      if (index === 0) return null; // non-object stepOutput
+      throw "string-error"; // non-Error throw
+    },
+    { signal: controller.signal }
+  );
+  assert.equal(runNormal.ok, false);
+  assert.equal(runNormal.aborted, false);
+  assert.equal(runNormal.results.length, 2);
+  assert.equal(runNormal.results[0].requestName, "Untitled Request");
+  assert.equal(runNormal.results[0].method, "GET");
+  assert.equal(runNormal.results[1].error, "string-error");
+
+  // Delay completion without signal
+  const runNoSignal = await CollectionRunner.executeRun(plan, async () => ({
+    ok: true,
+    status: "bad",
+    durationMs: "bad",
+    sizeBytes: "bad",
+    logs: "not-array",
+    tests: [null, { name: "t", passed: true }],
+  }));
+  assert.equal(runNoSignal.results.length, 2);
+  assert.equal(runNoSignal.summary.failedTests, 2);
+
+  // Abort synchronously during step 0 so waitWithAbort sees signal.aborted immediately
+  const syncAbortController = new AbortController();
+  const runSyncAbort = await CollectionRunner.executeRun(
+    plan,
+    async () => {
+      syncAbortController.abort();
+      return { ok: true, status: 200, durationMs: 1 };
+    },
+    { signal: syncAbortController.signal }
+  );
+  assert.equal(runSyncAbort.aborted, true);
+  assert.equal(runSyncAbort.results.length, 1);
+
+  // Non-object plan and iterationRows shorter than iterations
+  const emptyRun = await CollectionRunner.executeRun(null, async () => ({ ok: true }));
+  assert.equal(emptyRun.ok, true);
+  assert.equal(emptyRun.results.length, 0);
+
+  const shortRowsPlan = CollectionRunner.buildRunPlan([{ id: "r1" }], {
+    options: { iterations: 2 },
+    iterationRows: [{ k: 1 }],
+  });
+  const shortRun = await CollectionRunner.executeRun(shortRowsPlan, async () => ({ ok: true }));
+  assert.deepEqual(shortRun.results[0].iterationData, { k: 1 });
+  assert.equal(shortRun.results[1].iterationData, null);
+});
+
+test("exposes window.CollectionRunner when loaded in a browser-like global without module", () => {
+  const filePath = path.join(__dirname, "runner-engine.js");
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = {};
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: `${filePath}.browser` });
+  assert.equal(typeof sandbox.CollectionRunner.buildRunPlan, "function");
+  assert.equal(sandbox.CollectionRunner.DEFAULT_OPTIONS.iterations, 1);
 });

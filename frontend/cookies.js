@@ -1,9 +1,23 @@
 /**
- * Response Set-Cookie parser for Postman Lightweight.
+ * @fileoverview Response `Set-Cookie` header parser for Postman Lightweight.
  *
- * Parses HTTP `Set-Cookie` response headers into structured cookie objects
- * matching Postman's Response Cookies table (Name, Value, Domain, Path,
- * Expires, HttpOnly, Secure).
+ * Parses raw HTTP `Set-Cookie` headers into structured cookie objects matching
+ * Postman's Response Cookies table (`name`, `value`, `domain`, `path`,
+ * `expires`, `httpOnly`, `secure`, `sameSite`).
+ *
+ * @example
+ * // Node / CommonJS
+ * const { parseResponseCookies } = require("./cookies.js");
+ * const cookies = parseResponseCookies(
+ *   [["Set-Cookie", "sid=abc123; Path=/; HttpOnly; Secure"]],
+ *   "https://api.example.com/login"
+ * );
+ *
+ * // Browser global
+ * const parsed = window.PostmanCookies.parseSetCookieHeader(
+ *   "theme=dark; Max-Age=3600",
+ *   "https://example.com"
+ * );
  */
 
 (function (root, factory) {
@@ -25,12 +39,20 @@
   }
 
   /**
-   * Parse a single `Set-Cookie` header value.
+   * Parse a single `Set-Cookie` header value into a structured cookie object.
    *
-   * @param {string} headerValue
-   * @param {string} [requestUrl]
-   * @param {number} [nowMs] - Optional timestamp for deterministic Max-Age tests
-   * @returns {object|null}
+   * Per RFC 6265, `Max-Age` takes precedence over `Expires` when both are
+   * present. Omitted `Domain`, `Path`, and `Expires` default to the request
+   * URL's hostname, `"/"`, and `"Session"`, respectively.
+   *
+   * @param {string} headerValue - Raw value of a `Set-Cookie` header.
+   * @param {string} [requestUrl=""] - Request URL used to derive the default domain.
+   * @param {number} [nowMs=Date.now()] - Reference epoch timestamp in ms for `Max-Age`.
+   * @returns {{name: string, value: string, domain: string, path: string, expires: string, httpOnly: boolean, secure: boolean, sameSite: string}|null}
+   *   Parsed cookie object, or `null` if the header is empty or invalid.
+   * @example
+   * parseSetCookieHeader("sid=abc; HttpOnly; Secure", "https://api.example.com");
+   * // => { name: "sid", value: "abc", domain: "api.example.com", path: "/", expires: "Session", httpOnly: true, secure: true, sameSite: "" }
    */
   function parseSetCookieHeader(headerValue, requestUrl = "", nowMs = Date.now()) {
     if (typeof headerValue !== "string") return null;
@@ -119,12 +141,16 @@
   }
 
   /**
-   * Extract and parse all `Set-Cookie` headers from a response headers array.
+   * Extract and parse all `Set-Cookie` headers from a response headers list.
+   * Header names are matched case-insensitively and invalid entries are skipped.
    *
-   * @param {Array<[string, string]>} headers
-   * @param {string} [requestUrl]
-   * @param {number} [nowMs]
-   * @returns {Array<object>}
+   * @param {Array<[string, string]>} headers - Response headers as `[name, value]` tuples.
+   * @param {string} [requestUrl=""] - Request URL used to derive the default domain.
+   * @param {number} [nowMs=Date.now()] - Reference epoch timestamp in ms for `Max-Age`.
+   * @returns {Array<{name: string, value: string, domain: string, path: string, expires: string, httpOnly: boolean, secure: boolean, sameSite: string}>}
+   *   Array of parsed cookie objects.
+   * @example
+   * parseResponseCookies([["Set-Cookie", "a=1; Path=/"]], "https://example.com");
    */
   function parseResponseCookies(headers, requestUrl = "", nowMs = Date.now()) {
     if (!Array.isArray(headers)) return [];

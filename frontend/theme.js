@@ -1,8 +1,14 @@
 /**
- * Theme manager for Postman Lightweight.
+ * @fileoverview Theme manager for Postman Lightweight.
  *
- * Manages the active color theme, validation, persistence in localStorage,
- * and immediate application to document.documentElement via data-theme.
+ * Manages the catalog of 17 color themes, ID validation/normalization,
+ * persistence in `localStorage`, and immediate application to
+ * `document.documentElement` via `data-theme` and `data-color-scheme`.
+ *
+ * @example
+ * const PostmanTheme = require("./theme.js");
+ * PostmanTheme.initTheme(); // loads saved theme and applies it to document
+ * PostmanTheme.setTheme("nord", { onChange: (meta) => console.log(meta.label) });
  */
 
 (function (root, factory) {
@@ -14,9 +20,15 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  /** @type {string} Storage key used to persist the active theme ID. */
   const STORAGE_KEY = "postman-lightweight.theme";
+  /** @type {string} Fallback theme ID when no valid preference is stored. */
   const DEFAULT_THEME = "dark";
 
+  /**
+   * Frozen list of all supported theme definitions.
+   * @type {ReadonlyArray<Readonly<{id: string, label: string, description: string, colorScheme: "dark"|"light", swatch: ReadonlyArray<string>}>>}
+   */
   const THEMES = Object.freeze([
     Object.freeze({
       id: "dark",
@@ -162,20 +174,48 @@
     }
   }
 
+  /**
+   * Check whether a theme ID exists in `THEMES`.
+   *
+   * @param {unknown} themeId - Candidate theme identifier.
+   * @returns {boolean} `true` if `themeId` is a known theme ID.
+   */
   function isValidTheme(themeId) {
     return typeof themeId === "string" && Object.prototype.hasOwnProperty.call(THEME_MAP, themeId);
   }
 
+  /**
+   * Trim, lowercase, and validate a theme ID, falling back to `DEFAULT_THEME`.
+   *
+   * @param {unknown} themeId - Raw theme identifier.
+   * @returns {string} A valid theme ID.
+   * @example
+   * normalizeTheme("  NORD "); // => "nord"
+   * normalizeTheme("unknown"); // => "dark"
+   */
   function normalizeTheme(themeId) {
     if (typeof themeId !== "string") return DEFAULT_THEME;
     const cleaned = themeId.trim().toLowerCase();
     return isValidTheme(cleaned) ? cleaned : DEFAULT_THEME;
   }
 
+  /**
+   * Return the frozen metadata object for a theme ID (falling back to `DEFAULT_THEME`).
+   *
+   * @param {unknown} themeId - Theme identifier.
+   * @returns {Readonly<{id: string, label: string, description: string, colorScheme: "dark"|"light", swatch: ReadonlyArray<string>}>}
+   *   Theme metadata entry.
+   */
   function getThemeMeta(themeId) {
     return THEME_MAP[normalizeTheme(themeId)];
   }
 
+  /**
+   * Load and normalize the saved theme ID from storage.
+   *
+   * @param {Storage|null} [storage] - Storage implementation (defaults to `localStorage`).
+   * @returns {string} Saved valid theme ID, or `DEFAULT_THEME`.
+   */
   function loadTheme(storage = getDefaultStorage()) {
     if (!storage || typeof storage.getItem !== "function") {
       return DEFAULT_THEME;
@@ -187,6 +227,13 @@
     }
   }
 
+  /**
+   * Normalize and persist a theme ID to storage, ignoring storage errors.
+   *
+   * @param {unknown} themeId - Theme identifier to save.
+   * @param {Storage|null} [storage] - Storage implementation (defaults to `localStorage`).
+   * @returns {string} The normalized theme ID that was saved.
+   */
   function saveTheme(themeId, storage = getDefaultStorage()) {
     const normalized = normalizeTheme(themeId);
     if (storage && typeof storage.setItem === "function") {
@@ -199,6 +246,13 @@
     return normalized;
   }
 
+  /**
+   * Apply a theme's attributes and `colorScheme` to `doc.documentElement`.
+   *
+   * @param {unknown} themeId - Theme identifier to apply.
+   * @param {Document|null} [doc] - Document object (defaults to global `document`).
+   * @returns {string} The normalized theme ID that was applied.
+   */
   function applyTheme(themeId, doc = getDefaultDocument()) {
     const meta = getThemeMeta(themeId);
     const rootEl = doc && doc.documentElement;
@@ -214,6 +268,14 @@
     return meta.id;
   }
 
+  /**
+   * Load the persisted theme from storage and immediately apply it to the document.
+   *
+   * @param {object} [options={}] - Optional overrides.
+   * @param {Storage|null} [options.storage] - Custom storage implementation.
+   * @param {Document|null} [options.doc] - Custom document object.
+   * @returns {string} The initialized theme ID.
+   */
   function initTheme(options = {}) {
     const storage = options.storage !== undefined ? options.storage : getDefaultStorage();
     const doc = options.doc !== undefined ? options.doc : getDefaultDocument();
@@ -221,6 +283,16 @@
     return applyTheme(themeId, doc);
   }
 
+  /**
+   * Save and apply a new theme, optionally invoking `options.onChange` with its metadata.
+   *
+   * @param {unknown} themeId - Theme identifier to activate.
+   * @param {object} [options={}] - Optional overrides and callback.
+   * @param {Storage|null} [options.storage] - Custom storage implementation.
+   * @param {Document|null} [options.doc] - Custom document object.
+   * @param {(meta: object) => void} [options.onChange] - Invoked with the new theme's metadata.
+   * @returns {string} The normalized active theme ID.
+   */
   function setTheme(themeId, options = {}) {
     const storage = options.storage !== undefined ? options.storage : getDefaultStorage();
     const doc = options.doc !== undefined ? options.doc : getDefaultDocument();
@@ -232,6 +304,12 @@
     return normalized;
   }
 
+  /**
+   * Read the currently applied theme ID from `doc.documentElement`'s `data-theme` attribute.
+   *
+   * @param {Document|null} [doc] - Document object (defaults to global `document`).
+   * @returns {string} The active valid theme ID, or `DEFAULT_THEME`.
+   */
   function getCurrentTheme(doc = getDefaultDocument()) {
     const rootEl = doc && doc.documentElement;
     if (rootEl && typeof rootEl.getAttribute === "function") {
@@ -240,6 +318,14 @@
     return DEFAULT_THEME;
   }
 
+  /**
+   * Return the next theme ID in `THEMES` order (wrapping around to the first).
+   *
+   * @param {unknown} currentThemeId - Current theme identifier.
+   * @returns {string} Next theme ID in the cycle.
+   * @example
+   * getNextTheme("dark"); // => "light"
+   */
   function getNextTheme(currentThemeId) {
     const current = normalizeTheme(currentThemeId);
     const idx = THEMES.findIndex((t) => t.id === current);

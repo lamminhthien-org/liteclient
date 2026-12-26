@@ -1,5 +1,18 @@
-// Pure search & highlight helpers for Request Body and Response Body.
-// Works both as a browser global (window.PostmanBodySearch) and in Node tests.
+/**
+ * @fileoverview Pure search and highlight helpers for Request Body and Response Body.
+ *
+ * Finds non-overlapping text matches and wraps them in `<mark class="search-match">`
+ * tags across syntax-highlighted HTML without corrupting existing markup or HTML entities.
+ * Works both as a browser global (`window.PostmanBodySearch`) and as a CommonJS module.
+ *
+ * @example
+ * const bodySearch = require("./body-search.js");
+ * const { html, matches, activeIndex } = bodySearch.highlightPlainText(
+ *   "foo bar foo",
+ *   "foo",
+ *   { activeIndex: 1 }
+ * );
+ */
 (function (root) {
   function escapeHtml(str) {
     return String(str)
@@ -36,7 +49,15 @@
 
   /**
    * Find all non-overlapping occurrences of `query` in `text`.
-   * Returns an array of `{ start, end }` character offsets.
+   *
+   * @param {string} text - Plain text to search.
+   * @param {string} query - Substring to search for.
+   * @param {object} [options] - Search options.
+   * @param {boolean} [options.caseSensitive=false] - Whether matching is case-sensitive.
+   * @returns {Array<{start: number, end: number}>} Character offset ranges for each match.
+   * @example
+   * findMatches("Hello hello", "hello");
+   * // => [{ start: 0, end: 5 }, { start: 6, end: 11 }]
    */
   function findMatches(text, query, options) {
     const src = String(text ?? "");
@@ -97,8 +118,18 @@
 
   /**
    * Apply `<mark class="search-match">` (and `is-active` for `activeIndex`)
-   * to an existing HTML string without corrupting tags or entities.
-   * Returns `{ html, matches, activeIndex }`.
+   * to an existing HTML string without corrupting tags or HTML entities.
+   * Matches spanning across element boundaries are split cleanly into nested marks.
+   *
+   * @param {string} html - Existing HTML markup (e.g. syntax-highlighted JSON).
+   * @param {string} query - Substring to highlight against the decoded plain text.
+   * @param {object} [options] - Highlight options.
+   * @param {boolean} [options.caseSensitive=false] - Whether matching is case-sensitive.
+   * @param {number} [options.activeIndex=0] - Index of the active match (wrapped modulo match count).
+   * @returns {{html: string, matches: Array<{start: number, end: number}>, activeIndex: number}}
+   *   Highlighted HTML, match ranges, and resolved active match index (`-1` if no matches).
+   * @example
+   * applySearchHighlightsToHtml("<span>hello</span>", "ell", { activeIndex: 0 });
    */
   function applySearchHighlightsToHtml(html, query, options) {
     const srcHtml = String(html ?? "");
@@ -178,7 +209,15 @@
   }
 
   /**
-   * Apply search highlights to plain text (escapes HTML first).
+   * Escape plain text for HTML and apply `<mark>` search highlights.
+   *
+   * @param {string} text - Raw plain text.
+   * @param {string} query - Substring to highlight.
+   * @param {object} [options] - Highlight options (`caseSensitive`, `activeIndex`).
+   * @returns {{html: string, matches: Array<{start: number, end: number}>, activeIndex: number}}
+   *   Escaped and highlighted HTML with match metadata.
+   * @example
+   * highlightPlainText("<b>foo</b>", "foo");
    */
   function highlightPlainText(text, query, options) {
     const escaped = escapeHtml(text ?? "");

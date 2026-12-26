@@ -1,3 +1,23 @@
+/**
+ * @fileoverview Multi-format API collection importer and zero-dependency YAML parser.
+ *
+ * Imports Postman Collection v2.0/v2.1 JSON, OpenAPI 3.0/3.1 (JSON or YAML),
+ * Swagger 2.0 (JSON or YAML), HAR 1.2 JSON, and Postman Lightweight native format
+ * into normalized internal collections, and merges them into LocalStore data in
+ * `"create"` or `"overwrite"` mode.
+ *
+ * @example
+ * // Node.js
+ * const ImportCollection = require("./import-collection.js");
+ * const res = ImportCollection.parseImportCollection(yamlOrJsonText);
+ * if (res.ok) {
+ *   const merged = ImportCollection.mergeImportedCollection(localData, res.collection, "create");
+ * }
+ *
+ * @example
+ * // Browser global
+ * const parsed = window.ImportCollection.parsePostmanCollection(jsonString);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -637,6 +657,18 @@
     return str;
   }
 
+  /**
+   * Parse a YAML string into plain JavaScript values (objects, arrays, strings, numbers,
+   * booleans, and `null`). Supports block mappings/sequences, flow `[...]` / `{...}`,
+   * quoted scalars, comments, and literal (`|`) / folded (`>`) multiline blocks.
+   *
+   * @param {string} text - Raw YAML document string.
+   * @returns {*} Parsed JavaScript value, or `null` for an empty document.
+   * @throws {Error} When `text` is not a string or contains invalid YAML syntax.
+   * @example
+   * parseYaml("openapi: 3.0.3\ninfo:\n  title: Demo");
+   * // => { openapi: "3.0.3", info: { title: "Demo" } }
+   */
   function parseYaml(text) {
     if (typeof text !== "string") {
       throw new Error("YAML input must be a string");
@@ -1396,6 +1428,23 @@
     };
   }
 
+  /**
+   * Parse a collection from a JSON string, YAML string, or plain object.
+   * Automatically detects Postman v2.0/v2.1, OpenAPI 3.0/3.1, Swagger 2.0, HAR 1.2,
+   * and Postman Lightweight native collection formats.
+   * Also exported under the alias `parseImportCollection`.
+   *
+   * @param {string|Object} rawInput - Collection source text (JSON/YAML) or parsed object.
+   * @returns {{
+   *   ok: true,
+   *   format: "postman-v2"|"native"|"openapi-3"|"swagger-2"|"har",
+   *   collection: Object,
+   *   stats: { folders: number, requests: number }
+   * } | { ok: false, error: string }}
+   *   Parse result with normalized collection and item counts, or an error message.
+   * @example
+   * const res = parsePostmanCollection('{"info":{"name":"Demo"},"item":[]}');
+   */
   function parsePostmanCollection(rawInput) {
     let parsed = rawInput;
     if (typeof rawInput === "string") {
@@ -1491,6 +1540,17 @@
     };
   }
 
+  /**
+   * Immutably merge an imported collection into a LocalStore data structure.
+   * In `"overwrite"` mode, replaces an existing collection matched by `id` or
+   * case-insensitive `name` (preserving its existing `id`), or appends if no match exists.
+   *
+   * @param {Object|null|undefined} localData - Existing LocalStore state (`{ collections, ... }`).
+   * @param {Object} importedCol - Normalized collection object to merge.
+   * @param {"create"|"overwrite"} [mode="create"] - Merge strategy.
+   * @returns {{ localData: Object, collection: Object, action: "created"|"overwritten" }}
+   *   Cloned LocalStore state, stored collection, and action taken.
+   */
   function mergeImportedCollection(localData, importedCol, mode = "create") {
     const base =
       localData && typeof localData === "object"

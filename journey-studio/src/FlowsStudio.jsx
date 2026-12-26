@@ -1,3 +1,11 @@
+/**
+ * @fileoverview Main Postman Flows-style visual workflow editor component
+ * (`FlowsStudio`) built on `@xyflow/react`.
+ *
+ * Provides the interactive drag-and-drop block canvas, block catalog drawer,
+ * live flow runner, variable/output inspector, preset templates, and Postman
+ * collection export/sync integration. Mounted via `journey-studio/src/index.jsx`.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
@@ -1476,6 +1484,15 @@ function FlowsStudioInner({ engine, host }) {
   );
 }
 
+/**
+ * Root Flows Studio component wrapped in a `ReactFlowProvider`.
+ *
+ * @param {object} props
+ * @param {object} props.engine - `window.FlowsEngine` instance managing flow execution, templates, and export.
+ * @param {object} [props.host] - Host bridge from `frontend/app.js` providing HTTP execution,
+ *   workspace collections, environment variables, local persistence, and demo server controls.
+ * @returns {JSX.Element}
+ */
 export function FlowsStudio({ engine, host }) {
   return (
     <ReactFlowProvider>

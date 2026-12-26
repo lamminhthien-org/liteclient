@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -282,4 +285,197 @@ test("convertCollectionToPostmanV21 applies overrides and formatCollectionJson r
   });
   assert.equal(parsed.item[0].request.description, "Updated req doc");
   assert.deepEqual(parsed.item[0].request.auth, { type: "noauth" });
+});
+
+
+test("UMD browser global export attaches ExportCollection to root", () => {
+  const filePath = fileURLToPath(new URL("./export-collection.js", import.meta.url));
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = { globalThis: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: filePath });
+  assert.equal(typeof sandbox.ExportCollection.convertCollectionToPostmanV21, "function");
+  assert.equal(sandbox.ExportCollection.sanitizeFilename("My API"), "my-api");
+  const cjsSandbox = { module: { exports: {} }, globalThis: {} };
+  vm.runInNewContext(code, cjsSandbox, { filename: filePath });
+  assert.equal(typeof cjsSandbox.module.exports.convertCollectionToPostmanV21, "function");
+});
+
+test("extractDescriptionText, buildPostmanUrl, buildPostmanHeaders, and buildPostmanVariables handle edge cases", () => {
+  assert.equal(ExportCollection.extractDescriptionText(null), "");
+  assert.equal(ExportCollection.extractDescriptionText({}), "");
+  assert.equal(ExportCollection.extractDescriptionText({ content: "doc" }), "doc");
+
+  // Object URL without raw, with protocol/host/port/path/query/hash and string variants
+  const objUrl = ExportCollection.buildPostmanUrl({
+    protocol: "https",
+    host: ["api", "example", "com"],
+    port: "8443",
+    path: ["v1", "items"],
+    query: [{ key: "q", value: "1", description: "search" }],
+  });
+  assert.equal(objUrl.raw, "https://api.example.com:8443/v1/items");
+  assert.equal(objUrl.protocol, "https");
+  assert.equal(objUrl.port, "8443");
+  assert.deepEqual(objUrl.query, [{ key: "q", value: "1", description: "search" }]);
+
+  // Object URL with raw string, key-only query, malformed percent encoding, and hash
+  const hashUrl = ExportCollection.buildPostmanUrl({
+    raw: "https://example.com/path?flag&bad=%E0%A4%A#section-1",
+  });
+  assert.equal(hashUrl.hash, "section-1");
+  assert.deepEqual(hashUrl.query, [
+    { key: "flag", value: "" },
+    { key: "bad", value: "%E0%A4%A" },
+  ]);
+
+  // Explicit query params as object map and non-object
+  const mapQueryUrl = ExportCollection.buildPostmanUrl("https://example.com/a", { k: "v" });
+  assert.deepEqual(mapQueryUrl.query, [{ key: "k", value: "v" }]);
+  const numQueryUrl = ExportCollection.buildPostmanUrl("https://example.com/a", 42);
+  assert.equal(numQueryUrl.query, undefined);
+
+  // Headers from object map, array with description, and non-object
+  assert.deepEqual(ExportCollection.buildPostmanHeaders({ "X-A": "1", "X-B": { n: 2 } }), [
+    { key: "X-A", value: "1", type: "text" },
+    { key: "X-B", value: '{"n":2}', type: "text" },
+  ]);
+  assert.deepEqual(
+    ExportCollection.buildPostmanHeaders([{ name: "X-Desc", value: "v", description: "d" }]),
+    [{ key: "X-Desc", value: "v", type: "text", description: "d" }]
+  );
+  assert.deepEqual(ExportCollection.buildPostmanHeaders(123), []);
+
+  // Variables from array (with disabled + description) and non-object
+  assert.deepEqual(
+    ExportCollection.buildPostmanVariables([
+      { key: "k1", value: "v1", disabled: true, description: "desc" },
+    ]),
+    [{ key: "k1", value: "v1", type: "string", disabled: true, description: "desc" }]
+  );
+  assert.deepEqual(ExportCollection.buildPostmanVariables(123), []);
+});
+
+test("buildPostmanBody detects languages from headers and covers formdata/urlencoded disabled & description", () => {
+  assert.equal(ExportCollection.buildPostmanBody(null), undefined);
+  assert.equal(ExportCollection.buildPostmanBody("   "), undefined);
+  assert.equal(ExportCollection.buildPostmanBody(123), undefined);
+  assert.equal(ExportCollection.buildPostmanBody({ mode: "raw", raw: "" }), undefined);
+
+  assert.equal(
+    ExportCollection.buildPostmanBody("<xml/>", [{ key: "Content-Type", value: "application/xml" }])
+      .options.raw.language,
+    "xml"
+  );
+  assert.equal(
+    ExportCollection.buildPostmanBody("<html/>", [{ key: "Content-Type", value: "text/html" }])
+      .options.raw.language,
+    "html"
+  );
+  assert.equal(
+    ExportCollection.buildPostmanBody("var x=1;", [
+      { key: "Content-Type", value: "application/javascript" },
+    ]).options.raw.language,
+    "javascript"
+  );
+  assert.equal(
+    ExportCollection.buildPostmanBody("plain text", [
+      { key: "Content-Type", value: "text/plain" },
+    ]).options.raw.language,
+    "text"
+  );
+  assert.equal(
+    ExportCollection.buildPostmanBody("[1, 2, 3]", []).options.raw.language,
+    "json"
+  );
+
+  const fd = ExportCollection.buildPostmanBody({
+    mode: "formdata",
+    formdata: [{ key: "f", value: "1", disabled: true, description: "field desc" }],
+  });
+  assert.deepEqual(fd.formdata[0], {
+    key: "f",
+    type: "text",
+    value: "1",
+    disabled: true,
+    description: "field desc",
+  });
+  assert.deepEqual(
+    ExportCollection.buildPostmanBody({ mode: "formdata", content: [{ key: "c", value: "v" }] }),
+    { mode: "formdata", formdata: [{ key: "c", type: "text", value: "v" }] }
+  );
+  assert.deepEqual(
+    ExportCollection.buildPostmanBody({ mode: "text", content: "hello" }),
+    { mode: "raw", raw: "hello", options: { raw: { language: "text" } } }
+  );
+
+  const ue = ExportCollection.buildPostmanBody({
+    mode: "urlencoded",
+    urlencoded: [{ key: "u", value: "2", enabled: false, description: "enc desc" }],
+  });
+  assert.deepEqual(ue.urlencoded[0], {
+    key: "u",
+    value: "2",
+    type: "text",
+    disabled: true,
+    description: "enc desc",
+  });
+});
+
+test("buildPostmanAuth, buildPostmanEvents, countExportStats, and convertItemToPostmanV21 cover remaining branches", () => {
+  assert.deepEqual(ExportCollection.buildPostmanAuth({ type: "oauth2" }), {
+    type: "oauth2",
+    oauth2: [],
+  });
+
+  assert.deepEqual(ExportCollection.buildPostmanEvents(null), []);
+  // scripts as array + various script text formats
+  const fromArray = ExportCollection.buildPostmanEvents({
+    scripts: [
+      { type: "beforeRequest", code: "pre();" },
+      { listen: "test", exec: ["t1();", "t2();"] },
+    ],
+  });
+  assert.equal(fromArray.length, 2);
+  assert.deepEqual(fromArray[0].script.exec, ["pre();"]);
+  assert.deepEqual(fromArray[1].script.exec, ["t1();", "t2();"]);
+
+  // event array fallback + string script / string exec / script.exec string / array / fallback
+  const fromEvents = ExportCollection.buildPostmanEvents({
+    event: [
+      { listen: "prerequest", script: "p();" },
+      { listen: "test", script: { exec: "t();" } },
+    ],
+  });
+  assert.equal(fromEvents.length, 2);
+  assert.deepEqual(fromEvents[0].script.exec, ["p();"]);
+  assert.deepEqual(fromEvents[1].script.exec, ["t();"]);
+
+  const fromObjVariants = ExportCollection.buildPostmanEvents({
+    scripts: {
+      beforeRequest: ["l1", "l2"],
+      afterResponse: { exec: "e1" },
+    },
+  });
+  assert.deepEqual(fromObjVariants[0].script.exec, ["l1", "l2"]);
+  assert.deepEqual(fromObjVariants[1].script.exec, ["e1"]);
+
+  assert.deepEqual(
+    ExportCollection.buildPostmanEvents({ scripts: { beforeRequest: { unknown: 1 } } }),
+    []
+  );
+
+  // countExportStats with empty/invalid items
+  assert.deepEqual(ExportCollection.countExportStats(null), { requests: 0, folders: 0 });
+  assert.deepEqual(ExportCollection.countExportStats([{}]), { requests: 0, folders: 0 });
+
+  // convertItemToPostmanV21 with null and folder with events
+  assert.equal(ExportCollection.convertItemToPostmanV21(null), null);
+  const folder = ExportCollection.convertItemToPostmanV21({
+    $kind: "folder",
+    name: "F",
+    items: [],
+    scripts: { beforeRequest: "f();" },
+  });
+  assert.equal(folder.event.length, 1);
 });

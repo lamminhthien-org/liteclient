@@ -116,6 +116,8 @@ Shows synced collections/APIs (green cloud-check icon) and active syncing state 
 
 ## Architecture
 
+> **Full Architecture & API Documentation:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) or browse the interactive **[GitHub Pages Docs Portal](https://lamminhthien-org.github.io/liteclient/)**.
+
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
 │  Tauri v2 Native Desktop UI (frontend/index.html, styles.css, app.js) │

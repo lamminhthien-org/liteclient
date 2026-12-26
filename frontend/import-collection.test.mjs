@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -626,4 +629,454 @@ test("parseImportCollection parses HAR 1.2 JSON with pseudo-header filtering, qu
       { key: "pass", value: "secret" },
     ],
   });
+});
+
+
+test("UMD browser global export attaches ImportCollection to root", () => {
+  const filePath = fileURLToPath(new URL("./import-collection.js", import.meta.url));
+  const code = fs.readFileSync(filePath, "utf8");
+  const sandbox = { globalThis: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: filePath });
+  assert.equal(typeof sandbox.ImportCollection.parsePostmanCollection, "function");
+  const cjsSandbox = { module: { exports: {} }, globalThis: {} };
+  vm.runInNewContext(code, cjsSandbox, { filename: filePath });
+  assert.equal(typeof cjsSandbox.module.exports.parsePostmanCollection, "function");
+});
+
+test("parsePostmanCollection covers URL objects without raw, headers/query/vars maps, all body modes, and script formats", () => {
+  const col = {
+    info: {
+      name: "Edge Postman",
+      description: { invalid: true },
+    },
+    variable: { v1: "one" },
+    scripts: [
+      { type: "beforeRequest", code: "colPre();" },
+      { listen: "test", script: "colPost();" },
+    ],
+    item: [
+      null,
+      { ignored: true },
+      {
+        name: "Structured URL & Bodies",
+        request: {
+          method: "POST",
+          url: {
+            protocol: "https",
+            host: ["api", "example", "com"],
+            port: "8443",
+            path: ["v1", "items"],
+            query: [{ key: "a", value: "1", description: "qdesc" }],
+            hash: "top",
+          },
+          header: { "X-Map": "val", "X-Obj": { n: 1 } },
+          body: "plain string body",
+        },
+        scripts: {
+          beforeRequest: ["p1();", "p2();"],
+          afterResponse: { exec: ["t1();", "t2();"] },
+        },
+      },
+      {
+        name: "URL no query + hash + map queryParams + non-object headers",
+        $kind: "http-request",
+        method: "GET",
+        url: { protocol: "http", host: "localhost", path: "ping", hash: "h" },
+        headers: 123,
+        queryParams: { k: "v" },
+        body: { mode: "none" },
+        scripts: {
+          beforeRequest: { exec: "singleExec();" },
+          afterResponse: { script: { exec: "nestedExec();" } },
+        },
+      },
+      {
+        name: "Script alias keys + script.exec array",
+        $kind: "http-request",
+        method: "GET",
+        url: "/scripts-alias",
+        scripts: {
+          before_request: { script: { exec: ["aliasPre();"] } },
+          after_response: "aliasPost();",
+        },
+      },
+      {
+        name: "Non-string URL + formdata/urlencoded/graphql/file/raw variants",
+        $kind: "http-request",
+        method: "POST",
+        url: 42,
+        headers: [{ key: "H", value: "1", description: "hdesc" }],
+        queryParams: 42,
+        body: {
+          mode: "form-data",
+          content: [
+            { key: "t", value: "v", disabled: true, description: "fdesc" },
+            { key: "f", type: "file", file: { name: "a.bin" } },
+          ],
+        },
+        scripts: { beforeRequest: { unknown: 1 } },
+      },
+      {
+        name: "Urlencoded content + disabled + desc",
+        $kind: "http-request",
+        method: "POST",
+        url: "/u",
+        body: {
+          mode: "x-www-form-urlencoded",
+          content: [{ key: "k", value: "v", enabled: false, description: "udesc" }],
+        },
+      },
+      {
+        name: "GraphQL object vars + file binary + empty raw + non-obj body",
+        $kind: "http-request",
+        method: "POST",
+        url: "/gql",
+        body: { mode: "graphql", graphql: { query: "{ a }", variables: { x: 1 } } },
+      },
+      {
+        name: "Binary file body",
+        $kind: "http-request",
+        method: "PUT",
+        url: "/bin",
+        body: { mode: "binary", binary: { name: "doc.pdf" } },
+      },
+      {
+        name: "Raw content + empty raw + number body",
+        $kind: "http-request",
+        method: "POST",
+        url: "/raw",
+        body: { mode: "text", content: "hello" },
+      },
+      {
+        name: "Empty raw returns null",
+        $kind: "http-request",
+        method: "POST",
+        url: "/empty",
+        body: { mode: "text", content: "" },
+      },
+      {
+        name: "Number body returns null",
+        $kind: "http-request",
+        method: "POST",
+        url: "/num",
+        body: 99,
+      },
+    ],
+  };
+
+  const res = ImportCollection.parsePostmanCollection(col);
+  assert.equal(res.ok, true);
+  assert.equal(res.collection.variables[0].key, "v1");
+  assert.deepEqual(res.collection.scripts, {
+    beforeRequest: "colPre();",
+    afterResponse: "colPost();",
+  });
+  assert.equal(res.collection.items[0].url, "https://api.example.com:8443/v1/items?a=1#top");
+  assert.deepEqual(res.collection.items[0].body, { mode: "raw", raw: "plain string body" });
+  assert.equal(res.collection.items[1].url, "http://localhost/ping#h");
+  assert.equal(res.collection.items[1].body, null);
+  assert.equal(res.collection.items[2].url, "/scripts-alias");
+  assert.deepEqual(res.collection.items[2].scripts, {
+    beforeRequest: "aliasPre();",
+    afterResponse: "aliasPost();",
+  });
+  assert.equal(res.collection.items[3].url, "");
+  assert.equal(res.collection.items[3].body.formdata[0].disabled, true);
+  assert.equal(res.collection.items[3].body.formdata[0].description, "fdesc");
+  assert.equal(res.collection.items[4].body.urlencoded[0].disabled, true);
+  assert.equal(res.collection.items[4].body.urlencoded[0].description, "udesc");
+  assert.equal(res.collection.items[5].body.graphql.variables, '{\n  "x": 1\n}');
+  assert.deepEqual(res.collection.items[6].body, { mode: "file", file: { src: "doc.pdf" } });
+  assert.deepEqual(res.collection.items[7].body, { mode: "raw", raw: "hello" });
+  assert.equal(res.collection.items[8].body, null);
+  assert.equal(res.collection.items[9].body, null);
+
+  // Non-object variable input & array with description
+  const varRes = ImportCollection.parsePostmanCollection({
+    info: { name: "Vars" },
+    variable: [{ key: "k", value: "v", description: "vdesc" }],
+    item: [],
+  });
+  assert.equal(varRes.collection.variables[0].description, "vdesc");
+  const badVarRes = ImportCollection.parsePostmanCollection({
+    info: { name: "Vars2" },
+    variable: 42,
+    item: [],
+  });
+  assert.deepEqual(badVarRes.collection.variables, []);
+});
+
+test("parseYaml covers comments, quotes, escapes, flow collections, multiline blocks, sequences, mappings, and errors", () => {
+  assert.throws(() => ImportCollection.parseYaml(123), /must be a string/);
+  assert.equal(ImportCollection.parseYaml("   \n# only comment\n---\n..."), null);
+  assert.equal(ImportCollection.parseYaml("just-a-scalar"), "just-a-scalar");
+
+  const doc = ImportCollection.parseYaml(`
+# Comment
+nullVal: ~
+boolTrue: True
+boolFalse: FALSE
+floatVal: 3.14
+sciVal: 1e3
+singleQuoted: 'it''s # not a comment'
+doubleQuoted: "a \\"quote\\" and # hash"
+"esc\\"key": 1
+'sq''key': 2
+[bracketKey]: 3
+badJsonEscape: "\\x"
+emptyFlowArr: []
+emptyFlowObj: {}
+flowArr: ['a''b', "c\\"d", [1, 2], {k: "v:1", empty: }]
+flowObj: {"quoted:key": 'val', nested: [1, {a: true}]}
+folded: >-
+  first line
+  second line
+
+  third paragraph
+
+kept: |+
+  line A
+
+emptyKey:
+seqAtSameIndent:
+- item1
+-
+  nestedInEmptyDash: 1
+-
+- |
+  multi in seq
+- inlineKey:
+    sub: 2
+  siblingEmpty:
+  siblingSeq:
+  - s1
+  siblingMulti: >
+    folded sibling
+- inlineNull:
+- inlineMulti: |-
+    stripped
+- k1: v1
+  notAMappingLine
+`);
+
+  assert.equal(doc.nullVal, null);
+  assert.equal(doc.boolTrue, true);
+  assert.equal(doc.boolFalse, false);
+  assert.equal(doc.floatVal, 3.14);
+  assert.equal(doc.sciVal, 1000);
+  assert.equal(doc.singleQuoted, "it's # not a comment");
+  assert.equal(doc.doubleQuoted, 'a "quote" and # hash');
+  assert.equal(doc['esc"key'], 1);
+  assert.equal(doc["sq'key"], 2);
+  assert.equal(doc["[bracketKey]"], 3);
+  assert.equal(doc.badJsonEscape, "\\x");
+  assert.deepEqual(doc.emptyFlowArr, []);
+  assert.deepEqual(doc.emptyFlowObj, {});
+  assert.equal(doc.flowArr[0], "a'b");
+  assert.equal(doc.flowArr[1], 'c"d');
+  assert.deepEqual(doc.flowArr[2], [1, 2]);
+  assert.deepEqual(doc.flowArr[3], { k: "v:1", empty: null });
+  assert.equal(doc.flowObj["quoted:key"], "val");
+  assert.equal(doc.folded, "first line second line\n\nthird paragraph");
+  assert.ok(doc.kept.includes("line A"));
+  assert.equal(doc.emptyKey, null);
+  assert.equal(doc.seqAtSameIndent[0], "item1");
+  assert.deepEqual(doc.seqAtSameIndent[1], { nestedInEmptyDash: 1 });
+  assert.equal(doc.seqAtSameIndent[2], null);
+  assert.equal(doc.seqAtSameIndent[3], "multi in seq\n");
+  assert.deepEqual(doc.seqAtSameIndent[4].inlineKey, { sub: 2 });
+  assert.equal(doc.seqAtSameIndent[4].siblingEmpty, null);
+  assert.deepEqual(doc.seqAtSameIndent[4].siblingSeq, ["s1"]);
+  assert.equal(doc.seqAtSameIndent[4].siblingMulti, "folded sibling\n");
+  assert.deepEqual(doc.seqAtSameIndent[5], { inlineNull: null });
+  assert.deepEqual(doc.seqAtSameIndent[6], { inlineMulti: "stripped" });
+
+  // Flow & scalar syntax errors
+  assert.throws(() => ImportCollection.parseYaml('a: "unclosed'), /Unclosed double-quoted/);
+  assert.throws(() => ImportCollection.parseYaml("a: 'unclosed"), /Unclosed single-quoted/);
+  assert.throws(() => ImportCollection.parseYaml("a: [1, 2"), /Unclosed flow sequence/);
+  assert.throws(() => ImportCollection.parseYaml("a: {k: 1"), /Unclosed flow mapping/);
+  assert.throws(() => ImportCollection.parseYaml("a: {invalidEntry}"), /Invalid flow mapping/);
+  assert.throws(() => ImportCollection.parseYaml("a: [1, ]]]"), /Unexpected closing bracket/);
+  assert.throws(() => ImportCollection.parseYaml('a: ["unclosed]'), /Unclosed quote or bracket/);
+});
+
+test("OpenAPI 3, Swagger 2, HAR 1.2, and mergeImportedCollection cover remaining branches", () => {
+  // OpenAPI 3 with $ref edge cases, allOf/oneOf/anyOf/array/string formats, examples, urlencoded/multipart/plain bodies
+  const openApi = {
+    openapi: "3.0.3",
+    info: { title: "Complex OpenAPI" },
+    paths: {
+      "/complex": {
+        post: {
+          requestBody: {
+            content: {
+              "application/json": {
+                examples: {
+                  ex1: { $ref: "#/components/examples/SampleEx" },
+                },
+              },
+            },
+          },
+        },
+        put: {
+          requestBody: {
+            content: {
+              "application/x-www-form-urlencoded": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    email: { type: "string", format: "email" },
+                    date: { type: "string", format: "date" },
+                    dt: { type: "string", format: "date-time" },
+                    id: { type: "string", format: "uuid" },
+                    list: { type: "array", items: { type: "string" } },
+                    combined: {
+                      allOf: [
+                        { type: "object", properties: { a: { oneOf: [{ type: "integer" }] } } },
+                        { type: "object", properties: { b: { anyOf: [{ type: "boolean" }] } } },
+                      ],
+                    },
+                    unknown: {},
+                    extRef: { $ref: "external.yaml#/Foo" },
+                    badRef: { $ref: "#/components/schemas/DoesNotExist" },
+                    deep: { $ref: "#/components/schemas/DeepLoop" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        patch: {
+          requestBody: {
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    file: { type: "string", format: "binary" },
+                    note: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        delete: {
+          requestBody: {
+            content: {
+              "text/plain": { example: "raw-delete-body" },
+            },
+          },
+        },
+      },
+      "/empty-media": {
+        post: {
+          requestBody: {
+            content: { "text/plain": {} },
+          },
+        },
+      },
+    },
+    components: {
+      examples: {
+        SampleEx: { value: { hello: "world" } },
+      },
+      schemas: {
+        DeepLoop: {
+          type: "object",
+          properties: {
+            next: { $ref: "#/components/schemas/DeepLoop" },
+          },
+        },
+      },
+    },
+  };
+
+  const oaRes = ImportCollection.parseImportCollection(openApi);
+  assert.equal(oaRes.ok, true);
+  assert.equal(oaRes.collection.items[0].body.mode, "raw");
+  assert.deepEqual(JSON.parse(oaRes.collection.items[0].body.raw), { hello: "world" });
+  assert.equal(oaRes.collection.items[1].body.mode, "urlencoded");
+  assert.equal(oaRes.collection.items[2].body.mode, "formdata");
+  assert.equal(oaRes.collection.items[2].body.formdata[0].type, "file");
+  assert.equal(oaRes.collection.items[3].body.raw, "raw-delete-body");
+  assert.equal(oaRes.collection.items[4].body, null);
+
+  // Swagger 2 with urlencoded formData (non-multipart)
+  const swRes = ImportCollection.parseImportCollection({
+    swagger: "2.0",
+    info: { title: "Form Swagger" },
+    paths: {
+      "/submit": {
+        post: {
+          parameters: [{ name: "field", in: "formData", type: "string", default: "val" }],
+        },
+      },
+    },
+  });
+  assert.equal(swRes.ok, true);
+  assert.equal(swRes.collection.items[0].body.mode, "urlencoded");
+  assert.deepEqual(swRes.collection.items[0].body.urlencoded, [{ key: "field", value: "val" }]);
+
+  // HAR with invalid URL, multipart formdata (file + text), non-JSON raw text, and null entry
+  const harRes = ImportCollection.parseImportCollection({
+    log: {
+      entries: [
+        null,
+        {
+          request: {
+            method: "POST",
+            url: "not-a-valid-url",
+            postData: {
+              mimeType: "multipart/form-data",
+              params: [
+                { name: "f", fileName: "a.png" },
+                { name: "t", value: "hello" },
+              ],
+            },
+          },
+        },
+        {
+          request: {
+            method: "POST",
+            url: "https://example.com/plain",
+            postData: { mimeType: "text/plain", text: "plain body" },
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(harRes.ok, true);
+  assert.equal(harRes.collection.items[0].name, "POST not-a-valid-url");
+  assert.equal(harRes.collection.items[0].body.mode, "formdata");
+  assert.equal(harRes.collection.items[0].body.formdata[0].type, "file");
+  assert.equal(harRes.collection.items[1].body.raw, "plain body");
+
+  // mergeImportedCollection with null localData, Date in collection, and overwrite by id
+  const withDate = {
+    id: "col-id-1",
+    name: "Dated",
+    createdAt: new Date("2025-02-02T00:00:00Z"),
+    items: [],
+  };
+  const m1 = ImportCollection.mergeImportedCollection(null, withDate, "create");
+  assert.equal(m1.action, "created");
+  assert.ok(m1.collection.createdAt instanceof Date);
+
+  const m2 = ImportCollection.mergeImportedCollection(
+    { collections: "not-an-array" },
+    withDate,
+    "create"
+  );
+  assert.equal(m2.localData.collections.length, 1);
+
+  const m3 = ImportCollection.mergeImportedCollection(
+    m1.localData,
+    { id: "col-id-1", name: "Renamed", items: [] },
+    "overwrite"
+  );
+  assert.equal(m3.action, "overwritten");
+  assert.equal(m3.collection.name, "Renamed");
 });

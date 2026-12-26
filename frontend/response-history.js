@@ -1,3 +1,18 @@
+/**
+ * @fileoverview Request/response execution history persistence and API contract
+ * builder with Postman Example v2.1/V3 round-trip conversion and JSON schema inference.
+ *
+ * Works as both a CommonJS module (Node.js) and a browser global (`window.ResponseHistory`).
+ *
+ * @example
+ * const ResponseHistory = require("./response-history.js");
+ * const { entry, history } = ResponseHistory.recordHistoryEntry([], {
+ *   method: "GET",
+ *   url: "https://api.example.com/users",
+ *   status: 200,
+ *   responseBody: '{"id":1}',
+ * });
+ */
 /* global module, window */
 (function (root, factory) {
   const api = factory();
@@ -10,11 +25,33 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
+  /**
+   * LocalStorage key used to persist response history entries.
+   * @type {string}
+   */
   const HISTORY_STORAGE_KEY = "postman_lightweight_response_history_v1";
+  /**
+   * LocalStorage key used to persist local API contracts.
+   * @type {string}
+   */
   const CONTRACTS_STORAGE_KEY = "postman_lightweight_api_contracts_v1";
+  /**
+   * Default maximum number of history entries retained.
+   * @type {number}
+   */
   const DEFAULT_MAX_HISTORY = 50;
   const MAX_BODY_CHARS = 50000;
 
+  /**
+   * Truncate a response or request body string to `maxChars`, appending a truncation notice.
+   * Non-string objects are JSON-stringified first; null/undefined return `""`.
+   *
+   * @param {string|object|null|undefined} text - Body content to truncate.
+   * @param {number} [maxChars=50000] - Maximum character length before truncation.
+   * @returns {string} Original or truncated string.
+   * @example
+   * ResponseHistory.truncateBody("abcdef", 3); // "abc\n... [truncated 3 chars]"
+   */
   function truncateBody(text, maxChars = MAX_BODY_CHARS) {
     if (text === null || text === undefined) return "";
     const str = typeof text === "string" ? text : JSON.stringify(text);
@@ -54,6 +91,14 @@
     return [];
   }
 
+  /**
+   * Construct a normalized response history entry from raw request/response execution data.
+   *
+   * @param {object} [input={}] - Execution details (`method`, `url`, `status`, `durationMs`, headers, body, etc.).
+   * @returns {object} Normalized history entry with generated `id`, `timestamp`, and truncated bodies.
+   * @example
+   * const entry = ResponseHistory.createHistoryEntry({ method: "GET", url: "https://example.com", status: 200 });
+   */
   function createHistoryEntry(input = {}) {
     const now = Date.now();
     const id = input.id || `hist-${now}-${Math.random().toString(36).slice(2, 8)}`;
@@ -88,6 +133,12 @@
     };
   }
 
+  /**
+   * Load persisted response history entries from a Web Storage-compatible object.
+   *
+   * @param {Storage|null} [storage] - Storage backend (defaults to `localStorage` when available).
+   * @returns {Array<object>} Validated history entries, or `[]` on missing/corrupt data.
+   */
   function loadHistory(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return [];
     try {
@@ -101,6 +152,15 @@
     }
   }
 
+  /**
+   * Persist response history entries to storage, trimming to `maxItems` and falling back
+   * to the 15 most recent entries if storage quota is exceeded.
+   *
+   * @param {Array<object>} entries - History entries ordered newest-first.
+   * @param {Storage|null} [storage] - Storage backend (defaults to `localStorage` when available).
+   * @param {number} [maxItems=50] - Maximum number of entries to store.
+   * @returns {void}
+   */
   function saveHistory(entries, storage = typeof localStorage !== "undefined" ? localStorage : null, maxItems = DEFAULT_MAX_HISTORY) {
     if (!storage) return;
     const list = Array.isArray(entries) ? entries.slice(0, maxItems) : [];
@@ -116,6 +176,16 @@
     }
   }
 
+  /**
+   * Create a new history entry, prepend it to `entries` (capped at `maxItems`), and optionally persist to `storage`.
+   *
+   * @param {Array<object>} entries - Existing history list.
+   * @param {object} input - Execution details passed to {@link createHistoryEntry}.
+   * @param {object} [options={}] - Options (`maxItems`, `storage`).
+   * @param {number} [options.maxItems=50] - Maximum retained entries.
+   * @param {Storage|null} [options.storage] - Optional storage backend to persist to.
+   * @returns {{entry: object, history: Array<object>}} Newly created entry and updated history array.
+   */
   function recordHistoryEntry(entries, input, { maxItems = DEFAULT_MAX_HISTORY, storage } = {}) {
     const entry = createHistoryEntry(input);
     const next = [entry, ...(Array.isArray(entries) ? entries : [])].slice(0, maxItems);
@@ -125,6 +195,18 @@
     return { entry, history: next };
   }
 
+  /**
+   * Recursively infer dot-delimited JSON field paths, types, and sample values from a parsed JSON value.
+   *
+   * @param {*} value - Parsed JSON object or array.
+   * @param {string} [prefix=""] - Current dot-path prefix.
+   * @param {number} [maxDepth=3] - Maximum recursion depth.
+   * @param {number} [maxFields=25] - Maximum number of field descriptors to collect.
+   * @param {Array<{path: string, type: string, sample: *}>} [out=[]] - Accumulator array.
+   * @returns {Array<{path: string, type: string, sample: *}>} Inferred field descriptors.
+   * @example
+   * ResponseHistory.inferJsonFields({ id: 1, user: { name: "Ada" } });
+   */
   function inferJsonFields(value, prefix = "", maxDepth = 3, maxFields = 25, out = []) {
     if (out.length >= maxFields || maxDepth < 0) return out;
     if (value === null || value === undefined) return out;
@@ -162,6 +244,20 @@
     return out;
   }
 
+  /**
+   * Build an API contract snapshot from a request/response exchange, including inferred JSON schemas.
+   *
+   * @param {object} [options={}] - Contract options (`name`, `method`, `url`, `includeQueryParams`, `includePayload`, `includeResponse`, request/response headers & bodies).
+   * @returns {object} Structured API contract object with `request`, `response`, and `schema`.
+   * @example
+   * const contract = ResponseHistory.buildApiContract({
+   *   name: "Get User 200",
+   *   method: "GET",
+   *   url: "https://api.example.com/users/1",
+   *   responseStatus: 200,
+   *   responseBody: '{"id":1,"name":"Ada"}',
+   * });
+   */
   function buildApiContract({
     name,
     method = "GET",
@@ -231,7 +327,10 @@
   }
 
   /**
-   * Convert an API contract to Postman Example format (compatible with Postman v2.1 & V3 cloud sync).
+   * Convert an API contract to Postman Example format (compatible with Postman V2.1 & V3 cloud sync).
+   *
+   * @param {object|null|undefined} contract - API contract created by {@link buildApiContract}.
+   * @returns {object|null} Postman Example object, or `null` if `contract` is invalid.
    */
   function contractToPostmanExample(contract) {
     if (!contract || typeof contract !== "object") return null;
@@ -268,6 +367,10 @@
 
   /**
    * Normalize a Postman Example (from cloud or local collection) back into our API contract format.
+   *
+   * @param {object|null|undefined} example - Raw Postman Example object.
+   * @param {object} [options={}] - Optional `{ collectionId, requestId }` association metadata.
+   * @returns {object|null} Normalized API contract, or `null` if `example` is invalid.
    */
   function postmanExampleToContract(example, { collectionId = null, requestId = null } = {}) {
     if (!example || typeof example !== "object") return null;
@@ -315,6 +418,12 @@
     };
   }
 
+  /**
+   * Load locally stored API contracts from Web Storage.
+   *
+   * @param {Storage|null} [storage] - Storage backend (defaults to `localStorage` when available).
+   * @returns {Array<object>} Stored contracts array, or `[]` when unavailable/corrupt.
+   */
   function loadLocalContracts(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return [];
     try {
@@ -327,6 +436,13 @@
     }
   }
 
+  /**
+   * Save locally stored API contracts to Web Storage.
+   *
+   * @param {Array<object>} contracts - Contracts array to persist.
+   * @param {Storage|null} [storage] - Storage backend (defaults to `localStorage` when available).
+   * @returns {void}
+   */
   function saveLocalContracts(contracts, storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return;
     try {

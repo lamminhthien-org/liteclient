@@ -1,3 +1,29 @@
+/**
+ * @fileoverview Portable Postman Flows execution engine (UMD: CommonJS & browser global `FlowsEngine`).
+ *
+ * Provides graph-based flow execution (`runFlow`), expression and `pm.test`/`pm.expect` evaluation
+ * (`executeEvaluateCode`, `createExpect`), response path extraction and discovery
+ * (`extractValueByRule`, `discoverResponsePaths`), legacy API Journey migration
+ * (`migrateJourneyToFlow`), persistence helpers (`loadFlows`, `saveFlows`), and collection export
+ * (`buildLocalCollectionFromFlow`, `buildPostmanV21CollectionFromFlow`).
+ *
+ * @example
+ * const FlowsEngine = require("./flows-engine.js");
+ * const flow = FlowsEngine.createEchoDemoFlow();
+ * const summary = await FlowsEngine.runFlow({
+ *   flow,
+ *   sendRequest: async ({ method, url, headers, body }) => {
+ *     const res = await fetch(url, { method, headers, body });
+ *     return {
+ *       status: res.status,
+ *       statusText: res.statusText,
+ *       headers: Object.fromEntries(res.headers.entries()),
+ *       bodyText: await res.text(),
+ *     };
+ *   },
+ * });
+ * console.log(summary.ok, summary.tests);
+ */
 ((root, factory) => {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -7,9 +33,17 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
   "use strict";
 
+  /** @type {string} LocalStorage key used to persist Flows definitions. */
   const STORAGE_KEY = "postman-lightweight.flows.v1";
+  /** @type {string} Legacy LocalStorage key used for automatic API Journey migration. */
   const LEGACY_JOURNEY_STORAGE_KEY = "postman-lightweight.api-journeys.v1";
 
+  /**
+   * Perform a recursive structural equality check for primitives, arrays, and plain objects.
+   * @param {*} a - First value to compare.
+   * @param {*} b - Second value to compare.
+   * @returns {boolean} True when `a` and `b` are deeply equal.
+   */
   function deepEqual(a, b) {
     if (a === b) return true;
     if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
@@ -33,6 +67,11 @@
     return true;
   }
 
+  /**
+   * Convert any value into a human-readable string for assertion messages and logs.
+   * @param {*} val - Value to format.
+   * @returns {string} String representation of `val`.
+   */
   function formatValue(val) {
     if (typeof val === "string") return val;
     if (val === undefined) return "undefined";
@@ -44,6 +83,13 @@
     }
   }
 
+  /**
+   * Replace `{{variable}}` placeholders in a string with values from `vars`.
+   * Unresolved placeholders are left intact. Non-string inputs are returned unchanged.
+   * @param {*} text - Template string to interpolate.
+   * @param {Record<string, *>} vars - Variable lookup map.
+   * @returns {*} Interpolated string, or the original value if `text` is not a string.
+   */
   function interpolateTemplate(text, vars) {
     if (typeof text !== "string") return text;
     if (!vars || typeof vars !== "object") return text;
@@ -55,6 +101,11 @@
     });
   }
 
+  /**
+   * Parse a dot/bracket property path (e.g. `"$.items[0].name"`, `"users[*].id"`) into path tokens.
+   * @param {string} path - Property path expression.
+   * @returns {Array<string|number>} Ordered list of property keys, numeric indices, or `"*"` wildcards.
+   */
   function splitPath(path) {
     if (!path || typeof path !== "string") return [];
     const tokens = [];
@@ -69,6 +120,12 @@
     return tokens;
   }
 
+  /**
+   * Read a nested property from an object or array using a dot/bracket path expression.
+   * @param {*} obj - Root object or array to traverse.
+   * @param {string} path - Dot/bracket path (e.g. `"data.items[0].id"` or `"$"`).
+   * @returns {*} Resolved value, or `undefined` if any segment is missing.
+   */
   function getByPath(obj, path) {
     if (obj === null || obj === undefined) return undefined;
     if (!path || path === "$" || path === ".") return obj;
@@ -81,6 +138,12 @@
     return cur;
   }
 
+  /**
+   * Look up an HTTP header value case-insensitively from an object map, tuple array, or `{ key, value }` array.
+   * @param {Record<string, *>|Array} headers - Header map or array of header entries.
+   * @param {string} name - Header name to search for.
+   * @returns {*} Matching header value, or `undefined` if not found.
+   */
   function getHeaderCaseInsensitive(headers, name) {
     if (!headers || !name) return undefined;
     const target = String(name).toLowerCase();
@@ -103,6 +166,13 @@
     return undefined;
   }
 
+  /**
+   * Normalize raw header definitions (array of header rows or key-value map) into a flat header object
+   * with `{{var}}` templates interpolated and disabled/empty entries omitted.
+   * @param {Array<{key?: string, name?: string, value?: *, enabled?: boolean, disabled?: boolean}>|Record<string, *>} rawHeaders - Raw header configuration.
+   * @param {Record<string, *>} vars - Variables used for template interpolation.
+   * @returns {Record<string, string>} Normalized header map ready for request dispatch.
+   */
   function normalizeHeadersForSend(rawHeaders, vars) {
     const out = {};
     if (Array.isArray(rawHeaders)) {
@@ -121,6 +191,15 @@
     return out;
   }
 
+  /**
+   * Extract a value from an HTTP response using a declarative extraction rule.
+   * Supports `"status"`, `"header"`, and `"body"` sources, with `"exact"`, `"random"`,
+   * `"first"`, `"last"`, and `"index"` array selection modes.
+   * @param {{status?: number, headers?: Record<string, *>|Array, json?: *, body?: *}} response - Normalized HTTP response.
+   * @param {{variableName: string, source?: string, mode?: string, path?: string, arrayPath?: string, itemPath?: string, index?: number}} rule - Extraction rule definition.
+   * @param {() => number} [randomFn=Math.random] - Random number generator in `[0, 1)` used by `"random"` mode.
+   * @returns {{ok: boolean, value?: string, rawValue?: *, pickedIndex?: number, arrayLength?: number, error?: string}} Extraction result.
+   */
   function extractValueByRule(response, rule, randomFn = Math.random) {
     if (!rule || !rule.variableName) {
       return { ok: false, error: "Extraction rule missing variableName" };
@@ -195,6 +274,12 @@
     };
   }
 
+  /**
+   * Traverse a parsed response payload to discover candidate scalar and array-item extraction paths.
+   * @param {*} data - Parsed JSON object or array to inspect.
+   * @param {number} [maxDepth=4] - Maximum nesting depth to traverse.
+   * @returns {{exact: Array<object>, arrayItems: Array<object>}} Discovered exact and array-item path descriptors.
+   */
   function discoverResponsePaths(data, maxDepth = 4) {
     const exact = [];
     const arrayItems = [];
@@ -265,6 +350,14 @@
     return { exact, arrayItems };
   }
 
+  /**
+   * Create a Chai-style assertion chain compatible with Postman's `pm.expect(actual)`.
+   * Supports negation (`.not`), language chains (`.to`, `.be`, `.have`, etc.), and matchers
+   * (`.equal`, `.eql`, `.above`, `.below`, `.least`, `.most`, `.include`, `.property`,
+   * `.lengthOf`, `.a`/`.an`, `.match`, `.oneOf`, `.ok`, `.true`, `.false`, `.null`, `.undefined`, `.empty`).
+   * @param {*} actual - Actual value under test.
+   * @returns {object} Chainable assertion object that throws an `Error` on failed assertions.
+   */
   function createExpect(actual) {
     let negated = false;
     function assert(condition, msg, negMsg) {
@@ -400,8 +493,18 @@
   }
 
   /**
-   * Execute an Evaluate block's TS/JS or FQL code.
-   * Returns Postman Flows-compatible Result, Tests ([] of { name, passed, error, index, skipped }), and Evals.
+   * Execute an Evaluate block's TS/JS script or FQL expression.
+   * In TS/JS mode, exposes Postman-compatible `pm.test`, `pm.test.skip`, `pm.expect`,
+   * `pm.variables`, `pm.environment`, `pm.collectionVariables`, `console`, `$inputs`, `$vars`, and `$random`.
+   * In FQL mode, evaluates a single expression with `$random`, `$first`, `$last`, `$count`, `$get`, and `$vars`.
+   * @param {object} options - Execution parameters.
+   * @param {string} [options.code=""] - Source code or FQL expression to execute.
+   * @param {string} [options.language="ts"] - Execution language (`"ts"`, `"js"`, or `"fql"`).
+   * @param {Record<string, *>} [options.inputs={}] - Named input bindings exposed to the script.
+   * @param {Record<string, *>} [options.flowVars={}] - Current flow variables.
+   * @param {Record<string, *>} [options.envVars={}] - Current environment variables.
+   * @param {() => number} [options.randomFn=Math.random] - Random number generator for `$random`.
+   * @returns {{ok: boolean, result: *, tests: Array<{name: string, passed: boolean, error: string|null, index: number, skipped: boolean}>, evals: {passed: number, failed: number, total: number, vars: Record<string, *>}, logs: Array<object>, varUpdates: Record<string, *>, envUpdates: Record<string, *>, error: string|null}} Evaluation outcome.
    */
   function executeEvaluateCode({
     code = "",
@@ -600,6 +703,15 @@
     }
   }
 
+  /**
+   * Execute a `condition` (If) block against an incoming payload and flow variables.
+   * Supports `"expression"` mode (JS expression with `value`, `vars`, `get`) and comparator mode
+   * (`equals`, `not_equals`, `contains`, `gt`, `gte`, `lt`, `lte`, `exists`, `truthy`).
+   * @param {object} data - Condition block configuration (`mode`, `expression`, `path`, `operator`, `expected`).
+   * @param {*} incomingValue - Payload received on the block's input port.
+   * @param {Record<string, *>} vars - Active flow variables.
+   * @returns {{ok: boolean, result: boolean, actual?: *, expected?: string, error?: string}} Branch evaluation result.
+   */
   function evaluateConditionBlock(data, incomingValue, vars) {
     const mode = data.mode || "expression";
     if (mode === "expression") {
@@ -629,8 +741,22 @@
   }
 
   /**
-   * Execute a Postman Flow graph starting from Start blocks (or root blocks)
-   * following port-specific edges.
+   * Execute a Postman Flow graph starting from `start` blocks (or root blocks with no incoming edges),
+   * routing payloads across port-specific edges.
+   *
+   * Supported block executors: `start`, `httpRequest`, `evaluate`, `display`, `condition`,
+   * `variable`, `delay`, and `log` (`annotation` nodes are ignored).
+   *
+   * @param {object} options - Flow runner configuration.
+   * @param {{id?: string, name?: string, variables?: Record<string, *>, nodes?: Array<object>, edges?: Array<object>}} options.flow - Flow definition to execute.
+   * @param {Record<string, *>} [options.initialVars={}] - Initial flow variable overrides (highest precedence).
+   * @param {Record<string, *>} [options.envVars={}] - Environment variables seeded into the run.
+   * @param {(req: {method: string, url: string, headers: Record<string, string>, body: string|null}) => Promise<object>} options.sendRequest - Async HTTP transport function.
+   * @param {(event: object) => void} [options.onEvent] - Optional lifecycle callback receiving flow, node, edge, and log events.
+   * @param {() => number} [options.randomFn=Math.random] - Deterministic or default RNG passed to extractors and evaluate helpers.
+   * @param {boolean} [options.stopOnError=false] - When true, halts execution immediately after an HTTP block error.
+   * @param {number} [options.stepDelayMs=0] - Optional delay in milliseconds inserted between queued steps.
+   * @returns {Promise<{ok: boolean, durationMs: number, executedNodes: number, totalNodes: number, passedNodes: number, failedNodes: number, tests: {total: number, passed: number, failed: number}, finalVars: Record<string, *>, envUpdates: Record<string, *>, nodeResults: Record<string, object>, steps: Array<object>, logs: Array<object>}>} Run summary.
    */
   async function runFlow({
     flow,
@@ -1266,8 +1392,9 @@
   }
 
   /**
-   * Built-in Flow matching the Postman Flows screenshot:
-   * Start -> Send POST Request to Echo -> Evaluate (pm.test Status code is 200) -> Display
+   * Create the built-in Echo demo flow:
+   * `Start -> Send POST Request to Echo -> Evaluate (pm.test) -> Display`.
+   * @returns {object} Ready-to-run Flow definition.
    */
   function createEchoDemoFlow() {
     return {
@@ -1336,7 +1463,9 @@
   }
 
   /**
-   * Social App User Flow (migrated from the original API Journey Social Demo)
+   * Create the built-in Social App User Flow demo targeting the local demo server.
+   * @param {string} [baseUrl="http://127.0.0.1:4010"] - Base URL of the demo server.
+   * @returns {object} Multi-step Social App Flow definition.
    */
   function createSocialDemoFlow(baseUrl = "http://127.0.0.1:4010") {
     return {
@@ -1512,6 +1641,11 @@
     };
   }
 
+  /**
+   * Create an empty Flow initialized with a single `start` block.
+   * @param {string} [name="New flow"] - Display name for the new flow.
+   * @returns {object} Blank Flow definition.
+   */
   function createBlankFlow(name = "New flow") {
     return {
       id: `flow-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1535,7 +1669,10 @@
   }
 
   /**
-   * Migrate a legacy API Journey (apiStep nodes) into a native Postman Flow.
+   * Migrate a legacy API Journey (`apiStep` nodes) into a native Postman Flow with a `start` block
+   * and `httpRequest` blocks. Returns already-migrated flows unchanged.
+   * @param {object} journey - Legacy API Journey object.
+   * @returns {object} Native Flow definition.
    */
   function migrateJourneyToFlow(journey) {
     if (!journey || typeof journey !== "object") return createBlankFlow("Migrated Flow");
@@ -1621,6 +1758,12 @@
     };
   }
 
+  /**
+   * Load saved Flows from Web Storage, automatically migrating and persisting legacy API Journeys
+   * when no native Flows are stored yet.
+   * @param {Storage|null} [storage] - Storage backend implementing `getItem`/`setItem` (defaults to `localStorage` if available).
+   * @returns {Array<object>} Loaded Flow definitions, or an empty array on absence or parse error.
+   */
   function loadFlows(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return [];
     try {
@@ -1643,6 +1786,12 @@
     return [];
   }
 
+  /**
+   * Persist an array of Flow definitions to Web Storage under `STORAGE_KEY`.
+   * @param {Array<object>} flows - Flow definitions to serialize and store.
+   * @param {Storage|null} [storage] - Storage backend implementing `setItem` (defaults to `localStorage` if available).
+   * @returns {boolean} True when saved successfully, false when storage is unavailable or throws.
+   */
   function saveFlows(flows, storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return false;
     try {
@@ -1654,7 +1803,9 @@
   }
 
   /**
-   * Export HTTP Request blocks from a Flow into a LocalStore collection or Postman v2.1 Collection.
+   * Export all `httpRequest` blocks from a Flow into a LocalStore collection object.
+   * @param {object} flow - Source Flow definition.
+   * @returns {object} LocalStore collection containing exported requests and variables.
    */
   function buildLocalCollectionFromFlow(flow) {
     const reqNodes = (flow?.nodes || []).filter((n) => n.type === "httpRequest");
@@ -1707,6 +1858,11 @@
     };
   }
 
+  /**
+   * Export all `httpRequest` blocks from a Flow into a Postman Collection v2.1 JSON object.
+   * @param {object} flow - Source Flow definition.
+   * @returns {object} Postman Collection v2.1 schema-compliant object.
+   */
   function buildPostmanV21CollectionFromFlow(flow) {
     const localCol = buildLocalCollectionFromFlow(flow);
     return {
