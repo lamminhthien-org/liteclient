@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiteClient — Lightweight Desktop GUI for Postman CLI</title>
+  <meta name="description" content="An unofficial, lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 + Rust. Zero Electron overhead, native Rust HTTP engine, Postman Cloud sync, and visual API Journey." />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/icon.png" alt="LiteClient icon" />
+        <span>LiteClient</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#showcase">Showcase</a>
+        <a href="#journey">API Journey</a>
+        <a href="#install">Homebrew</a>
+        <a href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="download.html">
+          <span>⬇</span>
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <a class="pill" href="download.html" id="hero-version-pill">
+          <span class="dot"></span>
+          <span id="hero-version-text">Latest Release • Tauri v2 + Rust</span>
+        </a>
+
+        <h1>
+          The <span class="gradient-text">Lightweight Desktop GUI</span><br />
+          for Postman CLI
+        </h1>
+
+        <p class="hero-sub">
+          Run requests with a native Rust HTTP engine, sync collections &amp; environments with Postman Cloud or Git, build visual API Journeys, and test contracts — with zero Electron bloat.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="download.html">
+            <span>⬇</span>
+            <span>Download LiteClient</span>
+          </a>
+          <a class="btn btn-secondary btn-lg" href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">
+            <span>★</span>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+
+        <div class="hero-meta">
+          <span>⚡ Built with Tauri v2 + Rust</span>
+          <span>💻 macOS (Apple Silicon &amp; Intel)</span>
+          <span>🪟 Windows (x64 &amp; ARM64)</span>
+          <span>🐧 Linux (x64 &amp; ARM64)</span>
+        </div>
+
+        <div class="app-frame">
+          <div class="app-frame-bar">
+            <span class="traffic red"></span>
+            <span class="traffic yellow"></span>
+            <span class="traffic green"></span>
+            <span class="app-frame-title">LiteClient — Native Desktop Workbench</span>
+          </div>
+          <img src="screenshots/app-demo.png" alt="LiteClient desktop application interface" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Why LiteClient</div>
+          <h2>Everything you need to test &amp; ship APIs, without the heavy RAM footprint</h2>
+          <p>Native speed powered by Rust, seamlessly paired with your existing Postman CLI workflow and local Git repositories.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3>Native Rust HTTP Engine</h3>
+            <p>Send GET, POST, PUT, PATCH, DELETE, HEAD, and OPTIONS requests directly from Rust (<code>reqwest</code>) with zero CORS or Mixed Content limits, plus timing, size, headers, and Cookies inspector.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">☁️</div>
+            <h3>Postman Cloud &amp; Local Sync</h3>
+            <p>Browse and edit Postman workspaces, nested collections, and environments via <code>postman</code> CLI with fast stale-while-revalidate caching and full offline Local Workspace mode.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🧭</div>
+            <h3>Visual API Journey</h3>
+            <p>Chain multi-step API workflows on a React Flow canvas, extract JSON properties or random array elements between steps, and auto-generate Postman test scripts.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🧩</div>
+            <h3>No-Code Visual Script Builder</h3>
+            <p>Build <code>Before request</code> and <code>After response</code> <code>pm</code> scripts with one-click templates or a visual builder for assertions, variable extraction, headers, and console logs.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">📜</div>
+            <h3>Response History &amp; API Contracts</h3>
+            <p>Persist executed request/response history across restarts, save responses as API Contracts synced to Postman Cloud, and generate contract assertions in one click.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">📦</div>
+            <h3>Multi-Format Import &amp; Git Sync</h3>
+            <p>Import Postman v2.1/v2.0, OpenAPI 3.x (YAML/JSON), Swagger 2.0, and HAR files. Version-control collections directly in any Git repo with pull, commit, and push.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screenshot Showcase -->
+    <section id="showcase">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Product Tour</div>
+          <h2>Built for real-world API workflows</h2>
+          <p>Explore screenshots captured directly from LiteClient running live requests, scripts, contracts, and workflows.</p>
+        </div>
+
+        <div class="showcase-tabs" role="tablist" aria-label="Feature screenshots">
+          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="journey">API Journey</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="scripts">Visual Script Builder</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="contracts">History &amp; Contracts</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="runner">Runner &amp; Snippets</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="import">Import &amp; Git Sync</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="themes">Themes &amp; Cloud Sync</button>
+        </div>
+
+        <!-- Tab: API Journey -->
+        <div class="showcase-panel active" id="tab-journey">
+          <div class="showcase-caption" id="journey">
+            <div>
+              <h3>Visual API Journey (React Flow Canvas)</h3>
+              <p>Run end-to-end flows like Login → List Posts → Pick Random ID → Like → Comment → Logout with live extracted variables.</p>
+            </div>
+          </div>
+          <div class="app-frame">
+            <div class="app-frame-bar">
+              <span class="traffic red"></span><span class="traffic yellow"></span><span class="traffic green"></span>
+              <span class="app-frame-title">API Journey — Live Walkthrough</span>
+            </div>
+            <img src="screenshots/api-journey-demo.gif" alt="API Journey animated walkthrough demo" />
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/api-journey-run-passed.png" alt="API Journey live execution passed" loading="lazy" />
+              <div class="meta">
+                <strong>Live Execution &amp; Extracted Variables</strong>
+                <span>Inspect status and extracted outputs on every node.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/api-journey-generate-scripts.png" alt="Auto-generated Postman test scripts" loading="lazy" />
+              <div class="meta">
+                <strong>Auto-Generated Postman Scripts</strong>
+                <span>Export journey assertions directly back to Postman collections.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Scripts -->
+        <div class="showcase-panel" id="tab-scripts">
+          <div class="showcase-caption">
+            <div>
+              <h3>Script Templates &amp; No-Code Visual Builder</h3>
+              <p>Author pre-request and post-response scripts without memorizing syntax, then verify passing tests and updated variables.</p>
+            </div>
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/scripts-builder-after.png" alt="After response visual script builder" loading="lazy" />
+              <div class="meta">
+                <strong>No-Code Visual Builder</strong>
+                <span>Add status assertions, JSON extractors, and logs visually.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/scripts-test-results.png" alt="Script test results passing" loading="lazy" />
+              <div class="meta">
+                <strong>Live Test Results &amp; Console</strong>
+                <span>See pass/fail assertions and environment variable updates instantly.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Contracts -->
+        <div class="showcase-panel" id="tab-contracts">
+          <div class="showcase-caption">
+            <div>
+              <h3>Response History &amp; API Contracts</h3>
+              <p>Restore any past response, save it as a Postman Cloud contract, and generate contract assertions automatically.</p>
+            </div>
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/e2e-2-response-history.png" alt="Persisted response history" loading="lazy" />
+              <div class="meta">
+                <strong>Persisted Response History</strong>
+                <span>Click any historical run to inspect headers, payload, and body.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/e2e-6-contract-tests-passed.png" alt="Contract assertions passed" loading="lazy" />
+              <div class="meta">
+                <strong>Contract Assertions Verified</strong>
+                <span>Turn saved contracts into automated validation checks.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Runner & Snippets -->
+        <div class="showcase-panel" id="tab-runner">
+          <div class="showcase-caption">
+            <div>
+              <h3>Collection Runner &amp; Code Snippets</h3>
+              <p>Execute collections in Functional or Performance mode with CSV/JSON data, or copy ready-to-run client code snippets.</p>
+            </div>
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/collection-runner.png" alt="Collection Runner results" loading="lazy" />
+              <div class="meta">
+                <strong>Collection Runner</strong>
+                <span>Configurable order, delays, iterations, and CI/CD CLI snippets.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/code-snippets.png" alt="Code Snippet Generator" loading="lazy" />
+              <div class="meta">
+                <strong>Code Snippet Generator</strong>
+                <span>Generate curl, fetch, Python, Go, and more from the active request.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Import & Git -->
+        <div class="showcase-panel" id="tab-import">
+          <div class="showcase-caption">
+            <div>
+              <h3>Multi-Format Import &amp; Git Sync</h3>
+              <p>Import OpenAPI 3.x, Swagger 2.0, Postman v2.1, or HAR files and sync collections with any Git repository.</p>
+            </div>
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/import-openapi-modal.png" alt="Import OpenAPI 3.x modal" loading="lazy" />
+              <div class="meta">
+                <strong>OpenAPI / Swagger / HAR Import</strong>
+                <span>Paste or upload specs directly into your workspace.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/resources-public-private.png" alt="Private and Public Resources panel" loading="lazy" />
+              <div class="meta">
+                <strong>Private &amp; Public Resources</strong>
+                <span>Fork collections, browse public catalogs, and push to Git.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Themes -->
+        <div class="showcase-panel" id="tab-themes">
+          <div class="showcase-caption">
+            <div>
+              <h3>4 Built-in Themes &amp; Live Cloud Sync Status</h3>
+              <p>Switch effortlessly between Dark, Light, Nord, and Solarized themes with clear visual cloud sync indicators.</p>
+            </div>
+          </div>
+          <div class="gallery-grid">
+            <div class="gallery-card">
+              <img src="screenshots/theme-switcher.png" alt="Theme switcher with Nord theme" loading="lazy" />
+              <div class="meta">
+                <strong>Dark, Light, Nord &amp; Solarized</strong>
+                <span>Crisp contrast tuned for long API debugging sessions.</span>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="screenshots/cloud-sync-status.png" alt="Cloud sync and syncing status" loading="lazy" />
+              <div class="meta">
+                <strong>Real-time Cloud Sync Status</strong>
+                <span>Know at a glance which collections are synced or syncing.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download CTA -->
+    <section id="install">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>Ready for a faster API client?</h2>
+          <p>Download the latest CI-verified build for macOS (Apple Silicon &amp; Intel), Windows (x64 &amp; ARM64), or Linux (x64 &amp; ARM64), or install via Homebrew.</p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="download.html">
+              <span>⬇</span>
+              <span>Go to Downloads Page</span>
+            </a>
+          </div>
+
+          <div class="cmd-box" style="margin-top: 8px;">
+            <code id="brew-cmd">brew tap lamminhthien-org/tap &amp;&amp; brew install --cask liteclient</code>
+            <button class="copy-btn" type="button" data-copy="brew-cmd">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-inner">
+        <div class="brand">
+          <img src="assets/icon.png" alt="LiteClient icon" />
+          <span>LiteClient</span>
+        </div>
+
+        <div class="footer-links">
+          <a href="download.html">Downloads</a>
+          <a href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/lamminhthien-org/liteclient/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/lamminhthien-org/liteclient/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">Changelog</a>
+          <a href="https://github.com/lamminhthien-org/liteclient/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        </div>
+      </div>
+
+      <p class="disclaimer">
+        <strong>Disclaimer:</strong> LiteClient is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Postman, Inc. <code>Postman</code> and <code>Postman CLI</code> are trademarks or registered trademarks of Postman, Inc.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    // Showcase tab switching
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        document.querySelectorAll('.showcase-panel').forEach((panel) => {
+          panel.classList.toggle('active', panel.id === `tab-${target}`);
+        });
+      });
+    });
+
+    // Copy buttons
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const el = document.getElementById(btn.dataset.copy);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent.trim());
+          const prev = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = prev), 1600);
+        } catch {
+          // ignore clipboard error
+        }
+      });
+    });
+
+    // Update hero version pill from CI-generated releases.json
+    fetch('releases.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.tag) {
+          const el = document.getElementById('hero-version-text');
+          if (el) el.textContent = `Latest ${data.tag} • Built with Tauri v2 + Rust`;
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

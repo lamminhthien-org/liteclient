@@ -1,0 +1,87 @@
+{
+  "app": "LiteClient",
+  "repo": "lamminhthien-org/liteclient",
+  "version": "1.7.4",
+  "tag": "v1.7.4",
+  "publishedAt": "2026-12-27T10:00:00.000Z",
+  "releaseUrl": "https://github.com/lamminhthien-org/liteclient/releases/tag/v1.7.4",
+  "homebrew": {
+    "tap": "lamminhthien-org/tap",
+    "macos": "brew install --cask liteclient",
+    "linux": "brew install liteclient"
+  },
+  "assets": [
+    {
+      "name": "LiteClient_1.7.4_aarch64.dmg",
+      "os": "macos",
+      "arch": "arm64",
+      "chipLabel": "Apple Silicon (M1 / M2 / M3 / M4)",
+      "format": "dmg",
+      "formatLabel": "macOS Disk Image (.dmg)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_aarch64.dmg"
+    },
+    {
+      "name": "LiteClient_1.7.4_x64.dmg",
+      "os": "macos",
+      "arch": "amd64",
+      "chipLabel": "Intel (x86_64)",
+      "format": "dmg",
+      "formatLabel": "macOS Disk Image (.dmg)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_x64.dmg"
+    },
+    {
+      "name": "LiteClient_1.7.4_x64-setup.exe",
+      "os": "windows",
+      "arch": "amd64",
+      "chipLabel": "x64 (x86_64)",
+      "format": "exe",
+      "formatLabel": "Windows Installer (.exe)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_x64-setup.exe"
+    },
+    {
+      "name": "LiteClient_1.7.4_arm64-setup.exe",
+      "os": "windows",
+      "arch": "arm64",
+      "chipLabel": "ARM64 (aarch64)",
+      "format": "exe",
+      "formatLabel": "Windows Installer (.exe)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_arm64-setup.exe"
+    },
+    {
+      "name": "LiteClient_1.7.4_amd64.AppImage",
+      "os": "linux",
+      "arch": "amd64",
+      "chipLabel": "x64 (x86_64)",
+      "format": "appimage",
+      "formatLabel": "Linux AppImage (.AppImage)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_amd64.AppImage"
+    },
+    {
+      "name": "LiteClient_1.7.4_aarch64.AppImage",
+      "os": "linux",
+      "arch": "arm64",
+      "chipLabel": "ARM64 (aarch64)",
+      "format": "appimage",
+      "formatLabel": "Linux AppImage (.AppImage)",
+      "primary": true,
+      "size": null,
+      "sha256": null,
+      "downloadUrl": "https://github.com/lamminhthien-org/liteclient/releases/download/v1.7.4/LiteClient_1.7.4_aarch64.AppImage"
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download LiteClient — macOS, Windows &amp; Linux</title>
+  <meta name="description" content="Download the latest CI-verified build of LiteClient for macOS (Apple Silicon & Intel), Windows (x64 & ARM64), and Linux (x64 & ARM64)." />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/icon.png" alt="LiteClient icon" />
+        <span>LiteClient</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="index.html#features">Features</a>
+        <a href="index.html#showcase">Showcase</a>
+        <a href="https://github.com/lamminhthien-org/liteclient/releases" target="_blank" rel="noopener">All Releases</a>
+        <a href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm" href="index.html">← Back to Overview</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="download-hero">
+      <div class="container">
+        <div class="pill">
+          <span class="dot"></span>
+          <span id="release-pill-text">Loading latest CI release…</span>
+        </div>
+        <h1>Download <span class="gradient-text">LiteClient</span></h1>
+        <p>
+          Every link below points directly to the latest successful CI build artifacts on GitHub Releases — automatically updated on every release for every OS and chip architecture.
+        </p>
+      </div>
+    </section>
+
+    <section style="padding-top: 8px;">
+      <div class="container">
+        <!-- Live release status bar -->
+        <div class="status-bar" id="release-status-bar">
+          <div>
+            <strong id="status-version">Version: —</strong>
+            <span id="status-date" style="margin-left: 12px;"></span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <span class="badge badge-green" id="status-source">CI Manifest</span>
+            <a id="status-release-link" href="https://github.com/lamminhthien-org/liteclient/releases/latest" target="_blank" rel="noopener" style="color: var(--accent-2); font-weight: 600;">
+              View Release Notes →
+            </a>
+          </div>
+        </div>
+
+        <!-- Auto-detected recommended download -->
+        <div class="recommended-card" id="recommended-card">
+          <div class="recommended-info">
+            <span class="badge badge-accent" id="recommended-badge">Recommended for your device</span>
+            <h2 id="recommended-title">Detecting your OS &amp; chip…</h2>
+            <p id="recommended-sub">Choose your platform below or use the recommended installer.</p>
+          </div>
+          <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+            <a class="btn btn-primary btn-lg" id="recommended-btn" href="https://github.com/lamminhthien-org/liteclient/releases/latest">
+              <span>⬇</span>
+              <span id="recommended-btn-label">Download Latest</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- OS & Chip cards -->
+        <div class="os-grid" id="os-grid">
+          <article class="os-card" data-os="macos">
+            <div class="os-card-head">
+              <div class="os-title">
+                <div class="os-icon" aria-hidden="true"></div>
+                <div>
+                  <h3>macOS</h3>
+                  <span>Apple Silicon &amp; Intel</span>
+                </div>
+              </div>
+              <span class="badge badge-blue">.dmg</span>
+            </div>
+            <div class="asset-list" id="assets-macos">
+              <div class="asset-row"><span class="asset-sub">Loading macOS builds…</span></div>
+            </div>
+          </article>
+
+          <article class="os-card" data-os="windows">
+            <div class="os-card-head">
+              <div class="os-title">
+                <div class="os-icon" aria-hidden="true">🪟</div>
+                <div>
+                  <h3>Windows</h3>
+                  <span>x64 &amp; ARM64</span>
+                </div>
+              </div>
+              <span class="badge badge-blue">.exe / .msi</span>
+            </div>
+            <div class="asset-list" id="assets-windows">
+              <div class="asset-row"><span class="asset-sub">Loading Windows builds…</span></div>
+            </div>
+          </article>
+
+          <article class="os-card" data-os="linux">
+            <div class="os-card-head">
+              <div class="os-title">
+                <div class="os-icon" aria-hidden="true">🐧</div>
+                <div>
+                  <h3>Linux</h3>
+                  <span>x64 &amp; ARM64</span>
+                </div>
+              </div>
+              <span class="badge badge-blue">.AppImage / .deb / .rpm</span>
+            </div>
+            <div class="asset-list" id="assets-linux">
+              <div class="asset-row"><span class="asset-sub">Loading Linux builds…</span></div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Homebrew section -->
+        <div class="os-card" style="margin-bottom: 36px;">
+          <div class="os-card-head">
+            <div class="os-title">
+              <div class="os-icon" aria-hidden="true">🍺</div>
+              <div>
+                <h3>Install via Homebrew</h3>
+                <span>Auto-updated by CI on every release</span>
+              </div>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
+            <div>
+              <div style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 6px;">macOS (Cask)</div>
+              <div class="cmd-box" style="width: 100%; justify-content: space-between;">
+                <code id="brew-mac">brew tap lamminhthien-org/tap &amp;&amp; brew install --cask liteclient</code>
+                <button class="copy-btn" type="button" data-copy="brew-mac">Copy</button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 6px;">Linux (Formula)</div>
+              <div class="cmd-box" style="width: 100%; justify-content: space-between;">
+                <code id="brew-linux">brew tap lamminhthien-org/tap &amp;&amp; brew install liteclient</code>
+                <button class="copy-btn" type="button" data-copy="brew-linux">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full CI Artifacts & SHA256 Table -->
+        <div style="margin-bottom: 16px;">
+          <h2 style="margin: 0 0 6px; font-size: 1.35rem;">All CI Build Artifacts &amp; Checksums</h2>
+          <p style="margin: 0; color: var(--text-muted); font-size: 0.92rem;">
+            Direct download links and SHA-256 verification hashes generated from the latest passing CI release workflow.
+          </p>
+        </div>
+
+        <div class="checksum-table-wrap">
+          <table class="checksum-table">
+            <thead>
+              <tr>
+                <th>OS</th>
+                <th>Chip / Arch</th>
+                <th>File</th>
+                <th>Size</th>
+                <th>SHA-256</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="artifacts-table-body">
+              <tr>
+                <td colspan="6" style="color: var(--text-dim);">Loading artifact list…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-inner">
+        <div class="brand">
+          <img src="assets/icon.png" alt="LiteClient icon" />
+          <span>LiteClient</span>
+        </div>
+        <div class="footer-links">
+          <a href="index.html">Home</a>
+          <a href="https://github.com/lamminhthien-org/liteclient" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/lamminhthien-org/liteclient/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/lamminhthien-org/liteclient/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">Changelog</a>
+        </div>
+      </div>
+      <p class="disclaimer">
+        <strong>Disclaimer:</strong> LiteClient is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Postman, Inc.
+      </p>
+    </div>
+  </footer>
+
+  <script src="download.js"></script>
+</body>
+</html>
