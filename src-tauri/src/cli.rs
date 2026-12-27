@@ -434,18 +434,73 @@ pub async fn get_cli_status() -> CliStatus {
     }
 }
 
+fn parse_json_lenient<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, CliError> {
+    let trimmed = raw.trim();
+    if let Ok(parsed) = serde_json::from_str::<T>(trimmed) {
+        return Ok(parsed);
+    }
+    let start = trimmed
+        .find(|c| c == '{' || c == '[')
+        .ok_or_else(|| CliError::ParseFailed("No JSON payload found in CLI output".to_string()))?;
+    let mut de = serde_json::Deserializer::from_str(&trimmed[start..]);
+    T::deserialize(&mut de).map_err(|e| CliError::ParseFailed(e.to_string()))
+}
+
+fn check_workspace_push_output(raw: &str) -> Result<(), CliError> {
+    let Ok(val) = parse_json_lenient::<Value>(raw) else {
+        return Ok(());
+    };
+    let failed = val
+        .get("counts")
+        .and_then(|c| c.get("failed"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let blocked = val
+        .get("counts")
+        .and_then(|c| c.get("blocked"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if failed > 0 || blocked > 0 {
+        let mut details: Vec<String> = Vec::new();
+        if let Some(entities) = val.get("entities").and_then(|e| e.as_array()) {
+            for ent in entities {
+                let res = ent.get("result").and_then(|r| r.as_str()).unwrap_or("");
+                if res == "failed" || res == "blocked" {
+                    let name = ent.get("name").and_then(|n| n.as_str()).unwrap_or("entity");
+                    let reason = ent
+                        .get("error")
+                        .or_else(|| ent.get("message"))
+                        .or_else(|| ent.get("reason"))
+                        .and_then(|m| m.as_str())
+                        .unwrap_or(res);
+                    details.push(format!("{name}: {reason}"));
+                }
+            }
+        }
+        let msg = if details.is_empty() {
+            format!("Postman CLI push reported failed={failed}, blocked={blocked}")
+        } else {
+            format!("Postman CLI push failed: {}", details.join("; "))
+        };
+        return Err(CliError::CommandFailed {
+            status: 1,
+            stderr: msg,
+        });
+    }
+    Ok(())
+}
+
 pub fn parse_workspaces_json(raw: &str) -> Result<Vec<WorkspaceSummary>, CliError> {
-    let envelope: WorkspaceListEnvelope =
-        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    let envelope: WorkspaceListEnvelope = parse_json_lenient(raw)?;
     Ok(envelope.workspaces)
 }
 
 pub fn parse_collections_json(raw: &str) -> Result<Vec<CollectionSummary>, CliError> {
-    serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))
+    parse_json_lenient(raw)
 }
 
 pub fn parse_collection_detail_json(raw: &str) -> Result<CollectionDetail, CliError> {
-    serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))
+    parse_json_lenient(raw)
 }
 
 pub async fn list_workspaces() -> Result<Vec<WorkspaceSummary>, CliError> {
@@ -478,11 +533,10 @@ pub async fn get_collection(collection_id: &str) -> Result<CollectionDetail, Cli
 }
 
 pub fn parse_environments_json(raw: &str) -> Result<Vec<EnvironmentSummary>, CliError> {
-    if let Ok(list) = serde_json::from_str::<Vec<EnvironmentSummary>>(raw) {
+    if let Ok(list) = parse_json_lenient::<Vec<EnvironmentSummary>>(raw) {
         return Ok(list);
     }
-    let val: Value =
-        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    let val: Value = parse_json_lenient(raw)?;
     if let Some(arr) = val.get("environments") {
         return serde_json::from_value::<Vec<EnvironmentSummary>>(arr.clone())
             .map_err(|e| CliError::ParseFailed(e.to_string()));
@@ -493,8 +547,7 @@ pub fn parse_environments_json(raw: &str) -> Result<Vec<EnvironmentSummary>, Cli
 }
 
 pub fn parse_environment_detail_json(raw: &str) -> Result<EnvironmentDetail, CliError> {
-    let val: Value =
-        serde_json::from_str(raw).map_err(|e| CliError::ParseFailed(e.to_string()))?;
+    let val: Value = parse_json_lenient(raw)?;
     let target = val.get("environment").cloned().unwrap_or(val);
     serde_json::from_value::<EnvironmentDetail>(target)
         .map_err(|e| CliError::ParseFailed(e.to_string()))
@@ -713,7 +766,11 @@ pub fn write_local_sync_workspace_files(
             if let Some(scripts) = &item.scripts {
                 if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
                     req_obj.insert("scripts".to_string(), norm);
+                } else {
+                    req_obj.insert("scripts".to_string(), Value::Array(Vec::new()));
                 }
+            } else {
+                req_obj.insert("scripts".to_string(), Value::Array(Vec::new()));
             }
             if let Some(examples) = &item.examples {
                 if !examples.is_null() {
@@ -749,7 +806,6 @@ pub fn write_local_sync_workspace_files(
                 })
                 .collect();
             let env_json = serde_json::json!({
-                "$kind": "environment",
                 "name": env.name,
                 "values": values
             });
@@ -910,7 +966,11 @@ fn write_collection_items_recursive(parent_dir: &Path, items: &[CollectionItem])
             if let Some(scripts) = &item.scripts {
                 if let Some(norm) = normalize_scripts_for_v3_yaml(scripts) {
                     req_obj.insert("scripts".to_string(), norm);
+                } else {
+                    req_obj.insert("scripts".to_string(), Value::Array(Vec::new()));
                 }
+            } else {
+                req_obj.insert("scripts".to_string(), Value::Array(Vec::new()));
             }
             if let Some(examples) = &item.examples {
                 if !examples.is_null() {
@@ -1042,6 +1102,7 @@ pub async fn update_collection(
             Some(&staging_dir),
         )
         .await?;
+        check_workspace_push_output(&out)?;
 
         Ok(UpdateCollectionResult {
             workspace_id: ws_id,
@@ -1097,7 +1158,6 @@ pub fn write_update_environment_workspace_files(
         })
         .collect();
     let env_json = serde_json::json!({
-        "$kind": "environment",
         "name": env.name,
         "values": values
     });
@@ -1136,6 +1196,7 @@ pub async fn update_environment(
             Some(&staging_dir),
         )
         .await?;
+        check_workspace_push_output(&out)?;
 
         Ok(UpdateEnvironmentResult {
             workspace_id: ws_id,
@@ -1801,7 +1862,7 @@ mod tests {
         let env_text = fs::read_to_string(dir.join("postman/environments/Staging.environment.yaml"))
             .expect("read environment yaml");
         let parsed: Value = serde_json::from_str(&env_text).expect("valid json");
-        assert_eq!(parsed["$kind"], "environment");
+        assert!(parsed.get("$kind").is_none(), "environment yaml must not include unrecognized $kind");
         assert_eq!(parsed["name"], "Staging");
         let values = parsed["values"].as_array().expect("values array");
         assert_eq!(values.len(), 2);
@@ -1812,6 +1873,22 @@ mod tests {
         assert_eq!(values[1]["value"], "secret-123");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_json_with_trailing_cli_notice_and_detects_push_failures() {
+        let with_notice = r#"[{"id":"c1","name":"Col 1"}]
+Update available: 1.103.0"#;
+        let cols = parse_collections_json(with_notice).expect("lenient parse should ignore trailing notice");
+        assert_eq!(cols.len(), 1);
+        assert_eq!(cols[0].id, "c1");
+
+        let failed_push = r#"{"counts":{"updated":0,"failed":1,"blocked":0},"entities":[{"name":"Staging","result":"failed","error":"invalid schema"}]}"#;
+        let err = check_workspace_push_output(failed_push).expect_err("should fail when counts.failed > 0");
+        assert!(err.to_string().contains("Staging: invalid schema"));
+
+        let ok_push = r#"{"counts":{"updated":1,"failed":0,"blocked":0},"entities":[{"name":"Staging","result":"updated"}]}"#;
+        check_workspace_push_output(ok_push).expect("should succeed when counts.failed == 0");
     }
 
     #[tokio::test]

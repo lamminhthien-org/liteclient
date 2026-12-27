@@ -1,8 +1,21 @@
-# LiteClient v1.7.1 Release Notes
+# LiteClient v1.7.4 Release Notes
 
-Release **v1.7.1** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.7.4** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.7.1
+## What's New in v1.7.4
+
+- **Postman Cloud Environment Variable Sync Fixes (`src-tauri/src/cli.rs`, `frontend/app.js`)**:
+  - Removed unrecognized `"$kind": "environment"` from staged `.environment.yaml` files so `postman workspace lint` and `postman workspace push` run cleanly without warnings.
+  - Serialized concurrent cloud environment pushes per environment ID, prevented stale cache/reload fetches from overwriting pending local edits, and surfaced push errors to the user instead of failing silently.
+  - Fixed active cloud environment lookup in `getActiveEnvVars()` and Collection Runner CLI/CI snippets (`renderRunnerSnippets`) to use `getActiveEnv()`.
+- **Before/After Script Cloud Sync & CLI JSON Parsing Fixes (`src-tauri/src/cli.rs`, `frontend/app.js`)**:
+  - Synced active request tab scripts directly from the Before/After editors in `saveRequestTab` before serializing for cloud push.
+  - Always wrote `"scripts": []` when clearing scripts on a request so removed scripts also clear on Postman Cloud.
+  - Added lenient JSON parsing (`parse_json_lenient`) to ignore trailing CLI update notices/warnings, and validated `postman workspace push --yes --json` output (`counts.failed` / `counts.blocked`) in both `update_environment` and `update_collection`.
+- **Verification**:
+  - Verified with **159/159** JS tests, **40/40** Rust unit tests, and live Postman Cloud E2E round-trip test passing.
+
+## Previous Release (v1.7.1)
 
 - **Disable Native WebView "Reload" Context Menu (`frontend/app.js`)**:
   - Suppressed the default browser/WebView right-click menu ("Reload") across the desktop UI while preserving custom collection/request context menus and native edit/copy menus on editable inputs, textareas, and selected text.

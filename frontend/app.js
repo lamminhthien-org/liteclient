@@ -1660,6 +1660,10 @@
       renderEnvVars();
       return;
     }
+    if (cloudEnvSyncTimers.has(envId) || cloudEnvSyncInFlight.has(envId)) {
+      renderEnvVars();
+      return;
+    }
     const summary = state.cloudEnvironments.find((e) => e.id === envId);
     try {
       const detail = await inFlight.run(`env:${envId}`, () =>
@@ -2541,7 +2545,42 @@
   }
 
   const cloudEnvSyncTimers = new Map();
+  const cloudEnvSyncInFlight = new Set();
+  const cloudEnvSyncPending = new Map();
   const cloudColVarsSyncTimers = new Map();
+
+  async function flushCloudEnvironmentSync(envId, workspaceId) {
+    if (cloudEnvSyncInFlight.has(envId)) {
+      cloudEnvSyncPending.set(envId, workspaceId);
+      return;
+    }
+    cloudEnvSyncInFlight.add(envId);
+    try {
+      const latest = state.cloudEnvDetails.get(envId);
+      if (!latest || !latest.isCloud) return;
+      await invoke("update_environment", {
+        payload: {
+          workspaceId,
+          environmentId: envId,
+          environment: {
+            name: latest.name || "Cloud Environment",
+            vars: latest.vars || {},
+          },
+        },
+      });
+    } catch (err) {
+      console.error("Failed to sync environment variables to Postman Cloud:", err);
+      const envName = state.cloudEnvDetails.get(envId)?.name || "Cloud Environment";
+      window.alert(`Failed to sync environment "${envName}" to Postman Cloud:\n${err}`);
+    } finally {
+      cloudEnvSyncInFlight.delete(envId);
+      if (cloudEnvSyncPending.has(envId)) {
+        const nextWs = cloudEnvSyncPending.get(envId);
+        cloudEnvSyncPending.delete(envId);
+        flushCloudEnvironmentSync(envId, nextWs);
+      }
+    }
+  }
 
   function scheduleCloudEnvironmentSync(env) {
     if (!env || !env.isCloud || !env.id || !isCloudWorkspaceActive() || !invoke) return;
@@ -2556,23 +2595,9 @@
     if (existing) clearTimeout(existing);
     cloudEnvSyncTimers.set(
       envId,
-      setTimeout(async () => {
+      setTimeout(() => {
         cloudEnvSyncTimers.delete(envId);
-        try {
-          const latest = state.cloudEnvDetails.get(envId) || env;
-          await invoke("update_environment", {
-            payload: {
-              workspaceId,
-              environmentId: envId,
-              environment: {
-                name: latest.name || "Cloud Environment",
-                vars: latest.vars || {},
-              },
-            },
-          });
-        } catch (err) {
-          console.error("Failed to sync environment variables to Postman Cloud:", err);
-        }
+        flushCloudEnvironmentSync(envId, workspaceId);
       }, 600)
     );
   }
@@ -4392,7 +4417,7 @@
         return list;
       },
       getActiveEnvVars() {
-        const env = state.environments?.[state.activeEnvKey];
+        const env = getActiveEnv();
         return env && env.vars ? { ...env.vars } : {};
       },
       async sendRequest({ method, url, headers = {}, body = null }) {
@@ -4592,6 +4617,12 @@
     const isActive = tab.id === state.activeTabId;
     const method = isActive ? els.reqMethod.value : tab.method;
     const url = (isActive ? els.reqUrl.value : tab.url || "").trim();
+    if (isActive) {
+      tab.scripts = {
+        beforeRequest: els.reqScriptBefore?.value || "",
+        afterResponse: els.reqScriptAfter?.value || "",
+      };
+    }
 
     const bodyState = ensureTabBody(tab);
     let serializedBody = null;
@@ -7963,7 +7994,7 @@
     if (!collectionOps || !colObj) return;
     const cliEl = document.getElementById("runner-cli-preview");
     const ciEl = document.getElementById("runner-cicd-preview");
-    const envName = state.environments?.[state.activeEnvKey]?.name || "";
+    const envName = getActiveEnv()?.name || "";
     const iterations = Math.max(1, Number(document.getElementById("runner-iterations-input")?.value) || 1);
     const delayEnabled = Boolean(document.getElementById("runner-opt-delay-enabled")?.checked);
     const delayMs = delayEnabled ? Math.max(0, Number(document.getElementById("runner-opt-delay-ms")?.value) || 0) : 0;
