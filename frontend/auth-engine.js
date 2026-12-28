@@ -1,11 +1,40 @@
-((root, factory) => {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.AuthEngine = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, () => {
-  const AUTH_TYPES = [
+/* Generated from frontend/engines/auth-engine/ — run `npm run build:engines` to rebuild. */
+((root) => {
+var __EngineExport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // frontend/engines/auth-engine/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    AUTH_TYPES: () => AUTH_TYPES,
+    applyAuthToRequest: () => applyAuthToRequest,
+    createEmptyAuthState: () => createEmptyAuthState,
+    getAuthTypeMeta: () => getAuthTypeMeta,
+    hasActiveAuth: () => hasActiveAuth,
+    parsePostmanAuth: () => parsePostmanAuth,
+    resolveEffectiveAuth: () => resolveEffectiveAuth,
+    serializePostmanAuth: () => serializePostmanAuth,
+    signJwtHmac: () => signJwtHmac
+  });
+
+  // frontend/engines/auth-engine/constants.js
+  var AUTH_TYPES = [
     {
       id: "inherit",
       label: "Inherit auth from parent",
@@ -13,7 +42,7 @@
       requestOnly: true,
       icon: "inherit",
       description: "This request is using the authorization helper from its parent collection.",
-      fields: [],
+      fields: []
     },
     {
       id: "apikey",
@@ -31,10 +60,10 @@
           defaultValue: "header",
           options: [
             { value: "header", label: "Header" },
-            { value: "query", label: "Query Params" },
-          ],
-        },
-      ],
+            { value: "query", label: "Query Params" }
+          ]
+        }
+      ]
     },
     {
       id: "basic",
@@ -44,8 +73,8 @@
       description: "Encode username and password in Base64 and send in the Authorization header.",
       fields: [
         { key: "username", label: "Username", type: "text", placeholder: "{{username}}" },
-        { key: "password", label: "Password", type: "password", placeholder: "{{password}}" },
-      ],
+        { key: "password", label: "Password", type: "password", placeholder: "{{password}}" }
+      ]
     },
     {
       id: "bearer",
@@ -54,8 +83,8 @@
       icon: "bearer",
       description: "Send a bearer token in the Authorization header as Bearer <token>.",
       fields: [
-        { key: "token", label: "Token", type: "password", placeholder: "{{authToken}}" },
-      ],
+        { key: "token", label: "Token", type: "password", placeholder: "{{authToken}}" }
+      ]
     },
     {
       id: "digest",
@@ -77,14 +106,14 @@
             { value: "MD5", label: "MD5" },
             { value: "MD5-sess", label: "MD5-sess" },
             { value: "SHA-256", label: "SHA-256" },
-            { value: "SHA-256-sess", label: "SHA-256-sess" },
-          ],
+            { value: "SHA-256-sess", label: "SHA-256-sess" }
+          ]
         },
         { key: "qop", label: "qop", type: "text", placeholder: "auth" },
         { key: "nc", label: "Nonce Count", type: "text", placeholder: "00000001" },
         { key: "cnonce", label: "Client Nonce", type: "text", placeholder: "Client Nonce" },
-        { key: "opaque", label: "Opaque", type: "text", placeholder: "Opaque" },
-      ],
+        { key: "opaque", label: "Opaque", type: "text", placeholder: "Opaque" }
+      ]
     },
     {
       id: "hawk",
@@ -102,10 +131,10 @@
           defaultValue: "sha256",
           options: [
             { value: "sha256", label: "sha256" },
-            { value: "sha1", label: "sha1" },
-          ],
-        },
-      ],
+            { value: "sha1", label: "sha1" }
+          ]
+        }
+      ]
     },
     {
       id: "jwt",
@@ -121,8 +150,8 @@
           defaultValue: "header",
           options: [
             { value: "header", label: "Request Header" },
-            { value: "query", label: "Query Param" },
-          ],
+            { value: "query", label: "Query Param" }
+          ]
         },
         {
           key: "algorithm",
@@ -132,14 +161,14 @@
           options: [
             { value: "HS256", label: "HS256" },
             { value: "HS384", label: "HS384" },
-            { value: "HS512", label: "HS512" },
-          ],
+            { value: "HS512", label: "HS512" }
+          ]
         },
         { key: "secret", label: "Secret", type: "password", placeholder: "{{jwtSecret}}" },
         { key: "payload", label: "Payload (JSON)", type: "textarea", placeholder: '{"sub": "1234567890", "name": "John Doe"}' },
         { key: "headerPrefix", label: "Request Header Prefix", type: "text", defaultValue: "Bearer", placeholder: "Bearer" },
-        { key: "queryParamKey", label: "Query Param Key", type: "text", defaultValue: "token", placeholder: "token" },
-      ],
+        { key: "queryParamKey", label: "Query Param Key", type: "text", defaultValue: "token", placeholder: "token" }
+      ]
     },
     {
       id: "oauth1",
@@ -160,10 +189,10 @@
           options: [
             { value: "HMAC-SHA1", label: "HMAC-SHA1" },
             { value: "HMAC-SHA256", label: "HMAC-SHA256" },
-            { value: "PLAINTEXT", label: "PLAINTEXT" },
-          ],
-        },
-      ],
+            { value: "PLAINTEXT", label: "PLAINTEXT" }
+          ]
+        }
+      ]
     },
     {
       id: "oauth2",
@@ -181,10 +210,10 @@
           defaultValue: "header",
           options: [
             { value: "header", label: "Request Headers" },
-            { value: "query", label: "Request URL" },
-          ],
-        },
-      ],
+            { value: "query", label: "Request URL" }
+          ]
+        }
+      ]
     },
     {
       id: "edgegrid",
@@ -195,8 +224,8 @@
       fields: [
         { key: "accessToken", label: "Access Token", type: "password", placeholder: "Access Token" },
         { key: "clientToken", label: "Client Token", type: "text", placeholder: "Client Token" },
-        { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "Client Secret" },
-      ],
+        { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "Client Secret" }
+      ]
     },
     {
       id: "asap",
@@ -208,8 +237,8 @@
         { key: "iss", label: "Issuer (iss)", type: "text", placeholder: "Issuer" },
         { key: "kid", label: "Key ID (kid)", type: "text", placeholder: "Key ID" },
         { key: "aud", label: "Audience (aud)", type: "text", placeholder: "Audience" },
-        { key: "privateKey", label: "Private Key", type: "textarea", placeholder: "-----BEGIN PRIVATE KEY-----" },
-      ],
+        { key: "privateKey", label: "Private Key", type: "textarea", placeholder: "-----BEGIN PRIVATE KEY-----" }
+      ]
     },
     {
       id: "awsv4",
@@ -222,8 +251,8 @@
         { key: "secretKey", label: "SecretKey", type: "password", placeholder: "{{awsSecretKey}}" },
         { key: "region", label: "AWS Region", type: "text", placeholder: "us-east-1" },
         { key: "service", label: "Service Name", type: "text", placeholder: "execute-api" },
-        { key: "sessionToken", label: "Session Token", type: "password", placeholder: "Optional session token" },
-      ],
+        { key: "sessionToken", label: "Session Token", type: "password", placeholder: "Optional session token" }
+      ]
     },
     {
       id: "ntlm",
@@ -235,8 +264,8 @@
         { key: "username", label: "Username", type: "text", placeholder: "Username" },
         { key: "password", label: "Password", type: "password", placeholder: "Password" },
         { key: "domain", label: "Domain", type: "text", placeholder: "Domain" },
-        { key: "workstation", label: "Workstation", type: "text", placeholder: "Workstation" },
-      ],
+        { key: "workstation", label: "Workstation", type: "text", placeholder: "Workstation" }
+      ]
     },
     {
       id: "noauth",
@@ -244,23 +273,19 @@
       group: "none",
       icon: "noauth",
       description: "This request does not use any authorization.",
-      fields: [],
-    },
+      fields: []
+    }
   ];
-
-  const AUTH_TYPE_MAP = new Map(AUTH_TYPES.map((t) => [t.id, t]));
-
+  var AUTH_TYPE_MAP = new Map(AUTH_TYPES.map((t) => [t.id, t]));
   function getAuthTypeMeta(typeId) {
     return AUTH_TYPE_MAP.get(typeId) || AUTH_TYPE_MAP.get("noauth");
   }
-
   function createEmptyAuthState(defaultType = "inherit") {
     return {
       type: AUTH_TYPE_MAP.has(defaultType) ? defaultType : "noauth",
-      config: {},
+      config: {}
     };
   }
-
   function extractParamsFromRaw(rawSection) {
     const out = {};
     if (!rawSection) return out;
@@ -280,52 +305,37 @@
     return out;
   }
 
-  /**
-   * Parses Postman V2.1 or V3 auth objects into normalized { type, config }.
-   * If rawAuth is null/undefined, returns defaultType ("inherit" for requests, "noauth" for collections).
-   */
+  // frontend/engines/auth-engine/parser.js
   function parsePostmanAuth(rawAuth, defaultType = "inherit") {
     if (!rawAuth || typeof rawAuth !== "object") {
       return createEmptyAuthState(defaultType);
     }
-
     const rawType = String(rawAuth.type || "").trim().toLowerCase();
     if (!rawType) {
       return createEmptyAuthState(defaultType);
     }
-
     const type = AUTH_TYPE_MAP.has(rawType) ? rawType : "noauth";
     if (type === "noauth" || type === "inherit") {
       return { type, config: {} };
     }
-
-    // Postman V2.1 stores fields under rawAuth[type] (array of {key, value} or object).
-    // Postman V3 may store fields under rawAuth.credentials, rawAuth[type], or flat on rawAuth.
     let config = {};
-    if (rawAuth[type] !== undefined) {
+    if (rawAuth[type] !== void 0) {
       config = extractParamsFromRaw(rawAuth[type]);
-    } else if (rawAuth.credentials !== undefined) {
+    } else if (rawAuth.credentials !== void 0) {
       config = extractParamsFromRaw(rawAuth.credentials);
-    } else if (rawAuth.config !== undefined) {
+    } else if (rawAuth.config !== void 0) {
       config = extractParamsFromRaw(rawAuth.config);
     } else {
       config = extractParamsFromRaw(rawAuth);
     }
-
-    // Apply field defaults where missing
     const meta = getAuthTypeMeta(type);
     for (const f of meta.fields) {
-      if (config[f.key] === undefined && f.defaultValue !== undefined) {
+      if (config[f.key] === void 0 && f.defaultValue !== void 0) {
         config[f.key] = f.defaultValue;
       }
     }
-
     return { type, config };
   }
-
-  /**
-   * Serializes normalized { type, config } to Postman-compatible auth object (or null for inherit).
-   */
   function serializePostmanAuth(authState) {
     if (!authState || !authState.type || authState.type === "inherit") {
       return null;
@@ -337,43 +347,35 @@
     const entries = {};
     for (const f of meta.fields) {
       const val = authState.config?.[f.key];
-      if (val !== undefined && val !== "") {
+      if (val !== void 0 && val !== "") {
         entries[f.key] = val;
       }
     }
     return {
       type: authState.type,
-      [authState.type]: entries,
+      [authState.type]: entries
     };
   }
-
-  /**
-   * Resolves effective auth for a request, following "inherit" to parent collection auth.
-   */
   function resolveEffectiveAuth(requestAuth, collectionAuth) {
     const req = requestAuth && requestAuth.type ? requestAuth : createEmptyAuthState("inherit");
     if (req.type === "inherit") {
-      const col = collectionAuth && collectionAuth.type && collectionAuth.type !== "inherit"
-        ? collectionAuth
-        : createEmptyAuthState("noauth");
+      const col = collectionAuth && collectionAuth.type && collectionAuth.type !== "inherit" ? collectionAuth : createEmptyAuthState("noauth");
       return {
         type: col.type,
-        config: { ...(col.config || {}) },
-        inherited: true,
+        config: { ...col.config || {} },
+        inherited: true
       };
     }
     return {
       type: req.type,
-      config: { ...(req.config || {}) },
-      inherited: false,
+      config: { ...req.config || {} },
+      inherited: false
     };
   }
-
   function hasActiveAuth(requestAuth, collectionAuth) {
     const resolved = resolveEffectiveAuth(requestAuth, collectionAuth);
     return resolved.type !== "noauth" && resolved.type !== "inherit";
   }
-
   function encodeBase64Utf8(str) {
     if (typeof Buffer !== "undefined") {
       return Buffer.from(str, "utf8").toString("base64");
@@ -385,7 +387,6 @@
     }
     return btoa(binary);
   }
-
   function base64UrlEncodeBytes(bytes) {
     let b64;
     if (typeof Buffer !== "undefined") {
@@ -399,11 +400,9 @@
     }
     return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   }
-
   function base64UrlEncodeStr(str) {
     return base64UrlEncodeBytes(new TextEncoder().encode(str));
   }
-
   async function signJwtHmac(algorithm, secret, payloadStr) {
     const alg = ["HS256", "HS384", "HS512"].includes(algorithm) ? algorithm : "HS256";
     const hashName = alg === "HS384" ? "SHA-384" : alg === "HS512" ? "SHA-512" : "SHA-256";
@@ -418,7 +417,6 @@
     const headerB64 = base64UrlEncodeStr(JSON.stringify({ alg, typ: "JWT" }));
     const payloadB64 = base64UrlEncodeStr(JSON.stringify(payloadObj));
     const signingInput = `${headerB64}.${payloadB64}`;
-
     const subtle = typeof crypto !== "undefined" && crypto.subtle ? crypto.subtle : null;
     if (!subtle) {
       throw new Error("Web Crypto API not available for JWT signing");
@@ -433,50 +431,39 @@
     const sig = await subtle.sign("HMAC", key, new TextEncoder().encode(signingInput));
     return `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sig))}`;
   }
-
   function appendQueryParam(url, key, value) {
     if (!key) return url;
     const encoded = `${encodeURIComponent(key)}=${encodeURIComponent(value ?? "")}`;
     const hashIdx = url.indexOf("#");
     const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
     const hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
-    const sep = base.includes("?") ? (base.endsWith("?") || base.endsWith("&") ? "" : "&") : "?";
+    const sep = base.includes("?") ? base.endsWith("?") || base.endsWith("&") ? "" : "&" : "?";
     return `${base}${sep}${encoded}${hash}`;
   }
-
   function hasHeaderCaseInsensitive(headersObj, headerName) {
     const target = headerName.toLowerCase();
     return Object.keys(headersObj || {}).some((k) => k.toLowerCase() === target);
   }
-
-  /**
-   * Applies resolved auth to request URL and headers (does not overwrite explicit user headers).
-   * Returns { url, headers, notes }.
-   */
   async function applyAuthToRequest({
     url,
     headers = {},
     auth,
     collectionAuth = null,
     vars = {},
-    interpolate = null,
+    interpolate = null
   }) {
     const resolved = resolveEffectiveAuth(auth, collectionAuth);
     const nextHeaders = { ...headers };
     let nextUrl = String(url || "");
     const notes = [];
-
     if (resolved.type === "noauth" || resolved.type === "inherit") {
       return { url: nextUrl, headers: nextHeaders, notes, appliedType: "noauth" };
     }
-
     const interp = (val) => {
       const s = String(val ?? "");
       return interpolate ? interpolate(s, vars) : s;
     };
-
     const cfg = resolved.config || {};
-
     if (resolved.type === "bearer") {
       const token = interp(cfg.token || "").trim();
       if (token && !hasHeaderCaseInsensitive(nextHeaders, "authorization")) {
@@ -531,25 +518,19 @@
       const meta = getAuthTypeMeta(resolved.type);
       notes.push(`${meta.label} credentials saved; automatic request signing for ${meta.label} is not yet implemented.`);
     }
-
     return {
       url: nextUrl,
       headers: nextHeaders,
       notes,
       appliedType: resolved.type,
-      inherited: resolved.inherited,
+      inherited: resolved.inherited
     };
   }
-
-  return {
-    AUTH_TYPES,
-    getAuthTypeMeta,
-    createEmptyAuthState,
-    parsePostmanAuth,
-    serializePostmanAuth,
-    resolveEffectiveAuth,
-    hasActiveAuth,
-    applyAuthToRequest,
-    signJwtHmac,
-  };
-});
+  return __toCommonJS(index_exports);
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = __EngineExport;
+} else {
+  root.AuthEngine = __EngineExport;
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);

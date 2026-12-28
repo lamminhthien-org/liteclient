@@ -1,31 +1,60 @@
-(function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.CurlParser = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const VALID_METHODS = new Set([
+/* Generated from frontend/engines/curl-parser/ — run `npm run build:engines` to rebuild. */
+((root) => {
+var __EngineExport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // frontend/engines/curl-parser/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    isCurlCommand: () => isCurlCommand,
+    parseCurlCommand: () => parseCurlCommand,
+    tokenizeShellCommand: () => tokenizeShellCommand
+  });
+
+  // frontend/engines/curl-parser/tokenizer.js
+  var VALID_METHODS = /* @__PURE__ */ new Set([
     "GET",
     "POST",
     "PUT",
     "PATCH",
     "DELETE",
     "HEAD",
-    "OPTIONS",
+    "OPTIONS"
   ]);
-
-  // Flags that consume a following argument which we don't map to request fields
-  const IGNORED_FLAGS_WITH_VALUE = new Set([
-    "-o", "--output",
-    "-m", "--max-time",
+  var IGNORED_FLAGS_WITH_VALUE = /* @__PURE__ */ new Set([
+    "-o",
+    "--output",
+    "-m",
+    "--max-time",
     "--connect-timeout",
-    "-x", "--proxy",
-    "-U", "--proxy-user",
-    "-c", "--cookie-jar",
-    "-w", "--write-out",
-    "-r", "--range",
-    "-E", "--cert",
+    "-x",
+    "--proxy",
+    "-U",
+    "--proxy-user",
+    "-c",
+    "--cookie-jar",
+    "-w",
+    "--write-out",
+    "-r",
+    "--range",
+    "-E",
+    "--cert",
     "--key",
     "--cacert",
     "--capath",
@@ -39,65 +68,68 @@
     "--retry-max-time",
     "--unix-socket",
     "--abstract-unix-socket",
-    "-K", "--config",
-    "-D", "--dump-header",
-    "-T", "--upload-file",
-    "--oauth2-bearer",
+    "-K",
+    "--config",
+    "-D",
+    "--dump-header",
+    "-T",
+    "--upload-file",
+    "--oauth2-bearer"
   ]);
-
   function isCurlCommand(text) {
     if (typeof text !== "string") return false;
     const trimmed = text.trim();
     return /^curl(?:\.exe)?(?:\s|$)/i.test(trimmed);
   }
-
   function decodeAnsiCString(str) {
     return str.replace(
       /\\([abefnrtv\\'"?]|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|[0-7]{1,3})/g,
       (_, esc) => {
         switch (esc[0]) {
-          case "a": return "\x07";
-          case "b": return "\b";
-          case "e": return "\x1b";
-          case "f": return "\f";
-          case "n": return "\n";
-          case "r": return "\r";
-          case "t": return "\t";
-          case "v": return "\v";
-          case "\\": return "\\";
-          case "'": return "'";
-          case '"': return '"';
-          case "?": return "?";
-          case "x": return String.fromCharCode(parseInt(esc.slice(1), 16));
-          case "u": return String.fromCharCode(parseInt(esc.slice(1), 16));
-          default: return String.fromCharCode(parseInt(esc, 8));
+          case "a":
+            return "\x07";
+          case "b":
+            return "\b";
+          case "e":
+            return "\x1B";
+          case "f":
+            return "\f";
+          case "n":
+            return "\n";
+          case "r":
+            return "\r";
+          case "t":
+            return "	";
+          case "v":
+            return "\v";
+          case "\\":
+            return "\\";
+          case "'":
+            return "'";
+          case '"':
+            return '"';
+          case "?":
+            return "?";
+          case "x":
+            return String.fromCharCode(parseInt(esc.slice(1), 16));
+          case "u":
+            return String.fromCharCode(parseInt(esc.slice(1), 16));
+          default:
+            return String.fromCharCode(parseInt(esc, 8));
         }
       }
     );
   }
-
-  /**
-   * Tokenize a shell command string into an array of arguments.
-   * Supports bash/zsh, Windows cmd (^ line continuation), and PowerShell (` line continuation).
-   */
   function tokenizeShellCommand(input) {
     if (typeof input !== "string") return [];
-    // Normalize line continuations: \<newline>, ^<newline>, `<newline>
-    const normalized = input
-      .replace(/\\\r?\n/g, " ")
-      .replace(/\^\r?\n/g, " ")
-      .replace(/`\r?\n/g, " ");
-
+    const normalized = input.replace(/\\\r?\n/g, " ").replace(/\^\r?\n/g, " ").replace(/`\r?\n/g, " ");
     const tokens = [];
     let current = "";
     let inToken = false;
     let i = 0;
     const len = normalized.length;
-
     while (i < len) {
       const ch = normalized[i];
-
-      // Whitespace outside quotes splits tokens
       if (/\s/.test(ch)) {
         if (inToken) {
           tokens.push(current);
@@ -107,8 +139,6 @@
         i++;
         continue;
       }
-
-      // ANSI-C quoting: $'...'
       if (ch === "$" && normalized[i + 1] === "'") {
         inToken = true;
         i += 2;
@@ -128,8 +158,6 @@
         current += decodeAnsiCString(buf);
         continue;
       }
-
-      // Single-quoted string: '...'
       if (ch === "'") {
         inToken = true;
         i++;
@@ -140,8 +168,6 @@
         if (i < len && normalized[i] === "'") i++;
         continue;
       }
-
-      // Double-quoted string: "..."
       if (ch === '"') {
         inToken = true;
         i++;
@@ -160,27 +186,21 @@
         if (i < len && normalized[i] === '"') i++;
         continue;
       }
-
-      // Backslash escape outside quotes
       if (ch === "\\" && i + 1 < len) {
         inToken = true;
         current += normalized[i + 1];
         i += 2;
         continue;
       }
-
       inToken = true;
       current += ch;
       i++;
     }
-
     if (inToken) {
       tokens.push(current);
     }
-
     return tokens;
   }
-
   function decodeBase64Utf8(b64) {
     try {
       if (typeof atob === "function") {
@@ -194,7 +214,6 @@
     }
     return null;
   }
-
   function detectRawFormat(contentType, bodyText) {
     const ct = String(contentType || "").toLowerCase();
     if (ct.includes("json")) return "json";
@@ -202,22 +221,16 @@
     if (ct.includes("html")) return "html";
     if (ct.includes("javascript")) return "javascript";
     if (ct.includes("text/plain")) return "text";
-
     const trimmed = String(bodyText || "").trim();
-    if (
-      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-      (trimmed.startsWith("[") && trimmed.endsWith("]"))
-    ) {
+    if (trimmed.startsWith("{") && trimmed.endsWith("}") || trimmed.startsWith("[") && trimmed.endsWith("]")) {
       try {
         JSON.parse(trimmed);
         return "json";
       } catch {
-        // Not valid JSON
       }
     }
     return "text";
   }
-
   function parseFormField(rawSpec, isFormString) {
     const eqIdx = rawSpec.indexOf("=");
     if (eqIdx === -1) {
@@ -225,32 +238,18 @@
     }
     const key = rawSpec.slice(0, eqIdx).trim();
     let val = rawSpec.slice(eqIdx + 1);
-
-    // Strip optional curl ;type=... metadata suffix on form fields if unquoted
     if (!isFormString && val.startsWith("@")) {
       let filePath = val.slice(1);
-      // Strip surrounding quotes e.g. @"/tmp/a.pdf"
-      if (
-        (filePath.startsWith('"') && filePath.endsWith('"')) ||
-        (filePath.startsWith("'") && filePath.endsWith("'"))
-      ) {
+      if (filePath.startsWith('"') && filePath.endsWith('"') || filePath.startsWith("'") && filePath.endsWith("'")) {
         filePath = filePath.slice(1, -1);
       }
       return { enabled: true, key, type: "file", value: filePath, file: null };
     }
-
-    // Strip surrounding quotes if present (e.g. title="Report")
-    if (
-      val.length >= 2 &&
-      ((val.startsWith('"') && val.endsWith('"')) ||
-        (val.startsWith("'") && val.endsWith("'")))
-    ) {
+    if (val.length >= 2 && (val.startsWith('"') && val.endsWith('"') || val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
-
     return { enabled: true, key, type: "text", value: val, file: null };
   }
-
   function parseUrlEncodedPairs(rawStr) {
     const pairs = [];
     const parts = String(rawStr || "").split("&").filter(Boolean);
@@ -262,13 +261,12 @@
         pairs.push({
           enabled: true,
           key: safeDecodeUriComponent(part.slice(0, eqIdx)),
-          value: safeDecodeUriComponent(part.slice(eqIdx + 1)),
+          value: safeDecodeUriComponent(part.slice(eqIdx + 1))
         });
       }
     }
     return pairs;
   }
-
   function safeDecodeUriComponent(str) {
     try {
       return decodeURIComponent(String(str).replace(/\+/g, " "));
@@ -276,7 +274,6 @@
       return String(str);
     }
   }
-
   function createEmptyBody() {
     return {
       mode: "none",
@@ -285,20 +282,19 @@
       formData: [{ enabled: true, key: "", type: "text", value: "", file: null }],
       urlencoded: [{ enabled: true, key: "", value: "" }],
       binary: null,
-      graphql: { query: "", variables: "" },
+      graphql: { query: "", variables: "" }
     };
   }
 
+  // frontend/engines/curl-parser/parsers.js
   function parseCurlCommand(input) {
     if (!isCurlCommand(input)) {
       return { ok: false, error: "Input is not a cURL command." };
     }
-
     const tokens = tokenizeShellCommand(input);
     if (!tokens.length || !/^curl(?:\.exe)?$/i.test(tokens[0])) {
       return { ok: false, error: "Could not parse cURL command." };
     }
-
     let explicitMethod = null;
     let isHead = false;
     let forceGet = false;
@@ -309,18 +305,15 @@
     const formFields = [];
     let isJsonFlag = false;
     let auth = null;
-
     for (let i = 1; i < tokens.length; i++) {
       const tok = tokens[i];
-      const next = () => (i + 1 < tokens.length ? tokens[++i] : "");
-
+      const next = () => i + 1 < tokens.length ? tokens[++i] : "";
       if (tok === "--") {
         if (i + 1 < tokens.length && !url) {
           url = tokens[i + 1];
         }
         break;
       }
-
       if (tok === "-X" || tok === "--request") {
         explicitMethod = next().trim().toUpperCase();
         continue;
@@ -333,7 +326,6 @@
         explicitMethod = tok.slice("--request=".length).trim().toUpperCase();
         continue;
       }
-
       if (tok === "--url") {
         url = next().trim();
         continue;
@@ -342,17 +334,14 @@
         url = tok.slice("--url=".length).trim();
         continue;
       }
-
       if (tok === "-I" || tok === "--head") {
         isHead = true;
         continue;
       }
-
       if (tok === "-G" || tok === "--get") {
         forceGet = true;
         continue;
       }
-
       if (tok === "-H" || tok === "--header") {
         const rawH = next();
         const colonIdx = rawH.indexOf(":");
@@ -370,27 +359,23 @@
           headers.push({
             key: rawH.slice(0, colonIdx).trim(),
             value: rawH.slice(colonIdx + 1).trim(),
-            enabled: true,
+            enabled: true
           });
         }
         continue;
       }
-
       if (tok === "-A" || tok === "--user-agent") {
         headers.push({ key: "User-Agent", value: next(), enabled: true });
         continue;
       }
-
       if (tok === "-e" || tok === "--referer") {
         headers.push({ key: "Referer", value: next(), enabled: true });
         continue;
       }
-
       if (tok === "-b" || tok === "--cookie") {
         headers.push({ key: "Cookie", value: next(), enabled: true });
         continue;
       }
-
       if (tok === "-u" || tok === "--user") {
         const creds = next();
         const colonIdx = creds.indexOf(":");
@@ -399,23 +384,21 @@
             type: "basic",
             config: {
               username: creds.slice(0, colonIdx),
-              password: creds.slice(colonIdx + 1),
-            },
+              password: creds.slice(colonIdx + 1)
+            }
           };
         } else {
           auth = {
             type: "basic",
-            config: { username: creds, password: "" },
+            config: { username: creds, password: "" }
           };
         }
         continue;
       }
-
       if (tok === "--oauth2-bearer") {
         auth = { type: "bearer", config: { token: next() } };
         continue;
       }
-
       if (tok === "--json") {
         isJsonFlag = true;
         dataParts.push(next());
@@ -426,27 +409,14 @@
         dataParts.push(tok.slice("--json=".length));
         continue;
       }
-
-      if (
-        tok === "-d" ||
-        tok === "--data" ||
-        tok === "--data-raw" ||
-        tok === "--data-binary" ||
-        tok === "--data-ascii"
-      ) {
+      if (tok === "-d" || tok === "--data" || tok === "--data-raw" || tok === "--data-binary" || tok === "--data-ascii") {
         dataParts.push(next());
         continue;
       }
-      if (
-        tok.startsWith("--data=") ||
-        tok.startsWith("--data-raw=") ||
-        tok.startsWith("--data-binary=") ||
-        tok.startsWith("--data-ascii=")
-      ) {
+      if (tok.startsWith("--data=") || tok.startsWith("--data-raw=") || tok.startsWith("--data-binary=") || tok.startsWith("--data-ascii=")) {
         dataParts.push(tok.slice(tok.indexOf("=") + 1));
         continue;
       }
-
       if (tok === "--data-urlencode") {
         urlEncodedParts.push(next());
         continue;
@@ -455,7 +425,6 @@
         urlEncodedParts.push(tok.slice("--data-urlencode=".length));
         continue;
       }
-
       if (tok === "-F" || tok === "--form") {
         formFields.push(parseFormField(next(), false));
         continue;
@@ -464,28 +433,20 @@
         formFields.push(parseFormField(next(), true));
         continue;
       }
-
       if (IGNORED_FLAGS_WITH_VALUE.has(tok)) {
         next();
         continue;
       }
-
-      // Skip other flags (e.g. -L, --location, -k, -s, -v, --compressed, --http2, etc.)
       if (tok.startsWith("-")) {
         continue;
       }
-
-      // Positional argument: treat as URL if not yet set
       if (!url) {
         url = tok.trim();
       }
     }
-
     if (!url) {
       return { ok: false, error: "No URL found in cURL command." };
     }
-
-    // Add default JSON headers when --json was used
     if (isJsonFlag) {
       const hasContentType = headers.some((h) => h.key.toLowerCase() === "content-type");
       const hasAccept = headers.some((h) => h.key.toLowerCase() === "accept");
@@ -496,8 +457,6 @@
         headers.push({ key: "Accept", value: "application/json", enabled: true });
       }
     }
-
-    // Extract Authorization: Bearer / Basic header into auth state if no explicit -u was set
     const finalHeaders = [];
     for (const h of headers) {
       if (!auth && h.key.toLowerCase() === "authorization") {
@@ -515,8 +474,8 @@
               type: "basic",
               config: {
                 username: decoded.slice(0, idx),
-                password: decoded.slice(idx + 1),
-              },
+                password: decoded.slice(idx + 1)
+              }
             };
             continue;
           }
@@ -524,16 +483,11 @@
       }
       finalHeaders.push(h);
     }
-
     const contentTypeHeader = finalHeaders.find(
       (h) => h.key.toLowerCase() === "content-type"
     );
     const contentType = contentTypeHeader ? contentTypeHeader.value : "";
-
-    const hasBodyData =
-      dataParts.length > 0 || urlEncodedParts.length > 0 || formFields.length > 0;
-
-    // Determine HTTP method
+    const hasBodyData = dataParts.length > 0 || urlEncodedParts.length > 0 || formFields.length > 0;
     let method = explicitMethod;
     if (!method) {
       if (isHead) {
@@ -549,8 +503,6 @@
     if (!VALID_METHODS.has(method)) {
       method = "GET";
     }
-
-    // Handle -G / --get: append data parts to URL query string instead of body
     const body = createEmptyBody();
     if (forceGet && (dataParts.length > 0 || urlEncodedParts.length > 0)) {
       const allQueryParts = [...dataParts, ...urlEncodedParts].filter(Boolean);
@@ -561,11 +513,7 @@
     } else if (formFields.length > 0) {
       body.mode = "form-data";
       body.formData = formFields;
-    } else if (
-      urlEncodedParts.length > 0 ||
-      (dataParts.length > 0 &&
-        contentType.toLowerCase().includes("application/x-www-form-urlencoded"))
-    ) {
+    } else if (urlEncodedParts.length > 0 || dataParts.length > 0 && contentType.toLowerCase().includes("application/x-www-form-urlencoded")) {
       const combined = [...dataParts, ...urlEncodedParts].join("&");
       const pairs = parseUrlEncodedPairs(combined);
       body.mode = "x-www-form-urlencoded";
@@ -576,7 +524,6 @@
       body.raw = rawText;
       body.rawFormat = isJsonFlag ? "json" : detectRawFormat(contentType, rawText);
     }
-
     return {
       ok: true,
       request: {
@@ -584,14 +531,15 @@
         url,
         headers: finalHeaders,
         auth: auth || { type: "noauth", config: {} },
-        body,
-      },
+        body
+      }
     };
   }
-
-  return {
-    isCurlCommand,
-    tokenizeShellCommand,
-    parseCurlCommand,
-  };
-});
+  return __toCommonJS(index_exports);
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = __EngineExport;
+} else {
+  root.CurlParser = __EngineExport;
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);

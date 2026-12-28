@@ -6,8 +6,11 @@
   "description": "LiteClient — Unofficial lightweight desktop GUI wrapper for Postman CLI built with Tauri v2 and Rust",
   "scripts": {
     "test": "npm run test:js && npm run test:rust",
-    "test:js": "node --test bridge/postman-bridge.test.mjs frontend/scripts-engine.test.mjs frontend/script-templates.test.mjs frontend/script-editor-engine.test.mjs frontend/response-history.test.mjs frontend/body-engine.test.mjs frontend/body-search.test.mjs frontend/auth-engine.test.mjs frontend/docs-engine.test.mjs frontend/cookies.test.mjs frontend/local-store.test.mjs frontend/cloud-cache.test.mjs frontend/export-collection.test.mjs frontend/import-collection.test.mjs frontend/journey-engine.test.mjs frontend/flows-engine.test.mjs frontend/theme.test.mjs frontend/tab-dirty.test.mjs frontend/tab-history.test.mjs frontend/collection-ops.test.mjs frontend/runner-engine.test.mjs frontend/code-snippet-engine.test.mjs frontend/curl-parser.test.mjs",
+    "test:js": "node --test bridge/postman-bridge.test.mjs frontend/scripts-engine.test.mjs frontend/script-templates.test.mjs frontend/script-editor-engine.test.mjs frontend/response-history.test.mjs frontend/body-engine.test.mjs frontend/body-search.test.mjs frontend/auth-engine.test.mjs frontend/docs-engine.test.mjs frontend/cookies.test.mjs frontend/local-store.test.mjs frontend/cloud-cache.test.mjs frontend/export-collection.test.mjs frontend/import-collection.test.mjs frontend/journey-engine.test.mjs frontend/flows-engine.test.mjs frontend/theme.test.mjs frontend/tab-dirty.test.mjs frontend/tab-history.test.mjs frontend/collection-ops.test.mjs frontend/runner-engine.test.mjs frontend/code-snippet-engine.test.mjs frontend/curl-parser.test.mjs frontend/app.refactor.test.mjs",
+    "build:bridge": "node scripts/build-bridge.mjs",
+    "build:engines": "node scripts/build-engines.mjs",
     "build:flows": "node scripts/build-journey-studio.mjs",
+    "build:assets": "npm run build:bridge && npm run build:engines && npm run build:flows",
     "build:journey": "node scripts/build-journey-studio.mjs",
     "demo:server": "node examples/journey-demo-server/server.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",

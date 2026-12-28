@@ -1,13 +1,37 @@
-(function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.PostmanCodeSnippetEngine = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  "use strict";
+/* Generated from frontend/engines/code-snippet-engine/ — run `npm run build:engines` to rebuild. */
+((root) => {
+var __EngineExport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  const LANGUAGES = [
+  // frontend/engines/code-snippet-engine/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    DEFAULT_OPTIONS: () => DEFAULT_OPTIONS,
+    LANGUAGES: () => LANGUAGES,
+    generateCodeSnippet: () => generateCodeSnippet,
+    getLanguageById: () => getLanguageById,
+    getLanguages: () => getLanguages,
+    highlightSnippetHtml: () => highlightSnippetHtml
+  });
+
+  // frontend/engines/code-snippet-engine/core.js
+  var LANGUAGES = [
     { id: "c-libcurl", label: "C - libcurl", syntax: "c" },
     { id: "csharp-httpclient", label: "C# - HttpClient", syntax: "csharp" },
     { id: "csharp-restsharp", label: "C# - RestSharp", syntax: "csharp" },
@@ -32,39 +56,29 @@
     { id: "rust-reqwest", label: "Rust - reqwest", syntax: "rust" },
     { id: "shell-httpie", label: "Shell - HTTPie", syntax: "shell" },
     { id: "shell-wget", label: "Shell - Wget", syntax: "shell" },
-    { id: "swift-urlsession", label: "Swift - URLSession", syntax: "swift" },
+    { id: "swift-urlsession", label: "Swift - URLSession", syntax: "swift" }
   ];
-
-  const DEFAULT_OPTIONS = {
+  var DEFAULT_OPTIONS = {
     followRedirects: true,
     indentCount: 2,
     indentType: "space",
     trimBody: false,
-    multiline: true,
+    multiline: true
   };
-
   function getLanguages() {
     return LANGUAGES.slice();
   }
-
   function getLanguageById(id) {
     return LANGUAGES.find((l) => l.id === id) || LANGUAGES.find((l) => l.id === "curl");
   }
-
   function getIndent(options, level = 1) {
-    const unit =
-      options.indentType === "tab"
-        ? "\t"
-        : " ".repeat(Math.max(1, Math.min(8, Number(options.indentCount) || 2)));
+    const unit = options.indentType === "tab" ? "	" : " ".repeat(Math.max(1, Math.min(8, Number(options.indentCount) || 2)));
     return unit.repeat(level);
   }
-
   function normalizeRequest(input, options) {
     const req = input || {};
     const method = String(req.method || "GET").trim().toUpperCase() || "GET";
     const url = String(req.url || "").trim() || "https://example.com";
-
-    // Normalize headers into array of { key, value }
     const headers = [];
     if (Array.isArray(req.headers)) {
       for (const h of req.headers) {
@@ -80,13 +94,11 @@
         headers.push({ key, value: String(v ?? "") });
       }
     }
-
     const canHaveBody = !["GET", "HEAD"].includes(method);
     let bodyMode = req.bodyMode || "none";
     let bodyText = "";
     let formFields = [];
     let urlencodedFields = [];
-
     if (canHaveBody) {
       if (bodyMode === "formdata" && Array.isArray(req.formFields)) {
         formFields = req.formFields.filter((f) => f && f.enabled !== false && String(f.key || "").trim());
@@ -96,9 +108,7 @@
           (f) => f && f.enabled !== false && String(f.key || "").trim()
         );
         if (urlencodedFields.length) {
-          bodyText = urlencodedFields
-            .map((f) => `${encodeURIComponent(f.key)}=${encodeURIComponent(f.value ?? "")}`)
-            .join("&");
+          bodyText = urlencodedFields.map((f) => `${encodeURIComponent(f.key)}=${encodeURIComponent(f.value ?? "")}`).join("&");
         } else {
           bodyMode = "none";
         }
@@ -111,7 +121,6 @@
     } else {
       bodyMode = "none";
     }
-
     return {
       method,
       url,
@@ -120,27 +129,18 @@
       bodyText,
       formFields,
       urlencodedFields,
-      hasBody: bodyMode !== "none" && (bodyText.length > 0 || formFields.length > 0),
+      hasBody: bodyMode !== "none" && (bodyText.length > 0 || formFields.length > 0)
     };
   }
-
   function escapeSingleQuote(str) {
     return String(str).replace(/'/g, "'\\''");
   }
-
   function escapeDoubleQuote(str) {
-    return String(str)
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\r/g, "\\r")
-      .replace(/\n/g, "\\n")
-      .replace(/\t/g, "\\t");
+    return String(str).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
   }
-
   function escapeBacktick(str) {
     return String(str).replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
   }
-
   function parseUrlParts(rawUrl) {
     try {
       const u = new URL(rawUrl);
@@ -149,7 +149,7 @@
         hostname: u.hostname,
         port: u.port,
         host: u.host,
-        path: (u.pathname || "/") + (u.search || ""),
+        path: (u.pathname || "/") + (u.search || "")
       };
     } catch {
       const m = String(rawUrl).match(/^(https?:)\/\/([^/?#]+)(\/[^#]*)?/i);
@@ -161,7 +161,7 @@
           hostname,
           port,
           host,
-          path: m[3] || "/",
+          path: m[3] || "/"
         };
       }
       return {
@@ -169,25 +169,20 @@
         hostname: rawUrl,
         port: "",
         host: rawUrl,
-        path: "/",
+        path: "/"
       };
     }
   }
-
   function hasHeader(headers, name) {
     const lower = name.toLowerCase();
     return headers.some((h) => h.key.toLowerCase() === lower);
   }
-
   function isJsonBody(req) {
     const ct = req.headers.find((h) => h.key.toLowerCase() === "content-type");
     if (ct && /json/i.test(ct.value)) return true;
     const trimmed = req.bodyText.trim();
-    return (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
+    return trimmed.startsWith("{") && trimmed.endsWith("}") || trimmed.startsWith("[") && trimmed.endsWith("]");
   }
-
-  // --- Generators ---
-
   function genCurl(req, opts) {
     const sep = opts.multiline ? " \\\n" : " ";
     const parts = ["curl"];
@@ -196,11 +191,9 @@
       parts.push(`--request ${req.method}`);
     }
     parts.push(`'${escapeSingleQuote(req.url)}'`);
-
     for (const h of req.headers) {
       parts.push(`--header '${escapeSingleQuote(`${h.key}: ${h.value}`)}'`);
     }
-
     if (req.bodyMode === "formdata") {
       for (const f of req.formFields) {
         const val = f.type === "file" ? `@"${f.value || "/path/to/file"}"` : `"${escapeDoubleQuote(f.value ?? "")}"`;
@@ -213,14 +206,12 @@
     } else if (req.hasBody) {
       parts.push(`--data '${escapeSingleQuote(req.bodyText)}'`);
     }
-
     if (parts.length <= 3 && !opts.multiline) return parts.join(" ");
     const first = parts.slice(0, opts.followRedirects ? 3 : 2).join(" ");
     const rest = parts.slice(opts.followRedirects ? 3 : 2);
     if (!rest.length) return first;
     return [first, ...rest].join(sep);
   }
-
   function genHttp(req) {
     const parts = parseUrlParts(req.url);
     const lines = [`${req.method} ${parts.path} HTTP/1.1`, `Host: ${parts.host}`];
@@ -236,7 +227,6 @@
     }
     return lines.join("\n");
   }
-
   function genJavaScriptFetch(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["const myHeaders = new Headers();"];
@@ -244,7 +234,6 @@
       lines.push(`myHeaders.append("${escapeDoubleQuote(h.key)}", "${escapeDoubleQuote(h.value)}");`);
     }
     lines.push("");
-
     let bodyVar = null;
     if (req.bodyMode === "formdata") {
       bodyVar = "formdata";
@@ -274,7 +263,6 @@
       }
       lines.push("");
     }
-
     lines.push("const requestOptions = {");
     lines.push(`${ind}method: "${req.method}",`);
     lines.push(`${ind}headers: myHeaders,`);
@@ -288,7 +276,6 @@
     lines.push(`${ind}.catch((error) => console.error(error));`);
     return lines.join("\n");
   }
-
   function genJavaScriptXhr(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = [];
@@ -314,6 +301,7 @@
     return lines.join("\n");
   }
 
+  // frontend/engines/code-snippet-engine/generators-a.js
   function genJavaScriptJquery(req, opts) {
     const ind = getIndent(opts, 1);
     const ind2 = getIndent(opts, 2);
@@ -339,7 +327,6 @@
     lines.push("});");
     return lines.join("\n");
   }
-
   function genNodeAxios(req, opts) {
     const ind = getIndent(opts, 1);
     const ind2 = getIndent(opts, 2);
@@ -383,7 +370,6 @@
     lines.push("});");
     return lines.join("\n");
   }
-
   function genNodeNative(req, opts) {
     const ind = getIndent(opts, 1);
     const ind2 = getIndent(opts, 2);
@@ -415,7 +401,6 @@
     lines.push("req.end();");
     return lines.join("\n");
   }
-
   function genPythonRequests(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["import requests", ""];
@@ -443,7 +428,6 @@
     lines.push("print(response.text)");
     return lines.join("\n");
   }
-
   function genPythonHttpClient(req, opts) {
     const ind = getIndent(opts, 1);
     const parts = parseUrlParts(req.url);
@@ -467,7 +451,6 @@
     lines.push('print(data.decode("utf-8"))');
     return lines.join("\n");
   }
-
   function genGoNative(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = [
@@ -476,7 +459,7 @@
       "import (",
       `${ind}"fmt"`,
       `${ind}"io"`,
-      `${ind}"net/http"`,
+      `${ind}"net/http"`
     ];
     if (req.hasBody) lines.push(`${ind}"strings"`);
     lines.push(")", "", "func main() {");
@@ -512,7 +495,6 @@
     lines.push("}");
     return lines.join("\n");
   }
-
   function genCLibcurl(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = [
@@ -521,7 +503,7 @@
       "curl = curl_easy_init();",
       "if (curl) {",
       `${ind}curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "${req.method}");`,
-      `${ind}curl_easy_setopt(curl, CURLOPT_URL, "${escapeDoubleQuote(req.url)}");`,
+      `${ind}curl_easy_setopt(curl, CURLOPT_URL, "${escapeDoubleQuote(req.url)}");`
     ];
     if (opts.followRedirects) {
       lines.push(`${ind}curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);`);
@@ -542,11 +524,10 @@
     lines.push("curl_easy_cleanup(curl);");
     return lines.join("\n");
   }
-
   function genCSharpHttpClient(req) {
     const lines = [
       "var client = new HttpClient();",
-      `var request = new HttpRequestMessage(HttpMethod.${req.method[0] + req.method.slice(1).toLowerCase()}, "${escapeDoubleQuote(req.url)}");`,
+      `var request = new HttpRequestMessage(HttpMethod.${req.method[0] + req.method.slice(1).toLowerCase()}, "${escapeDoubleQuote(req.url)}");`
     ];
     for (const h of req.headers) {
       if (h.key.toLowerCase() === "content-type") continue;
@@ -562,14 +543,13 @@
     lines.push("Console.WriteLine(await response.Content.ReadAsStringAsync());");
     return lines.join("\n");
   }
-
   function genCSharpRestSharp(req) {
     const lines = [
       "var options = new RestClientOptions() {",
       "  MaxTimeout = -1,",
       "};",
       "var client = new RestClient(options);",
-      `var request = new RestRequest("${escapeDoubleQuote(req.url)}", Method.${req.method[0] + req.method.slice(1).toLowerCase()});`,
+      `var request = new RestRequest("${escapeDoubleQuote(req.url)}", Method.${req.method[0] + req.method.slice(1).toLowerCase()});`
     ];
     for (const h of req.headers) {
       lines.push(`request.AddHeader("${escapeDoubleQuote(h.key)}", "${escapeDoubleQuote(h.value)}");`);
@@ -583,7 +563,6 @@
     lines.push("Console.WriteLine(response.Content);");
     return lines.join("\n");
   }
-
   function genDartDio(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["var headers = {"];
@@ -609,6 +588,7 @@
     return lines.join("\n");
   }
 
+  // frontend/engines/code-snippet-engine/generators-b.js
   function genDartHttp(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["var headers = {"];
@@ -628,13 +608,12 @@
     lines.push("}");
     return lines.join("\n");
   }
-
   function genJavaOkHttp(req, opts) {
     const ind = getIndent(opts, 1);
     const ct = req.headers.find((h) => h.key.toLowerCase() === "content-type")?.value || "text/plain";
     const lines = [
       "OkHttpClient client = new OkHttpClient().newBuilder()",
-      `${ind}.build();`,
+      `${ind}.build();`
     ];
     if (req.hasBody) {
       lines.push(`MediaType mediaType = MediaType.parse("${escapeDoubleQuote(ct)}");`);
@@ -650,12 +629,11 @@
     lines.push("Response response = client.newCall(request).execute();");
     return lines.join("\n");
   }
-
   function genJavaUnirest(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = [
       "Unirest.setTimeouts(0, 0);",
-      `HttpResponse<String> response = Unirest.${req.method.toLowerCase()}("${escapeDoubleQuote(req.url)}")`,
+      `HttpResponse<String> response = Unirest.${req.method.toLowerCase()}("${escapeDoubleQuote(req.url)}")`
     ];
     for (const h of req.headers) {
       lines.push(`${ind}.header("${escapeDoubleQuote(h.key)}", "${escapeDoubleQuote(h.value)}")`);
@@ -666,7 +644,6 @@
     lines.push(`${ind}.asString();`);
     return lines.join("\n");
   }
-
   function genPhpCurl(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["<?php", "", "$curl = curl_init();", "", "curl_setopt_array($curl, array("];
@@ -687,7 +664,6 @@
     lines.push("));", "", "$response = curl_exec($curl);", "curl_close($curl);", "echo $response;");
     return lines.join("\n");
   }
-
   function genPhpGuzzle(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["<?php", "$client = new Client();", "$headers = ["];
@@ -705,9 +681,8 @@
     lines.push("echo $res->getBody();");
     return lines.join("\n");
   }
-
   function genPowerShell(req) {
-    const lines = ["$headers = New-Object \"System.Collections.Generic.Dictionary[[String],[String]]\""];
+    const lines = ['$headers = New-Object "System.Collections.Generic.Dictionary[[String],[String]]"'];
     for (const h of req.headers) {
       lines.push(`$headers.Add("${escapeDoubleQuote(h.key)}", "${escapeDoubleQuote(h.value)}")`);
     }
@@ -722,7 +697,6 @@
     lines.push("$response | ConvertTo-Json");
     return lines.join("\n");
   }
-
   function genRubyNetHttp(req) {
     const lines = [
       'require "uri"',
@@ -733,7 +707,7 @@
       "https = Net::HTTP.new(url.host, url.port)",
       'https.use_ssl = (url.scheme == "https")',
       "",
-      `request = Net::HTTP::${req.method[0] + req.method.slice(1).toLowerCase()}.new(url)`,
+      `request = Net::HTTP::${req.method[0] + req.method.slice(1).toLowerCase()}.new(url)`
     ];
     for (const h of req.headers) {
       lines.push(`request["${escapeDoubleQuote(h.key)}"] = "${escapeDoubleQuote(h.value)}"`);
@@ -744,14 +718,13 @@
     lines.push("", "response = https.request(request)", "puts response.read_body");
     return lines.join("\n");
   }
-
   function genRustReqwest(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = [
       "#[tokio::main]",
       "async fn main() -> Result<(), Box<dyn std::error::Error>> {",
       `${ind}let client = reqwest::Client::builder().build()?;`,
-      `${ind}let mut headers = reqwest::header::HeaderMap::new();`,
+      `${ind}let mut headers = reqwest::header::HeaderMap::new();`
     ];
     for (const h of req.headers) {
       lines.push(`${ind}headers.insert("${escapeDoubleQuote(h.key)}", "${escapeDoubleQuote(h.value)}".parse()?);`);
@@ -771,7 +744,6 @@
     lines.push("}");
     return lines.join("\n");
   }
-
   function genShellHttpie(req, opts) {
     const sep = opts.multiline ? " \\\n" : " ";
     const parts = [];
@@ -785,7 +757,6 @@
     }
     return parts.join(sep);
   }
-
   function genShellWget(req, opts) {
     const sep = opts.multiline ? " \\\n" : " ";
     const parts = ["wget --no-check-certificate --quiet", `--method ${req.method}`];
@@ -798,7 +769,6 @@
     parts.push(`-O - '${escapeSingleQuote(req.url)}'`);
     return parts.join(sep);
   }
-
   function genSwiftUrlSession(req, opts) {
     const ind = getIndent(opts, 1);
     const lines = ["import Foundation", ""];
@@ -822,8 +792,7 @@
     lines.push("task.resume()");
     return lines.join("\n");
   }
-
-  const GENERATORS = {
+  var GENERATORS = {
     "c-libcurl": genCLibcurl,
     "csharp-httpclient": genCSharpHttpClient,
     "csharp-restsharp": genCSharpRestSharp,
@@ -848,34 +817,23 @@
     "rust-reqwest": genRustReqwest,
     "shell-httpie": genShellHttpie,
     "shell-wget": genShellWget,
-    "swift-urlsession": genSwiftUrlSession,
+    "swift-urlsession": genSwiftUrlSession
   };
-
   function generateCodeSnippet(langId, request, options) {
-    const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
+    const opts = { ...DEFAULT_OPTIONS, ...options || {} };
     const req = normalizeRequest(request, opts);
     const fn = GENERATORS[langId] || GENERATORS.curl;
     return fn(req, opts);
   }
-
   function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
-
   function highlightSnippetHtml(code, langId) {
     const raw = String(code || "");
     if (!raw) return "";
     const lang = getLanguageById(langId);
     const syntax = lang ? lang.syntax : "shell";
-
-    // Tokenize strings, comments, flags, keywords, numbers safely
-    const tokenRe =
-      /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|#[^\n]*|--?[a-zA-Z0-9_-]+|\b(?:const|let|var|function|return|await|async|import|from|package|func|if|else|defer|new|true|false|null|nil|None|True|False|require|echo|print|println|puts|guard|in|using|struct|fn|mut|pub|curl|http|wget|fetch|axios|requests)\b|\b\d+(?:\.\d+)?\b)/g;
-
+    const tokenRe = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|#[^\n]*|--?[a-zA-Z0-9_-]+|\b(?:const|let|var|function|return|await|async|import|from|package|func|if|else|defer|new|true|false|null|nil|None|True|False|require|echo|print|println|puts|guard|in|using|struct|fn|mut|pub|curl|http|wget|fetch|axios|requests)\b|\b\d+(?:\.\d+)?\b)/g;
     let out = "";
     let last = 0;
     let m;
@@ -887,7 +845,7 @@
       const escaped = escapeHtml(tok);
       if (tok.startsWith("'") || tok.startsWith('"') || tok.startsWith("`")) {
         out += `<span class="cs-tok-str">${escaped}</span>`;
-      } else if (tok.startsWith("//") || (tok.startsWith("#") && syntax !== "rust")) {
+      } else if (tok.startsWith("//") || tok.startsWith("#") && syntax !== "rust") {
         out += `<span class="cs-tok-comment">${escaped}</span>`;
       } else if (tok.startsWith("-") && syntax === "shell") {
         out += `<span class="cs-tok-flag">${escaped}</span>`;
@@ -903,13 +861,11 @@
     }
     return out;
   }
-
-  return {
-    LANGUAGES,
-    DEFAULT_OPTIONS,
-    getLanguages,
-    getLanguageById,
-    generateCodeSnippet,
-    highlightSnippetHtml,
-  };
-});
+  return __toCommonJS(index_exports);
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = __EngineExport;
+} else {
+  root.PostmanCodeSnippetEngine = __EngineExport;
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);

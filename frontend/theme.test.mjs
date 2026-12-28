@@ -95,7 +95,14 @@ describe("PostmanTheme", () => {
   });
 
   it("matches every theme in styles.css and index.html bootstrap", () => {
-    const css = fs.readFileSync(path.join(__dirname, "styles.css"), "utf8");
+    const resolveCssImports = (filePath) => {
+      const content = fs.readFileSync(filePath, "utf8");
+      const dir = path.dirname(filePath);
+      return content.replace(/@import\s+["']([^"']+)["'];/g, (_, relPath) =>
+        resolveCssImports(path.resolve(dir, relPath))
+      );
+    };
+    const css = resolveCssImports(path.join(__dirname, "styles.css"));
     const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 
     for (const theme of THEMES) {

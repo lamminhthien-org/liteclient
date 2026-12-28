@@ -1,0 +1,320 @@
+/* Body Mode Toolbar & Editors */
+.body-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.body-mode-radios {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.body-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.body-radio:hover {
+  color: var(--text);
+}
+
+.body-radio input[type="radio"] {
+  accent-color: var(--blue);
+  margin: 0;
+  cursor: pointer;
+}
+
+.body-radio input[type="radio"]:checked + span {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.body-raw-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.select-xs {
+  min-width: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.body-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* Editable Body Key-Value Tables (form-data & x-www-form-urlencoded) */
+.body-kv-table {
+  padding: 8px 12px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.body-kv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.body-kv-check {
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.body-kv-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.body-kv-type {
+  min-width: 68px;
+  padding: 5px 6px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.body-kv-file-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.body-kv-file-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body-kv-actions {
+  padding: 4px 12px 10px;
+}
+
+/* Binary File Picker */
+.binary-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 12px;
+}
+
+.binary-info {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* GraphQL Split Editor */
+.graphql-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.graphql-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.graphql-col + .graphql-col {
+  border-left: 1px solid var(--border);
+}
+
+.graphql-col-header {
+  padding: 5px 12px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* Syntax-Highlighted JSON Editor Overlay */
+.code-highlight-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.code-highlight-backdrop,
+.code-highlight-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 12px;
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.code-highlight-backdrop {
+  pointer-events: none;
+  color: var(--text);
+  background: transparent;
+}
+
+.code-highlight-backdrop code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.code-highlight-input {
+  background: transparent;
+  resize: none;
+  outline: none;
+}
+
+.code-highlight-wrap.is-json .code-highlight-input,
+.code-highlight-wrap.has-highlight .code-highlight-input {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.code-highlight-wrap.is-json .code-highlight-input::placeholder,
+.code-highlight-wrap.has-highlight .code-highlight-input::placeholder {
+  color: var(--text-muted);
+}
+
+.code-highlight-wrap:not(.is-json):not(.has-highlight) .code-highlight-backdrop {
+  display: none;
+}
+
+/* Inline {{variable}} Highlight Wrapper for KV Inputs (Params, Form-Data, URL-Encoded) */
+.var-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.var-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.var-input-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--text);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+}
+
+.var-input-content {
+  display: inline-block;
+  white-space: pre;
+  will-change: transform;
+}
+
+.var-input-wrap .var-input-field {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.var-input-wrap .var-input-field.has-var-highlight {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.var-input-wrap .var-input-field.has-var-highlight::selection {
+  background: rgba(96, 165, 250, 0.28);
+  color: transparent;
+}
+
+.var-input-wrap .var-input-field::placeholder {
+  color: var(--text-muted);
+}
+
+/* JSON Syntax Colors */
+.json-key {
+  color: var(--json-key);
+}
+
+.json-string {
+  color: var(--json-string);
+}
+
+.json-number {
+  color: var(--json-number);
+}
+
+.json-bool {
+  color: var(--json-bool);
+}
+
+.json-null {
+  color: var(--json-null);
+}
+
+.json-punc {
+  color: var(--json-punc);
+}
+

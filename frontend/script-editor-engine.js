@@ -1,22 +1,39 @@
-(function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.ScriptEditorEngine = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  "use strict";
+/* Generated from frontend/engines/script-editor-engine/ — run `npm run build:engines` to rebuild. */
+((root) => {
+var __EngineExport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+  // frontend/engines/script-editor-engine/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    applyCompletion: () => applyCompletion,
+    escapeHtml: () => escapeHtml,
+    getScriptCompletions: () => getScriptCompletions,
+    highlightConsoleHtml: () => highlightConsoleHtml,
+    highlightJsHtml: () => highlightJsHtml
+  });
+
+  // frontend/engines/script-editor-engine/highlight-js.js
   function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-
-  const JS_KEYWORDS = new Set([
+  var JS_KEYWORDS = /* @__PURE__ */ new Set([
     "async",
     "await",
     "break",
@@ -55,12 +72,10 @@
     "void",
     "while",
     "with",
-    "yield",
+    "yield"
   ]);
-
-  const JS_LITERALS = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
-
-  const JS_BUILTINS = new Set([
+  var JS_LITERALS = /* @__PURE__ */ new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
+  var JS_BUILTINS = /* @__PURE__ */ new Set([
     "pm",
     "console",
     "JSON",
@@ -87,39 +102,26 @@
     "encodeURI",
     "decodeURI",
     "btoa",
-    "atob",
+    "atob"
   ]);
-
   function isIdentStart(ch) {
-    return (
-      (ch >= "a" && ch <= "z") ||
-      (ch >= "A" && ch <= "Z") ||
-      ch === "_" ||
-      ch === "$"
-    );
+    return ch >= "a" && ch <= "z" || ch >= "A" && ch <= "Z" || ch === "_" || ch === "$";
   }
-
   function isIdentPart(ch) {
-    return isIdentStart(ch) || (ch >= "0" && ch <= "9");
+    return isIdentStart(ch) || ch >= "0" && ch <= "9";
   }
-
   function isDigit(ch) {
     return ch >= "0" && ch <= "9";
   }
-
   function highlightJsHtml(code) {
     const src = String(code ?? "");
     if (!src) return "";
-
     let out = "";
     let i = 0;
     const len = src.length;
     let prevNonWs = "";
-
     while (i < len) {
       const ch = src[i];
-
-      // Single-line comment
       if (ch === "/" && src[i + 1] === "/") {
         let j = i + 2;
         while (j < len && src[j] !== "\n") j++;
@@ -127,8 +129,6 @@
         i = j;
         continue;
       }
-
-      // Multi-line comment
       if (ch === "/" && src[i + 1] === "*") {
         let j = i + 2;
         while (j < len && !(src[j] === "*" && src[j + 1] === "/")) j++;
@@ -137,8 +137,6 @@
         i = j;
         continue;
       }
-
-      // Single or double quoted string
       if (ch === '"' || ch === "'") {
         const quote = ch;
         let j = i + 1;
@@ -152,8 +150,6 @@
         i = j;
         continue;
       }
-
-      // Template literal
       if (ch === "`") {
         let j = i + 1;
         let chunkStart = i;
@@ -193,9 +189,7 @@
         i = j;
         continue;
       }
-
-      // Number
-      if (isDigit(ch) || (ch === "." && isDigit(src[i + 1]))) {
+      if (isDigit(ch) || ch === "." && isDigit(src[i + 1])) {
         let j = i;
         if (ch === "0" && (src[i + 1] === "x" || src[i + 1] === "X")) {
           j += 2;
@@ -217,19 +211,14 @@
         i = j;
         continue;
       }
-
-      // Identifier / keyword / builtin / property / function call
       if (isIdentStart(ch)) {
         let j = i + 1;
         while (j < len && isIdentPart(src[j])) j++;
         const word = src.slice(i, j);
-
-        // Look ahead for '(' ignoring spaces
         let k = j;
-        while (k < len && (src[k] === " " || src[k] === "\t")) k++;
+        while (k < len && (src[k] === " " || src[k] === "	")) k++;
         const isCall = src[k] === "(";
         const isProp = prevNonWs === ".";
-
         if (isProp) {
           const cls = isCall ? "js-tok-fn" : "js-tok-prop";
           out += `<span class="${cls}">${escapeHtml(word)}</span>`;
@@ -244,43 +233,31 @@
         } else {
           out += escapeHtml(word);
         }
-
         prevNonWs = word;
         i = j;
         continue;
       }
-
-      // Punctuation / operators
       if ("{}[]().,;:?+-*/%=!&|^~<>".includes(ch)) {
         out += `<span class="js-tok-punct">${escapeHtml(ch)}</span>`;
         prevNonWs = ch;
         i++;
         continue;
       }
-
-      // Whitespace or other characters
       out += escapeHtml(ch);
-      if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") {
+      if (ch !== " " && ch !== "	" && ch !== "\n" && ch !== "\r") {
         prevNonWs = ch;
       }
       i++;
     }
-
-    // Pad trailing newline so <pre><code> height matches <textarea> scrolling
     if (src.endsWith("\n")) {
       out += " ";
     }
     return out;
   }
-
   function highlightConsoleFragment(text) {
     const src = String(text ?? "");
     if (!src) return "";
-
-    // Match JSON-like strings, URLs, numbers, booleans/null/undefined, HTTP methods, and punctuation
-    const tokenRe =
-      /(https?:\/\/[^\s"'<>]+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\b(true|false|null|undefined)\b|(-?\b\d+(?:\.\d+)?\b)|([{}[\]:,])/g;
-
+    const tokenRe = /(https?:\/\/[^\s"'<>]+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\b(true|false|null|undefined)\b|(-?\b\d+(?:\.\d+)?\b)|([{}[\]:,])/g;
     let out = "";
     let last = 0;
     let m;
@@ -291,7 +268,6 @@
       if (m[1]) {
         out += `<span class="con-tok-url">${escapeHtml(m[1])}</span>`;
       } else if (m[2]) {
-        // Check if it's a JSON key (followed by optional whitespace and ':')
         const after = src.slice(m.index + m[2].length);
         if (/^\s*:/.test(after) && m[2].startsWith('"')) {
           out += `<span class="con-tok-key">${escapeHtml(m[2])}</span>`;
@@ -315,42 +291,27 @@
     return out;
   }
 
+  // frontend/engines/script-editor-engine/highlight-console.js
   function highlightConsoleLine(line) {
     const raw = String(line ?? "");
     const levelMatch = raw.match(/^\[(error|warn|info|log|before|after)\]\s*/i);
     if (levelMatch) {
       const level = levelMatch[1].toLowerCase();
       const rest = raw.slice(levelMatch[0].length);
-      const lineClass =
-        level === "error"
-          ? "con-line con-line-error"
-          : level === "warn"
-          ? "con-line con-line-warn"
-          : "con-line";
-      const badgeClass =
-        level === "error"
-          ? "con-badge con-badge-error"
-          : level === "warn"
-          ? "con-badge con-badge-warn"
-          : "con-badge con-badge-info";
+      const lineClass = level === "error" ? "con-line con-line-error" : level === "warn" ? "con-line con-line-warn" : "con-line";
+      const badgeClass = level === "error" ? "con-badge con-badge-error" : level === "warn" ? "con-badge con-badge-warn" : "con-badge con-badge-info";
       return `<span class="${lineClass}"><span class="${badgeClass}">[${escapeHtml(level)}]</span> ${highlightConsoleFragment(rest)}</span>`;
     }
-
     if (/^(?:[A-Za-z]*Error|FAIL)\b/.test(raw)) {
       return `<span class="con-line con-line-error">${highlightConsoleFragment(raw)}</span>`;
     }
-
     return `<span class="con-line">${highlightConsoleFragment(raw)}</span>`;
   }
-
   function highlightConsoleHtml(logs) {
     const lines = Array.isArray(logs) ? logs : String(logs ?? "").split("\n");
     return lines.map((line) => highlightConsoleLine(line)).join("\n");
   }
-
-  // ── Autocomplete / Code Suggestions ──────────────────────────────────
-
-  const MEMBER_COMPLETIONS = {
+  var MEMBER_COMPLETIONS = {
     pm: [
       { label: "environment", kind: "prop", detail: "Environment variables API", insertText: "environment." },
       { label: "collectionVariables", kind: "prop", detail: "Collection variables API", insertText: "collectionVariables." },
@@ -358,79 +319,79 @@
       { label: "request", kind: "prop", detail: "Current request object", insertText: "request." },
       { label: "response", kind: "prop", detail: "Response object (After response)", insertText: "response.", phase: "after" },
       { label: "test", kind: "fn", detail: "pm.test(name, fn)", insertText: 'test("$0", () => {\n  \n});' },
-      { label: "expect", kind: "fn", detail: "pm.expect(actual)", insertText: "expect($0)" },
+      { label: "expect", kind: "fn", detail: "pm.expect(actual)", insertText: "expect($0)" }
     ],
     "pm.environment": [
-      { label: "get", kind: "method", detail: "get(key) → value", insertText: 'get("$0")' },
+      { label: "get", kind: "method", detail: "get(key) \u2192 value", insertText: 'get("$0")' },
       { label: "set", kind: "method", detail: "set(key, value)", insertText: 'set("$0", )' },
       { label: "unset", kind: "method", detail: "unset(key)", insertText: 'unset("$0")' },
-      { label: "has", kind: "method", detail: "has(key) → boolean", insertText: 'has("$0")' },
-      { label: "toObject", kind: "method", detail: "toObject() → plain object", insertText: "toObject()" },
+      { label: "has", kind: "method", detail: "has(key) \u2192 boolean", insertText: 'has("$0")' },
+      { label: "toObject", kind: "method", detail: "toObject() \u2192 plain object", insertText: "toObject()" }
     ],
     "pm.collectionVariables": [
-      { label: "get", kind: "method", detail: "get(key) → value", insertText: 'get("$0")' },
+      { label: "get", kind: "method", detail: "get(key) \u2192 value", insertText: 'get("$0")' },
       { label: "set", kind: "method", detail: "set(key, value)", insertText: 'set("$0", )' },
       { label: "unset", kind: "method", detail: "unset(key)", insertText: 'unset("$0")' },
-      { label: "has", kind: "method", detail: "has(key) → boolean", insertText: 'has("$0")' },
-      { label: "toObject", kind: "method", detail: "toObject() → plain object", insertText: "toObject()" },
+      { label: "has", kind: "method", detail: "has(key) \u2192 boolean", insertText: 'has("$0")' },
+      { label: "toObject", kind: "method", detail: "toObject() \u2192 plain object", insertText: "toObject()" }
     ],
     "pm.variables": [
-      { label: "get", kind: "method", detail: "get(key) → value", insertText: 'get("$0")' },
+      { label: "get", kind: "method", detail: "get(key) \u2192 value", insertText: 'get("$0")' },
       { label: "set", kind: "method", detail: "set(key, value)", insertText: 'set("$0", )' },
       { label: "unset", kind: "method", detail: "unset(key)", insertText: 'unset("$0")' },
-      { label: "has", kind: "method", detail: "has(key) → boolean", insertText: 'has("$0")' },
-      { label: "replaceIn", kind: "method", detail: "replaceIn(template) → string", insertText: 'replaceIn("$0")' },
+      { label: "has", kind: "method", detail: "has(key) \u2192 boolean", insertText: 'has("$0")' },
+      { label: "replaceIn", kind: "method", detail: "replaceIn(template) \u2192 string", insertText: 'replaceIn("$0")' }
     ],
     "pm.request": [
       { label: "url", kind: "prop", detail: "Request URL string", insertText: "url" },
       { label: "method", kind: "prop", detail: "HTTP method string", insertText: "method" },
       { label: "headers", kind: "prop", detail: "Request headers object", insertText: "headers." },
-      { label: "body", kind: "prop", detail: "Request body string", insertText: "body" },
+      { label: "body", kind: "prop", detail: "Request body string", insertText: "body" }
     ],
     "pm.request.headers": [
-      { label: "get", kind: "method", detail: "get(name) → value", insertText: 'get("$0")' },
+      { label: "get", kind: "method", detail: "get(name) \u2192 value", insertText: 'get("$0")' },
       { label: "add", kind: "method", detail: "add({ key, value })", insertText: 'add({ key: "$0", value: "" })' },
       { label: "upsert", kind: "method", detail: "upsert({ key, value })", insertText: 'upsert({ key: "$0", value: "" })' },
       { label: "remove", kind: "method", detail: "remove(name)", insertText: 'remove("$0")' },
-      { label: "toObject", kind: "method", detail: "toObject() → plain object", insertText: "toObject()" },
+      { label: "toObject", kind: "method", detail: "toObject() \u2192 plain object", insertText: "toObject()" }
     ],
     "pm.response": [
       { label: "code", kind: "prop", detail: "HTTP status code (number)", insertText: "code" },
       { label: "status", kind: "prop", detail: "HTTP status text", insertText: "status" },
-      { label: "json", kind: "method", detail: "json() → parsed JSON", insertText: "json()" },
-      { label: "text", kind: "method", detail: "text() → raw body string", insertText: "text()" },
+      { label: "json", kind: "method", detail: "json() \u2192 parsed JSON", insertText: "json()" },
+      { label: "text", kind: "method", detail: "text() \u2192 raw body string", insertText: "text()" },
       { label: "headers", kind: "prop", detail: "Response headers object", insertText: "headers." },
-      { label: "to", kind: "prop", detail: "pm.response.to.have.status(200)", insertText: "to." },
+      { label: "to", kind: "prop", detail: "pm.response.to.have.status(200)", insertText: "to." }
     ],
     "pm.response.headers": [
-      { label: "get", kind: "method", detail: "get(name) → value", insertText: 'get("$0")' },
-      { label: "toObject", kind: "method", detail: "toObject() → plain object", insertText: "toObject()" },
+      { label: "get", kind: "method", detail: "get(name) \u2192 value", insertText: 'get("$0")' },
+      { label: "toObject", kind: "method", detail: "toObject() \u2192 plain object", insertText: "toObject()" }
     ],
     "pm.response.to": [
-      { label: "have", kind: "prop", detail: "pm.response.to.have.status(...)", insertText: "have." },
+      { label: "have", kind: "prop", detail: "pm.response.to.have.status(...)", insertText: "have." }
     ],
     "pm.response.to.have": [
-      { label: "status", kind: "method", detail: "status(200)", insertText: "status($0)" },
+      { label: "status", kind: "method", detail: "status(200)", insertText: "status($0)" }
     ],
     console: [
       { label: "log", kind: "method", detail: "console.log(...args)", insertText: "log($0)" },
       { label: "info", kind: "method", detail: "console.info(...args)", insertText: "info($0)" },
       { label: "warn", kind: "method", detail: "console.warn(...args)", insertText: "warn($0)" },
-      { label: "error", kind: "method", detail: "console.error(...args)", insertText: "error($0)" },
+      { label: "error", kind: "method", detail: "console.error(...args)", insertText: "error($0)" }
     ],
     JSON: [
       { label: "parse", kind: "method", detail: "JSON.parse(text)", insertText: "parse($0)" },
-      { label: "stringify", kind: "method", detail: "JSON.stringify(value)", insertText: "stringify($0)" },
+      { label: "stringify", kind: "method", detail: "JSON.stringify(value)", insertText: "stringify($0)" }
     ],
     Object: [
       { label: "keys", kind: "method", detail: "Object.keys(obj)", insertText: "keys($0)" },
       { label: "values", kind: "method", detail: "Object.values(obj)", insertText: "values($0)" },
       { label: "entries", kind: "method", detail: "Object.entries(obj)", insertText: "entries($0)" },
-      { label: "assign", kind: "method", detail: "Object.assign(target, ...sources)", insertText: "assign($0)" },
+      { label: "assign", kind: "method", detail: "Object.assign(target, ...sources)", insertText: "assign($0)" }
     ],
     Array: [
       { label: "isArray", kind: "method", detail: "Array.isArray(val)", insertText: "isArray($0)" },
-      { label: "from", kind: "method", detail: "Array.from(iterable)", insertText: "from($0)" },
+      { label: "from", kind: "method", detail: "Array.from(iterable)", insertText: "from($0)" }
     ],
     Math: [
       { label: "floor", kind: "method", detail: "Math.floor(x)", insertText: "floor($0)" },
@@ -438,14 +399,13 @@
       { label: "round", kind: "method", detail: "Math.round(x)", insertText: "round($0)" },
       { label: "random", kind: "method", detail: "Math.random()", insertText: "random()" },
       { label: "max", kind: "method", detail: "Math.max(...nums)", insertText: "max($0)" },
-      { label: "min", kind: "method", detail: "Math.min(...nums)", insertText: "min($0)" },
+      { label: "min", kind: "method", detail: "Math.min(...nums)", insertText: "min($0)" }
     ],
     Date: [
-      { label: "now", kind: "method", detail: "Date.now() → timestamp ms", insertText: "now()" },
-    ],
+      { label: "now", kind: "method", detail: "Date.now() \u2192 timestamp ms", insertText: "now()" }
+    ]
   };
-
-  const EXPECT_CHAIN_COMPLETIONS = [
+  var EXPECT_CHAIN_COMPLETIONS = [
     { label: "to", kind: "prop", detail: "Chaining getter", insertText: "to." },
     { label: "be", kind: "prop", detail: "Chaining getter", insertText: "be." },
     { label: "have", kind: "prop", detail: "Chaining getter", insertText: "have." },
@@ -462,10 +422,9 @@
     { label: "true", kind: "prop", detail: "Strict true", insertText: "true" },
     { label: "false", kind: "prop", detail: "Strict false", insertText: "false" },
     { label: "null", kind: "prop", detail: "Strict null", insertText: "null" },
-    { label: "undefined", kind: "prop", detail: "Strict undefined", insertText: "undefined" },
+    { label: "undefined", kind: "prop", detail: "Strict undefined", insertText: "undefined" }
   ];
-
-  const GLOBAL_COMPLETIONS = [
+  var GLOBAL_COMPLETIONS = [
     { label: "pm", kind: "builtin", detail: "Postman script runtime API", insertText: "pm." },
     { label: "console", kind: "builtin", detail: "Console logging API", insertText: "console." },
     { label: "pm.test", kind: "snippet", detail: "Add a test assertion", insertText: 'pm.test("$0", () => {\n  \n});' },
@@ -486,25 +445,21 @@
     { label: "return", kind: "kw", detail: "Return value", insertText: "return " },
     { label: "if", kind: "kw", detail: "Conditional block", insertText: "if ($0) {\n  \n}" },
     { label: "for", kind: "kw", detail: "For loop", insertText: "for (const $0 of ) {\n  \n}" },
-    { label: "try", kind: "kw", detail: "Try/catch block", insertText: "try {\n  $0\n} catch (err) {\n  console.error(err);\n}" },
+    { label: "try", kind: "kw", detail: "Try/catch block", insertText: "try {\n  $0\n} catch (err) {\n  console.error(err);\n}" }
   ];
-
   function filterAndSort(items, prefix, phase) {
     const q = (prefix || "").toLowerCase();
-    return items
-      .filter((item) => {
-        if (item.phase && phase && item.phase !== phase) return false;
-        if (!q) return true;
-        return item.label.toLowerCase().includes(q);
-      })
-      .sort((a, b) => {
-        const aStarts = a.label.toLowerCase().startsWith(q) ? 0 : 1;
-        const bStarts = b.label.toLowerCase().startsWith(q) ? 0 : 1;
-        if (aStarts !== bStarts) return aStarts - bStarts;
-        return a.label.localeCompare(b.label);
-      });
+    return items.filter((item) => {
+      if (item.phase && phase && item.phase !== phase) return false;
+      if (!q) return true;
+      return item.label.toLowerCase().includes(q);
+    }).sort((a, b) => {
+      const aStarts = a.label.toLowerCase().startsWith(q) ? 0 : 1;
+      const bStarts = b.label.toLowerCase().startsWith(q) ? 0 : 1;
+      if (aStarts !== bStarts) return aStarts - bStarts;
+      return a.label.localeCompare(b.label);
+    });
   }
-
   function getScriptCompletions(code, cursorPos, options = {}) {
     const src = String(code ?? "");
     const pos = Math.max(0, Math.min(Number(cursorPos ?? src.length), src.length));
@@ -512,8 +467,6 @@
     const phase = options.phase || "before";
     const variables = Array.isArray(options.variables) ? options.variables : [];
     const force = Boolean(options.force);
-
-    // 1. Variable name completion inside pm.(environment|collectionVariables|variables).(get|set|unset|has)("..."
     const varCallMatch = before.match(
       /pm\.(?:environment|collectionVariables|variables)\.(?:get|set|unset|has)\(\s*(['"])([A-Za-z0-9_.-]*)$/
     );
@@ -524,13 +477,11 @@
         label: String(v),
         kind: "var",
         detail: "Variable",
-        insertText: String(v),
+        insertText: String(v)
       }));
       const items = filterAndSort(varItems, prefix, phase);
       return { items, replaceStart, replaceEnd: pos, prefix };
     }
-
-    // 2. Expect chain completion: pm.expect(...).to.be...
     const expectMatch = before.match(/pm\.expect\([^)]*\)(?:\.[A-Za-z_$][\w$]*)*\.([A-Za-z_$][\w$]*)?$/);
     if (expectMatch) {
       const prefix = expectMatch[1] || "";
@@ -538,8 +489,6 @@
       const items = filterAndSort(EXPECT_CHAIN_COMPLETIONS, prefix, phase);
       return { items, replaceStart, replaceEnd: pos, prefix };
     }
-
-    // 3. Member access completion: pm.environment.g -> get
     const memberMatch = before.match(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.([A-Za-z_$][\w$]*)?$/);
     if (memberMatch) {
       const chain = memberMatch[1];
@@ -552,8 +501,6 @@
       }
       return { items: [], replaceStart, replaceEnd: pos, prefix };
     }
-
-    // 4. Global / identifier completion
     const identMatch = before.match(/([A-Za-z_$][\w$]*)$/);
     if (identMatch) {
       const prefix = identMatch[1];
@@ -561,15 +508,12 @@
       const items = filterAndSort(GLOBAL_COMPLETIONS, prefix, phase);
       return { items, replaceStart, replaceEnd: pos, prefix };
     }
-
     if (force) {
       const items = filterAndSort(GLOBAL_COMPLETIONS, "", phase);
       return { items, replaceStart: pos, replaceEnd: pos, prefix: "" };
     }
-
     return { items: [], replaceStart: pos, replaceEnd: pos, prefix: "" };
   }
-
   function applyCompletion(code, completionContext, item) {
     const src = String(code ?? "");
     const start = completionContext.replaceStart;
@@ -581,12 +525,11 @@
     const newCursor = markerIdx >= 0 ? start + markerIdx : start + insertText.length;
     return { value: newValue, cursorPos: newCursor };
   }
-
-  return {
-    escapeHtml,
-    highlightJsHtml,
-    highlightConsoleHtml,
-    getScriptCompletions,
-    applyCompletion,
-  };
-});
+  return __toCommonJS(index_exports);
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = __EngineExport;
+} else {
+  root.ScriptEditorEngine = __EngineExport;
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);

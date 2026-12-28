@@ -1,25 +1,58 @@
-((root, factory) => {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.JourneyEngine = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, () => {
-  "use strict";
+/* Generated from frontend/engines/journey-engine/ — run `npm run build:engines` to rebuild. */
+((root) => {
+var __EngineExport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  const STORAGE_KEY = "postman-lightweight.api-journeys.v1";
+  // frontend/engines/journey-engine/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    STORAGE_KEY: () => STORAGE_KEY,
+    buildLocalCollectionFromJourney: () => buildLocalCollectionFromJourney,
+    buildPostmanV21CollectionFromJourney: () => buildPostmanV21CollectionFromJourney,
+    createJsonPlaceholderDemoJourney: () => createJsonPlaceholderDemoJourney,
+    createSocialDemoJourney: () => createSocialDemoJourney,
+    discoverResponsePaths: () => discoverResponsePaths,
+    evaluateAssertions: () => evaluateAssertions,
+    extractValueByRule: () => extractValueByRule,
+    generateCollectionLevelScript: () => generateCollectionLevelScript,
+    generateStepPostResponseScript: () => generateStepPostResponseScript,
+    getByPath: () => getByPath,
+    interpolateTemplate: () => interpolateTemplate,
+    loadJourneys: () => loadJourneys,
+    orderJourneyNodes: () => orderJourneyNodes,
+    runJourney: () => runJourney,
+    saveJourneys: () => saveJourneys,
+    splitPath: () => splitPath
+  });
 
+  // frontend/engines/journey-engine/extract.js
+  var STORAGE_KEY = "postman-lightweight.api-journeys.v1";
   function interpolateTemplate(text, vars) {
     if (typeof text !== "string") return text;
     if (!vars || typeof vars !== "object") return text;
     return text.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (match, key) => {
-      if (Object.prototype.hasOwnProperty.call(vars, key) && vars[key] !== undefined && vars[key] !== null) {
+      if (Object.prototype.hasOwnProperty.call(vars, key) && vars[key] !== void 0 && vars[key] !== null) {
         return String(vars[key]);
       }
       return match;
     });
   }
-
   function splitPath(path) {
     if (!path || typeof path !== "string") return [];
     const tokens = [];
@@ -28,26 +61,24 @@
     const regex = /([^.[\]]+)|\[(\d+|\*)\]/g;
     let m;
     while ((m = regex.exec(cleaned)) !== null) {
-      if (m[1] !== undefined) tokens.push(m[1]);
-      else if (m[2] !== undefined) tokens.push(m[2] === "*" ? "*" : Number(m[2]));
+      if (m[1] !== void 0) tokens.push(m[1]);
+      else if (m[2] !== void 0) tokens.push(m[2] === "*" ? "*" : Number(m[2]));
     }
     return tokens;
   }
-
   function getByPath(obj, path) {
-    if (obj === null || obj === undefined) return undefined;
+    if (obj === null || obj === void 0) return void 0;
     if (!path || path === "$" || path === ".") return obj;
     const tokens = splitPath(path);
     let cur = obj;
     for (const token of tokens) {
-      if (cur === null || cur === undefined) return undefined;
+      if (cur === null || cur === void 0) return void 0;
       cur = cur[token];
     }
     return cur;
   }
-
   function getHeaderCaseInsensitive(headers, name) {
-    if (!headers || !name) return undefined;
+    if (!headers || !name) return void 0;
     const target = String(name).toLowerCase();
     if (Array.isArray(headers)) {
       for (const entry of headers) {
@@ -58,24 +89,15 @@
           return entry.value;
         }
       }
-      return undefined;
+      return void 0;
     }
     if (typeof headers === "object") {
       for (const [k, v] of Object.entries(headers)) {
         if (k.toLowerCase() === target) return v;
       }
     }
-    return undefined;
+    return void 0;
   }
-
-  /**
-   * Extract a value from an API response using an extraction rule.
-   * rule = {
-   *   id, variableName, source: "body" | "header" | "status",
-   *   mode: "exact" | "random" | "first" | "last" | "index",
-   *   path, arrayPath, itemPath, index
-   * }
-   */
   function extractValueByRule(response, rule, randomFn = Math.random) {
     if (!rule || !rule.variableName) {
       return { ok: false, error: "Extraction rule missing variableName" };
@@ -86,36 +108,32 @@
     }
     if (source === "header") {
       const val = getHeaderCaseInsensitive(response.headers, rule.path);
-      if (val === undefined) {
+      if (val === void 0) {
         return { ok: false, error: `Header '${rule.path}' not found` };
       }
       return { ok: true, value: String(val) };
     }
-
-    const body = response.json !== undefined ? response.json : response.body;
+    const body = response.json !== void 0 ? response.json : response.body;
     const mode = rule.mode || "exact";
-
     if (mode === "exact") {
       const val = getByPath(body, rule.path);
-      if (val === undefined) {
+      if (val === void 0) {
         return { ok: false, error: `Path '${rule.path}' not found in response body` };
       }
       return {
         ok: true,
         value: typeof val === "object" && val !== null ? JSON.stringify(val) : String(val),
-        rawValue: val,
+        rawValue: val
       };
     }
-
-    const arrPath = rule.arrayPath !== undefined ? rule.arrayPath : rule.path;
+    const arrPath = rule.arrayPath !== void 0 ? rule.arrayPath : rule.path;
     const arr = arrPath ? getByPath(body, arrPath) : body;
     if (!Array.isArray(arr) || arr.length === 0) {
       return {
         ok: false,
-        error: `Array at '${arrPath || "$"}' is missing or empty`,
+        error: `Array at '${arrPath || "$"}' is missing or empty`
       };
     }
-
     let pickedIndex = 0;
     if (mode === "random") {
       const r = Number(randomFn());
@@ -131,38 +149,29 @@
       }
       pickedIndex = idx;
     }
-
     const pickedItem = arr[pickedIndex];
     const finalVal = rule.itemPath ? getByPath(pickedItem, rule.itemPath) : pickedItem;
-    if (finalVal === undefined) {
+    if (finalVal === void 0) {
       return {
         ok: false,
-        error: `Property '${rule.itemPath}' not found on array item [${pickedIndex}]`,
+        error: `Property '${rule.itemPath}' not found on array item [${pickedIndex}]`
       };
     }
-
     return {
       ok: true,
       value: typeof finalVal === "object" && finalVal !== null ? JSON.stringify(finalVal) : String(finalVal),
       rawValue: finalVal,
       pickedIndex,
-      arrayLength: arr.length,
+      arrayLength: arr.length
     };
   }
-
-  /**
-   * Discover inspectable JSON paths (both exact scalar paths and array-item paths)
-   * so the UI can let users click any property to extract or randomly pick from an array.
-   */
   function discoverResponsePaths(data, maxDepth = 4) {
     const exact = [];
     const arrayItems = [];
-    const seenExact = new Set();
-    const seenArray = new Set();
-
+    const seenExact = /* @__PURE__ */ new Set();
+    const seenArray = /* @__PURE__ */ new Set();
     function walk(node, prefix, depth) {
-      if (depth > maxDepth || node === null || node === undefined) return;
-
+      if (depth > maxDepth || node === null || node === void 0) return;
       if (Array.isArray(node)) {
         const arrPath = prefix || "";
         if (node.length > 0) {
@@ -179,7 +188,7 @@
                     itemPath: k,
                     sampleValue: v,
                     arrayLength: node.length,
-                    valueType: typeof v,
+                    valueType: typeof v
                   });
                 }
               }
@@ -194,14 +203,13 @@
                 itemPath: "",
                 sampleValue: sample,
                 arrayLength: node.length,
-                valueType: typeof sample,
+                valueType: typeof sample
               });
             }
           }
         }
         return;
       }
-
       if (typeof node === "object") {
         for (const [k, v] of Object.entries(node)) {
           const nextPath = prefix ? `${prefix}.${k}` : k;
@@ -212,7 +220,7 @@
                 label: nextPath,
                 path: nextPath,
                 sampleValue: v,
-                valueType: v === null ? "null" : typeof v,
+                valueType: v === null ? "null" : typeof v
               });
             }
           } else {
@@ -221,30 +229,20 @@
         }
       }
     }
-
     walk(data, "", 0);
     return { exact, arrayItems };
   }
-
-  /**
-   * Topologically sort journey nodes according to directed edges.
-   * When edges exist, only connected workflow nodes are included (isolated scratch nodes
-   * sitting unwired on the canvas are skipped unless includeIsolated is true), and connected
-   * chains are followed depth-first so a flow completes end-to-end without jumping prematurely.
-   */
   function orderJourneyNodes(nodes = [], edges = [], options = {}) {
     const includeIsolated = Boolean(options.includeIsolated);
-    const nodeMap = new Map();
-    const inDegree = new Map();
-    const adj = new Map();
-    const connectedIds = new Set();
-
+    const nodeMap = /* @__PURE__ */ new Map();
+    const inDegree = /* @__PURE__ */ new Map();
+    const adj = /* @__PURE__ */ new Map();
+    const connectedIds = /* @__PURE__ */ new Set();
     for (const node of nodes) {
       nodeMap.set(node.id, node);
       inDegree.set(node.id, 0);
       adj.set(node.id, []);
     }
-
     for (const edge of edges) {
       if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
       if (edge.source === edge.target) continue;
@@ -253,12 +251,7 @@
       adj.get(edge.source).push(edge.target);
       inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
     }
-
-    const activeNodes =
-      connectedIds.size > 0 && !includeIsolated
-        ? nodes.filter((n) => connectedIds.has(n.id))
-        : nodes.slice();
-
+    const activeNodes = connectedIds.size > 0 && !includeIsolated ? nodes.filter((n) => connectedIds.has(n.id)) : nodes.slice();
     const sortByPos = (a, b) => {
       const ax = a.position?.x ?? 0;
       const bx = b.position?.x ?? 0;
@@ -268,26 +261,16 @@
       if (ay !== by) return ay - by;
       return String(a.id).localeCompare(String(b.id));
     };
-
     const roots = activeNodes.filter((n) => (inDegree.get(n.id) || 0) === 0).sort(sortByPos);
     const ordered = [];
-    const visited = new Set();
-
-    // Stack-based topological traversal: unlocked downstream neighbors run next
-    // so connected chains complete end-to-end before moving to another root.
+    const visited = /* @__PURE__ */ new Set();
     const stack = roots.slice().reverse();
-
     while (stack.length > 0) {
       const current = stack.pop();
       if (visited.has(current.id)) continue;
       visited.add(current.id);
       ordered.push(current);
-
-      const neighbors = (adj.get(current.id) || [])
-        .map((id) => nodeMap.get(id))
-        .filter(Boolean)
-        .sort(sortByPos);
-
+      const neighbors = (adj.get(current.id) || []).map((id) => nodeMap.get(id)).filter(Boolean).sort(sortByPos);
       const ready = [];
       for (const next of neighbors) {
         const nextDeg = (inDegree.get(next.id) || 0) - 1;
@@ -300,16 +283,14 @@
         stack.push(ready[i]);
       }
     }
-
-    // Fallback if cycle exists: append remaining active nodes deterministically
     if (ordered.length < activeNodes.length) {
       const remaining = activeNodes.filter((n) => !visited.has(n.id)).sort(sortByPos);
       ordered.push(...remaining);
     }
-
     return ordered;
   }
 
+  // frontend/engines/journey-engine/runner.js
   function normalizeHeadersForSend(rawHeaders, vars) {
     const out = {};
     if (Array.isArray(rawHeaders)) {
@@ -327,12 +308,8 @@
     }
     return out;
   }
-
   function evaluateAssertions(node, response) {
-    const assertions = Array.isArray(node.data?.assertions) && node.data.assertions.length > 0
-      ? node.data.assertions
-      : [{ type: "status-ok", label: "Status is 2xx" }];
-
+    const assertions = Array.isArray(node.data?.assertions) && node.data.assertions.length > 0 ? node.data.assertions : [{ type: "status-ok", label: "Status is 2xx" }];
     const results = [];
     for (const assertion of assertions) {
       if (assertion.type === "status-equals") {
@@ -341,22 +318,22 @@
         results.push({
           label: assertion.label || `Status equals ${expected}`,
           passed,
-          error: passed ? null : `Expected status ${expected}, got ${response.status}`,
+          error: passed ? null : `Expected status ${expected}, got ${response.status}`
         });
       } else if (assertion.type === "status-ok") {
         const passed = Number(response.status) >= 200 && Number(response.status) < 300;
         results.push({
           label: assertion.label || "Status is 2xx",
           passed,
-          error: passed ? null : `Expected 2xx status, got ${response.status}`,
+          error: passed ? null : `Expected 2xx status, got ${response.status}`
         });
       } else if (assertion.type === "json-path-exists") {
         const val = getByPath(response.json, assertion.path);
-        const passed = val !== undefined && val !== null;
+        const passed = val !== void 0 && val !== null;
         results.push({
           label: assertion.label || `Response has '${assertion.path}'`,
           passed,
-          error: passed ? null : `Path '${assertion.path}' missing in JSON response`,
+          error: passed ? null : `Path '${assertion.path}' missing in JSON response`
         });
       } else if (assertion.type === "json-path-equals") {
         const val = getByPath(response.json, assertion.path);
@@ -364,16 +341,12 @@
         results.push({
           label: assertion.label || `${assertion.path} == ${assertion.expected}`,
           passed,
-          error: passed ? null : `Expected '${assertion.expected}', got '${val}'`,
+          error: passed ? null : `Expected '${assertion.expected}', got '${val}'`
         });
       }
     }
     return results;
   }
-
-  /**
-   * Execute an entire API Journey step by step.
-   */
   async function runJourney({
     journey,
     initialVars = {},
@@ -381,7 +354,7 @@
     onEvent,
     randomFn = Math.random,
     stopOnError = true,
-    stepDelayMs = 0,
+    stepDelayMs = 0
   }) {
     if (typeof sendRequest !== "function") {
       throw new Error("runJourney requires a sendRequest function");
@@ -389,14 +362,12 @@
     const orderedNodes = orderJourneyNodes(journey.nodes || [], journey.edges || []);
     const delayMs = Math.max(0, Number(stepDelayMs) || 0);
     const vars = {
-      ...(journey.variables || {}),
-      ...initialVars,
+      ...journey.variables || {},
+      ...initialVars
     };
-
     const stepResults = [];
     let allPassed = true;
     const startedAt = Date.now();
-
     for (let idx = 0; idx < orderedNodes.length; idx++) {
       const node = orderedNodes[idx];
       const stepData = node.data || {};
@@ -404,7 +375,6 @@
       const resolvedUrl = interpolateTemplate(String(stepData.url || ""), vars);
       const resolvedHeaders = normalizeHeadersForSend(stepData.headers, vars);
       const rawBody = stepData.body ? interpolateTemplate(String(stepData.body), vars) : null;
-
       if (onEvent) {
         onEvent({
           type: "step-start",
@@ -413,49 +383,44 @@
           total: orderedNodes.length,
           method,
           url: resolvedUrl,
-          varsSnapshot: { ...vars },
+          varsSnapshot: { ...vars }
         });
       }
-
       const stepStart = Date.now();
       try {
         const resp = await sendRequest({
           method,
           url: resolvedUrl,
           headers: resolvedHeaders,
-          body: rawBody,
+          body: rawBody
         });
-
-        const durationMs = resp.durationMs ?? (Date.now() - stepStart);
+        const durationMs = resp.durationMs ?? Date.now() - stepStart;
         let parsedJson = resp.json;
-        if (parsedJson === undefined && typeof resp.bodyText === "string" && resp.bodyText.trim()) {
+        if (parsedJson === void 0 && typeof resp.bodyText === "string" && resp.bodyText.trim()) {
           try {
             parsedJson = JSON.parse(resp.bodyText);
           } catch (_) {
-            parsedJson = undefined;
+            parsedJson = void 0;
           }
         }
-
         const normalizedResp = {
           status: resp.status,
           statusText: resp.statusText || "",
           headers: resp.headers || {},
-          bodyText: resp.bodyText ?? (parsedJson !== undefined ? JSON.stringify(parsedJson, null, 2) : ""),
+          bodyText: resp.bodyText ?? (parsedJson !== void 0 ? JSON.stringify(parsedJson, null, 2) : ""),
           json: parsedJson,
-          durationMs,
+          durationMs
         };
-
         const assertionResults = evaluateAssertions(node, normalizedResp);
         const extractions = [];
         const rules = Array.isArray(stepData.extractions) ? stepData.extractions : [];
         let extractionFailed = false;
-
         for (const rule of rules) {
           if (!rule || !rule.variableName) continue;
           const res = extractValueByRule(normalizedResp, rule, randomFn);
           extractions.push({
             rule,
-            ...res,
+            ...res
           });
           if (res.ok) {
             vars[rule.variableName] = res.value;
@@ -463,11 +428,9 @@
             extractionFailed = true;
           }
         }
-
         const assertionsPassed = assertionResults.every((a) => a.passed);
         const stepPassed = assertionsPassed && !extractionFailed;
         if (!stepPassed) allPassed = false;
-
         const record = {
           nodeId: node.id,
           name: stepData.name || node.id,
@@ -479,30 +442,27 @@
           assertions: assertionResults,
           extractions,
           passed: stepPassed,
-          durationMs,
+          durationMs
         };
         stepResults.push(record);
-
         if (onEvent) {
           onEvent({
             type: "step-complete",
             nodeId: node.id,
             result: record,
-            varsSnapshot: { ...vars },
+            varsSnapshot: { ...vars }
           });
         }
-
         if (!stepPassed && stopOnError) {
           break;
         }
-
         if (delayMs > 0 && idx < orderedNodes.length - 1) {
           if (onEvent) {
             onEvent({
               type: "step-delay",
               delayMs,
               completedNodeId: node.id,
-              nextNodeId: orderedNodes[idx + 1].id,
+              nextNodeId: orderedNodes[idx + 1].id
             });
           }
           await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -521,25 +481,22 @@
           extractions: [],
           passed: false,
           error: err.message || String(err),
-          durationMs: Date.now() - stepStart,
+          durationMs: Date.now() - stepStart
         };
         stepResults.push(record);
-
         if (onEvent) {
           onEvent({
             type: "step-error",
             nodeId: node.id,
             result: record,
-            varsSnapshot: { ...vars },
+            varsSnapshot: { ...vars }
           });
         }
-
         if (stopOnError) {
           break;
         }
       }
     }
-
     const summary = {
       ok: allPassed,
       totalSteps: orderedNodes.length,
@@ -548,16 +505,13 @@
       failedSteps: stepResults.filter((s) => !s.passed).length,
       durationMs: Date.now() - startedAt,
       finalVars: vars,
-      steps: stepResults,
+      steps: stepResults
     };
-
     if (onEvent) {
       onEvent({ type: "journey-complete", summary });
     }
-
     return summary;
   }
-
   function jsAccessChain(rootExpr, path) {
     const tokens = splitPath(path);
     let expr = rootExpr;
@@ -573,27 +527,21 @@
     return expr;
   }
 
-  /**
-   * Generate idiomatic Postman post-response test script for a single journey step.
-   */
+  // frontend/engines/journey-engine/codegen.js
   function generateStepPostResponseScript(node, nextNode = null) {
     const data = node.data || {};
     const stepName = data.name || node.id;
     const lines = [
-      `// Auto-generated by API Journey — Step: ${stepName}`,
+      `// Auto-generated by API Journey \u2014 Step: ${stepName}`,
       `let jsonData = null;`,
       `try {`,
       `  jsonData = pm.response.json();`,
       `} catch (e) {`,
       `  jsonData = null;`,
       `}`,
-      ``,
+      ``
     ];
-
-    const assertions = Array.isArray(data.assertions) && data.assertions.length > 0
-      ? data.assertions
-      : [{ type: "status-ok", label: "Status code is 2xx" }];
-
+    const assertions = Array.isArray(data.assertions) && data.assertions.length > 0 ? data.assertions : [{ type: "status-ok", label: "Status code is 2xx" }];
     for (const assertion of assertions) {
       if (assertion.type === "status-equals") {
         const expected = Number(assertion.expected ?? 200);
@@ -630,14 +578,12 @@
         );
       }
     }
-
     const rules = Array.isArray(data.extractions) ? data.extractions : [];
     for (const rule of rules) {
       if (!rule || !rule.variableName) continue;
       const varName = rule.variableName;
       const source = rule.source || "body";
       const mode = rule.mode || "exact";
-
       if (source === "header") {
         lines.push(
           `// Extract header '${rule.path}' -> {{${varName}}}`,
@@ -666,7 +612,7 @@
           ``
         );
       } else {
-        const arrPath = rule.arrayPath !== undefined ? rule.arrayPath : rule.path;
+        const arrPath = rule.arrayPath !== void 0 ? rule.arrayPath : rule.path;
         const arrExpr = arrPath ? jsAccessChain("jsonData", arrPath) : "jsonData";
         const id = sanitizeJsId(varName);
         let pickExpr = `arr_${id}[0]`;
@@ -700,7 +646,6 @@
         );
       }
     }
-
     if (nextNode) {
       lines.push(
         `// Next journey step: ${nextNode.data?.name || nextNode.id}`,
@@ -716,23 +661,17 @@
         `}`
       );
     }
-
     return lines.join("\n").trim() + "\n";
   }
-
   function sanitizeJsId(name) {
     return String(name || "var").replace(/[^a-zA-Z0-9_$]/g, "_");
   }
-
-  /**
-   * Generate a collection-level overview script (for Postman Collection > Scripts > Post-response).
-   */
   function generateCollectionLevelScript(journey) {
     const ordered = orderJourneyNodes(journey.nodes || [], journey.edges || []);
     const stepList = ordered.map((n, i) => `${i + 1}. ${n.data?.method || "GET"} ${n.data?.name || n.id}`).join("\n//   ");
     return [
       `// =========================================================================`,
-      `// Collection-Level Test Script — API Journey: ${journey.name || "Untitled Journey"}`,
+      `// Collection-Level Test Script \u2014 API Journey: ${journey.name || "Untitled Journey"}`,
       `// Steps (${ordered.length}):`,
       `//   ${stepList}`,
       `// =========================================================================`,
@@ -744,13 +683,9 @@
       `pm.test("Response does not return 5xx server error", function () {`,
       `  pm.expect(pm.response.code).to.be.below(500);`,
       `});`,
-      ``,
+      ``
     ].join("\n");
   }
-
-  /**
-   * Build a postman-lightweight LocalStore collection from a Journey.
-   */
   function buildLocalCollectionFromJourney(journey) {
     const ordered = orderJourneyNodes(journey.nodes || [], journey.edges || []);
     const colId = `local-col-journey-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -758,10 +693,8 @@
     const variables = Object.entries(varsObj).map(([key, value]) => ({
       key,
       value: String(value ?? ""),
-      enabled: true,
+      enabled: true
     }));
-
-    // Ensure every extracted variable also appears in collection variables list (initially empty)
     const existingKeys = new Set(variables.map((v) => v.key));
     for (const node of ordered) {
       for (const rule of node.data?.extractions || []) {
@@ -771,20 +704,12 @@
         }
       }
     }
-
     const items = ordered.map((node, idx) => {
       const nextNode = ordered[idx + 1] || null;
       const data = node.data || {};
-      const headers = Array.isArray(data.headers)
-        ? data.headers
-            .filter((h) => h && h.key)
-            .map((h) => ({ key: h.key, value: String(h.value ?? ""), enabled: h.enabled !== false }))
-        : [];
-      const body = data.body
-        ? { type: "json", content: String(data.body) }
-        : null;
+      const headers = Array.isArray(data.headers) ? data.headers.filter((h) => h && h.key).map((h) => ({ key: h.key, value: String(h.value ?? ""), enabled: h.enabled !== false })) : [];
+      const body = data.body ? { type: "json", content: String(data.body) } : null;
       const postResponse = generateStepPostResponseScript(node, nextNode);
-
       return {
         id: `local-req-j-${idx + 1}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         name: data.name || `Step ${idx + 1}`,
@@ -799,11 +724,10 @@
         description: data.description || `Step ${idx + 1} of API Journey "${journey.name || "Untitled Journey"}"`,
         scripts: {
           beforeRequest: data.preRequestScript || "",
-          afterResponse: postResponse,
-        },
+          afterResponse: postResponse
+        }
       };
     });
-
     return {
       id: colId,
       name: journey.name || "API Journey Collection",
@@ -812,37 +736,34 @@
       description: journey.description || `Generated from API Journey (${ordered.length} steps)`,
       variables,
       collectionScript: generateCollectionLevelScript(journey),
-      items,
+      items
     };
   }
 
-  /**
-   * Build a standard Postman Collection v2.1.0 JSON object ready for import or Newman/Postman CLI.
-   */
+  // frontend/engines/journey-engine/demos-storage.js
   function buildPostmanV21CollectionFromJourney(journey) {
     const localCol = buildLocalCollectionFromJourney(journey);
     const collectionLevelScript = generateCollectionLevelScript(journey);
-
     return {
       info: {
         _postman_id: `journey-${Date.now()}`,
         name: localCol.name,
         description: localCol.description,
-        schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+        schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
       },
       variable: localCol.variables.map((v) => ({
         key: v.key,
         value: v.value,
-        type: "string",
+        type: "string"
       })),
       event: [
         {
           listen: "test",
           script: {
             type: "text/javascript",
-            exec: collectionLevelScript.split("\n"),
-          },
-        },
+            exec: collectionLevelScript.split("\n")
+          }
+        }
       ],
       item: localCol.items.map((item) => {
         const events = [];
@@ -851,8 +772,8 @@
             listen: "prerequest",
             script: {
               type: "text/javascript",
-              exec: item.scripts.beforeRequest.split("\n"),
-            },
+              exec: item.scripts.beforeRequest.split("\n")
+            }
           });
         }
         if (item.scripts?.afterResponse && item.scripts.afterResponse.trim()) {
@@ -860,59 +781,50 @@
             listen: "test",
             script: {
               type: "text/javascript",
-              exec: item.scripts.afterResponse.split("\n"),
-            },
+              exec: item.scripts.afterResponse.split("\n")
+            }
           });
         }
-
         const req = {
           method: item.method,
           header: (item.headers || []).map((h) => ({
             key: h.key,
             value: h.value,
-            disabled: h.enabled === false,
+            disabled: h.enabled === false
           })),
           url: {
-            raw: item.url,
+            raw: item.url
           },
-          description: item.description || "",
+          description: item.description || ""
         };
-
         if (item.body && item.body.content) {
           req.body = {
             mode: "raw",
             raw: item.body.content,
             options: {
-              raw: { language: "json" },
-            },
+              raw: { language: "json" }
+            }
           };
         }
-
         return {
           name: item.name,
           event: events,
           request: req,
-          response: [],
+          response: []
         };
-      }),
+      })
     };
   }
-
-  /**
-   * Built-in example Social Feed API Journey matching the user's scenario:
-   * Login -> List Posts -> Random Post Detail -> Like -> Comment -> Share -> Logout
-   */
   function createSocialDemoJourney(baseUrl = "http://127.0.0.1:4010") {
     const id = `journey-social-demo-${Date.now()}`;
     return {
       id,
       name: "Social App User Journey (Demo)",
-      description:
-        "End-to-end flow: Login → List Posts → Pick Random Post ID → Post Detail → Like → Comment → Share → Logout",
+      description: "End-to-end flow: Login \u2192 List Posts \u2192 Pick Random Post ID \u2192 Post Detail \u2192 Like \u2192 Comment \u2192 Share \u2192 Logout",
       variables: {
         baseUrl,
         email: "demo@example.com",
-        password: "secret123",
+        password: "secret123"
       },
       nodes: [
         {
@@ -927,13 +839,13 @@
             body: JSON.stringify({ email: "{{email}}", password: "{{password}}" }, null, 2),
             assertions: [
               { type: "status-equals", expected: 200, label: "Login succeeds (200)" },
-              { type: "json-path-exists", path: "token", label: "Returns bearer token" },
+              { type: "json-path-exists", path: "token", label: "Returns bearer token" }
             ],
             extractions: [
               { id: "ext-token", variableName: "token", source: "body", mode: "exact", path: "token" },
-              { id: "ext-user", variableName: "userId", source: "body", mode: "exact", path: "user.id" },
-            ],
-          },
+              { id: "ext-user", variableName: "userId", source: "body", mode: "exact", path: "user.id" }
+            ]
+          }
         },
         {
           id: "step-posts",
@@ -947,7 +859,7 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Posts loaded (200)" },
-              { type: "json-path-exists", path: "posts", label: "Contains posts array" },
+              { type: "json-path-exists", path: "posts", label: "Contains posts array" }
             ],
             extractions: [
               {
@@ -956,10 +868,10 @@
                 source: "body",
                 mode: "random",
                 arrayPath: "posts",
-                itemPath: "id",
-              },
-            ],
-          },
+                itemPath: "id"
+              }
+            ]
+          }
         },
         {
           id: "step-detail",
@@ -973,12 +885,12 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Post detail found (200)" },
-              { type: "json-path-exists", path: "post.title", label: "Has post title" },
+              { type: "json-path-exists", path: "post.title", label: "Has post title" }
             ],
             extractions: [
-              { id: "ext-title", variableName: "postTitle", source: "body", mode: "exact", path: "post.title" },
-            ],
-          },
+              { id: "ext-title", variableName: "postTitle", source: "body", mode: "exact", path: "post.title" }
+            ]
+          }
         },
         {
           id: "step-like",
@@ -992,10 +904,10 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Post liked (200)" },
-              { type: "json-path-exists", path: "likes", label: "Returns updated likes count" },
+              { type: "json-path-exists", path: "likes", label: "Returns updated likes count" }
             ],
-            extractions: [],
-          },
+            extractions: []
+          }
         },
         {
           id: "step-comment",
@@ -1007,17 +919,17 @@
             url: "{{baseUrl}}/api/posts/{{postId}}/comment",
             headers: [
               { key: "Authorization", value: "Bearer {{token}}", enabled: true },
-              { key: "Content-Type", value: "application/json", enabled: true },
+              { key: "Content-Type", value: "application/json", enabled: true }
             ],
             body: JSON.stringify({ text: "Awesome read: {{postTitle}}!" }, null, 2),
             assertions: [
               { type: "status-equals", expected: 201, label: "Comment created (201)" },
-              { type: "json-path-exists", path: "comment.id", label: "Returns comment id" },
+              { type: "json-path-exists", path: "comment.id", label: "Returns comment id" }
             ],
             extractions: [
-              { id: "ext-cmt", variableName: "commentId", source: "body", mode: "exact", path: "comment.id" },
-            ],
-          },
+              { id: "ext-cmt", variableName: "commentId", source: "body", mode: "exact", path: "comment.id" }
+            ]
+          }
         },
         {
           id: "step-share",
@@ -1029,17 +941,17 @@
             url: "{{baseUrl}}/api/posts/{{postId}}/share",
             headers: [
               { key: "Authorization", value: "Bearer {{token}}", enabled: true },
-              { key: "Content-Type", value: "application/json", enabled: true },
+              { key: "Content-Type", value: "application/json", enabled: true }
             ],
             body: JSON.stringify({ channel: "twitter" }, null, 2),
             assertions: [
               { type: "status-equals", expected: 200, label: "Post shared (200)" },
-              { type: "json-path-exists", path: "shareUrl", label: "Returns share URL" },
+              { type: "json-path-exists", path: "shareUrl", label: "Returns share URL" }
             ],
             extractions: [
-              { id: "ext-share", variableName: "shareUrl", source: "body", mode: "exact", path: "shareUrl" },
-            ],
-          },
+              { id: "ext-share", variableName: "shareUrl", source: "body", mode: "exact", path: "shareUrl" }
+            ]
+          }
         },
         {
           id: "step-logout",
@@ -1053,36 +965,32 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Logged out (200)" },
-              { type: "json-path-equals", path: "loggedOut", expected: "true", label: "loggedOut is true" },
+              { type: "json-path-equals", path: "loggedOut", expected: "true", label: "loggedOut is true" }
             ],
-            extractions: [],
-          },
-        },
+            extractions: []
+          }
+        }
       ],
       edges: [
         { id: "e-1-2", source: "step-login", target: "step-posts", label: "{{token}}", animated: true },
-        { id: "e-2-3", source: "step-posts", target: "step-detail", label: "🎲 {{postId}}", animated: true },
+        { id: "e-2-3", source: "step-posts", target: "step-detail", label: "\u{1F3B2} {{postId}}", animated: true },
         { id: "e-3-4", source: "step-detail", target: "step-like", label: "{{postId}}", animated: true },
         { id: "e-4-5", source: "step-like", target: "step-comment", label: "{{postTitle}}", animated: true },
         { id: "e-5-6", source: "step-comment", target: "step-share", label: "{{postId}}", animated: true },
-        { id: "e-6-7", source: "step-share", target: "step-logout", label: "{{token}}", animated: true },
-      ],
+        { id: "e-6-7", source: "step-share", target: "step-logout", label: "{{token}}", animated: true }
+      ]
     };
   }
 
-  /**
-   * Built-in JSONPlaceholder API Journey covering all core REST operations:
-   * List Posts -> Get Post -> Nested Comments -> Filter Comments -> Create -> Update (PUT) -> Patch -> Delete
-   */
+  // frontend/engines/journey-engine/export.js
   function createJsonPlaceholderDemoJourney(baseUrl = "https://jsonplaceholder.typicode.com") {
     const id = `journey-jsonplaceholder-demo-${Date.now()}`;
     return {
       id,
       name: "JSONPlaceholder API Journey (Demo)",
-      description:
-        "Live REST API flow using jsonplaceholder.typicode.com: List → Get → Nested Comments → Filter → Create → Update → Patch → Delete",
+      description: "Live REST API flow using jsonplaceholder.typicode.com: List \u2192 Get \u2192 Nested Comments \u2192 Filter \u2192 Create \u2192 Update \u2192 Patch \u2192 Delete",
       variables: {
-        baseUrl,
+        baseUrl
       },
       nodes: [
         {
@@ -1097,7 +1005,7 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Posts loaded (200)" },
-              { type: "json-path-exists", path: "0.id", label: "Returns posts array" },
+              { type: "json-path-exists", path: "0.id", label: "Returns posts array" }
             ],
             extractions: [
               {
@@ -1106,10 +1014,10 @@
                 source: "body",
                 mode: "random",
                 arrayPath: "",
-                itemPath: "id",
-              },
-            ],
-          },
+                itemPath: "id"
+              }
+            ]
+          }
         },
         {
           id: "step-get-post",
@@ -1123,13 +1031,13 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Post detail found (200)" },
-              { type: "json-path-exists", path: "title", label: "Has post title" },
+              { type: "json-path-exists", path: "title", label: "Has post title" }
             ],
             extractions: [
               { id: "ext-post-title", variableName: "postTitle", source: "body", mode: "exact", path: "title" },
-              { id: "ext-post-user", variableName: "userId", source: "body", mode: "exact", path: "userId" },
-            ],
-          },
+              { id: "ext-post-user", variableName: "userId", source: "body", mode: "exact", path: "userId" }
+            ]
+          }
         },
         {
           id: "step-nested-comments",
@@ -1143,12 +1051,12 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Nested comments loaded (200)" },
-              { type: "json-path-exists", path: "0.email", label: "Contains comment items" },
+              { type: "json-path-exists", path: "0.email", label: "Contains comment items" }
             ],
             extractions: [
-              { id: "ext-comment-email", variableName: "commentEmail", source: "body", mode: "exact", path: "0.email" },
-            ],
-          },
+              { id: "ext-comment-email", variableName: "commentEmail", source: "body", mode: "exact", path: "0.email" }
+            ]
+          }
         },
         {
           id: "step-filter-comments",
@@ -1162,10 +1070,10 @@
             body: "",
             assertions: [
               { type: "status-equals", expected: 200, label: "Filtered comments loaded (200)" },
-              { type: "json-path-exists", path: "0.id", label: "Has filtered comments" },
+              { type: "json-path-exists", path: "0.id", label: "Has filtered comments" }
             ],
-            extractions: [],
-          },
+            extractions: []
+          }
         },
         {
           id: "step-create-post",
@@ -1180,19 +1088,19 @@
               {
                 title: "Follow-up to {{postTitle}}",
                 body: "Created during API Journey demo by user {{userId}}.",
-                userId: 1,
+                userId: 1
               },
               null,
               2
             ),
             assertions: [
               { type: "status-equals", expected: 201, label: "Post created (201)" },
-              { type: "json-path-exists", path: "id", label: "Returns created post id" },
+              { type: "json-path-exists", path: "id", label: "Returns created post id" }
             ],
             extractions: [
-              { id: "ext-created-id", variableName: "createdPostId", source: "body", mode: "exact", path: "id" },
-            ],
-          },
+              { id: "ext-created-id", variableName: "createdPostId", source: "body", mode: "exact", path: "id" }
+            ]
+          }
         },
         {
           id: "step-update-post",
@@ -1208,17 +1116,17 @@
                 id: 1,
                 title: "Updated: {{postTitle}}",
                 body: "Full replacement payload via PUT.",
-                userId: 1,
+                userId: 1
               },
               null,
               2
             ),
             assertions: [
               { type: "status-equals", expected: 200, label: "Post updated (200)" },
-              { type: "json-path-exists", path: "title", label: "Returns updated title" },
+              { type: "json-path-exists", path: "title", label: "Returns updated title" }
             ],
-            extractions: [],
-          },
+            extractions: []
+          }
         },
         {
           id: "step-patch-post",
@@ -1231,17 +1139,17 @@
             headers: [{ key: "Content-Type", value: "application/json; charset=UTF-8", enabled: true }],
             body: JSON.stringify(
               {
-                title: "Patched Title for Post #{{postId}}",
+                title: "Patched Title for Post #{{postId}}"
               },
               null,
               2
             ),
             assertions: [
               { type: "status-equals", expected: 200, label: "Post patched (200)" },
-              { type: "json-path-exists", path: "title", label: "Returns patched title" },
+              { type: "json-path-exists", path: "title", label: "Returns patched title" }
             ],
-            extractions: [],
-          },
+            extractions: []
+          }
         },
         {
           id: "step-delete-post",
@@ -1254,24 +1162,23 @@
             headers: [],
             body: "",
             assertions: [
-              { type: "status-equals", expected: 200, label: "Post deleted (200)" },
+              { type: "status-equals", expected: 200, label: "Post deleted (200)" }
             ],
-            extractions: [],
-          },
-        },
+            extractions: []
+          }
+        }
       ],
       edges: [
-        { id: "e-1-2", source: "step-list-posts", target: "step-get-post", label: "🎲 {{postId}}", animated: true },
+        { id: "e-1-2", source: "step-list-posts", target: "step-get-post", label: "\u{1F3B2} {{postId}}", animated: true },
         { id: "e-2-3", source: "step-get-post", target: "step-nested-comments", label: "{{postId}}", animated: true },
         { id: "e-3-4", source: "step-nested-comments", target: "step-filter-comments", label: "{{postId}}", animated: true },
         { id: "e-4-5", source: "step-filter-comments", target: "step-create-post", label: "{{postTitle}}", animated: true },
         { id: "e-5-6", source: "step-create-post", target: "step-update-post", label: "{{postId}}", animated: true },
         { id: "e-6-7", source: "step-update-post", target: "step-patch-post", label: "{{postId}}", animated: true },
-        { id: "e-7-8", source: "step-patch-post", target: "step-delete-post", label: "{{postId}}", animated: true },
-      ],
+        { id: "e-7-8", source: "step-patch-post", target: "step-delete-post", label: "{{postId}}", animated: true }
+      ]
     };
   }
-
   function loadJourneys(storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return [];
     try {
@@ -1283,7 +1190,6 @@
       return [];
     }
   }
-
   function saveJourneys(journeys, storage = typeof localStorage !== "undefined" ? localStorage : null) {
     if (!storage) return false;
     try {
@@ -1293,24 +1199,11 @@
       return false;
     }
   }
-
-  return {
-    STORAGE_KEY,
-    interpolateTemplate,
-    splitPath,
-    getByPath,
-    extractValueByRule,
-    discoverResponsePaths,
-    orderJourneyNodes,
-    evaluateAssertions,
-    runJourney,
-    generateStepPostResponseScript,
-    generateCollectionLevelScript,
-    buildLocalCollectionFromJourney,
-    buildPostmanV21CollectionFromJourney,
-    createSocialDemoJourney,
-    createJsonPlaceholderDemoJourney,
-    loadJourneys,
-    saveJourneys,
-  };
-});
+  return __toCommonJS(index_exports);
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = __EngineExport;
+} else {
+  root.JourneyEngine = __EngineExport;
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);

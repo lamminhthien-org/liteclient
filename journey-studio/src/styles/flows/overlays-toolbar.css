@@ -1,0 +1,290 @@
+/* ==================== ERROR BANNER & TOAST ==================== */
+.pf-error-banner {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #242124;
+  border: 1px solid #4c2d30;
+  border-bottom: 2px solid #e28278;
+  border-radius: 8px;
+  color: #f3d5d2;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 35;
+}
+
+.pf-banner-retry {
+  background: transparent;
+  border: none;
+  color: #e6e8ec;
+  text-decoration: underline;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pf-toast {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  background: #25272e;
+  border: 1px solid #3c404c;
+  border-radius: 8px;
+  color: #f3f4f6;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 40;
+}
+
+/* ==================== + BLOCK PICKER POPOVER ==================== */
+.pf-block-picker {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 310px;
+  max-height: 380px;
+  background: #23252a;
+  border: 1px solid #3a3e49;
+  border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.62);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 45;
+}
+
+.pf-bp-search-wrap {
+  padding: 8px;
+  border-bottom: 1px solid #31343c;
+}
+
+.pf-bp-search {
+  width: 100%;
+  background: #18191d;
+  border: 1px solid #383b44;
+  border-radius: 6px;
+  color: #f3f4f6;
+  font-size: 12px;
+  padding: 6px 9px;
+  outline: none;
+}
+
+.pf-bp-search:focus {
+  border-color: #4f8ef7;
+}
+
+.pf-bp-list {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.pf-bp-group {
+  margin-bottom: 8px;
+}
+
+.pf-bp-cat {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8b949e;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+}
+
+.pf-bp-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #e6e8ec;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf-bp-item:hover {
+  background: #30333c;
+}
+
+.pf-bp-icon {
+  width: 32px;
+  height: 26px;
+  border-radius: 6px;
+  background: #1a1b1f;
+  border: 1px solid #353841;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #a6adbb;
+  flex-shrink: 0;
+}
+
+.pf-bp-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f3f4f6;
+}
+
+.pf-bp-desc {
+  font-size: 11px;
+  color: #8b949e;
+}
+
+/* ==================== BOTTOM FLOATING TOOLBAR (exact Postman Flows dock) ==================== */
+.pf-bottom-dock {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: #23252a;
+  border: 1px solid #353841;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  z-index: 30;
+}
+
+.pf-bd-icon {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #b4bcc8;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pf-bd-icon:hover:not(:disabled) {
+  background: #30333c;
+  color: #fff;
+}
+
+.pf-bd-icon:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pf-bd-icon.active {
+  background: #303644;
+  color: #60a5fa;
+}
+
+.pf-bd-text {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.pf-bd-sep {
+  width: 1px;
+  height: 18px;
+  background: #353841;
+  margin: 0 3px;
+}
+
+/* Blue Split Run Button */
+.pf-run-split {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: #2f7cf6;
+  overflow: visible;
+  margin: 0 4px;
+}
+
+.pf-run-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px 0 0 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pf-run-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.pf-run-caret {
+  height: 30px;
+  width: 24px;
+  border: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pf-run-caret:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.pf-run-options-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 220px;
+  background: #23252a;
+  border: 1px solid #383b44;
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pf-run-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #d6dae2;
+}
+
+.pf-bd-block-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #e6e8ec;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-bd-block-btn:hover,
+.pf-bd-block-btn.active {
+  background: #30333c;
+  color: #fff;
+}
+

@@ -1,0 +1,316 @@
+/* ==================== BLOCKS BASE ==================== */
+.pf-block {
+  position: relative;
+  background: #222327;
+  border: 1px solid #353841;
+  border-radius: 10px;
+  color: #e6e8ec;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.pf-block.pf-selected {
+  border-color: #4f8ef7;
+  box-shadow: 0 0 0 1.5px #4f8ef7, 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+
+.pf-block.pf-disabled {
+  opacity: 0.48;
+}
+
+.pf-block.pf-state-running {
+  border-color: #4f8ef7;
+  box-shadow: 0 0 0 2px rgba(79, 142, 247, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.pf-block.pf-state-failed {
+  border-color: #ef4444;
+}
+
+/* Floating Action Toolbar above selected block */
+.pf-block-toolbar {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  background: #25272d;
+  border: 1px solid #3b3f4a;
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 40;
+}
+
+.pf-bt-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #b4bcc8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pf-bt-btn:hover {
+  background: #343842;
+  color: #fff;
+}
+
+.pf-bt-btn.active {
+  background: #3b4252;
+  color: #60a5fa;
+}
+
+.pf-bt-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+.pf-bt-color-wrap {
+  position: relative;
+}
+
+.pf-bt-color-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.pf-bt-color-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #25272d;
+  border: 1px solid #3b3f4a;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.pf-bt-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.pf-bt-swatch.active {
+  border-color: #fff;
+}
+
+/* Block Header */
+.pf-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #2f323a;
+}
+
+.pf-header-left,
+.pf-header-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pf-block-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f3f4f6;
+  white-space: nowrap;
+}
+
+.pf-title-input {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #f3f4f6;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 4px;
+  width: 185px;
+  outline: none;
+}
+
+.pf-title-input:focus {
+  background: #1b1c20;
+  border-color: #4f8ef7;
+}
+
+.pf-http-badge-icon {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #a6adbb;
+  border: 1px solid #444854;
+  border-radius: 4px;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.pf-code-icon,
+.pf-logic-icon,
+.pf-var-icon,
+.pf-block-icon {
+  font-size: 12px;
+  color: #a6adbb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pf-inline-select {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #a6adbb;
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.pf-inline-select:hover {
+  background: #2c2f37;
+  color: #e6e8ec;
+}
+
+.pf-lang-select {
+  background: #2c2f37;
+  border: 1px solid #3d414d;
+  color: #e6e8ec;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.pf-run-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.pf-run-badge.running {
+  background: rgba(79, 142, 247, 0.18);
+  color: #60a5fa;
+}
+
+.pf-run-badge.passed {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.pf-run-badge.failed {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+.pf-run-badge.skipped {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+}
+
+/* ==================== 1. START BLOCK ==================== */
+.pf-block-start {
+  width: 224px;
+  padding-left: 8px;
+  overflow: visible;
+}
+
+.pf-start-accent {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: 6px;
+  border-radius: 6px;
+  background: var(--pf-accent, #ff6c37);
+}
+
+.pf-start-header {
+  padding-left: 10px;
+}
+
+.pf-start-body {
+  padding: 8px 12px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-start-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-mini-input {
+  width: 100%;
+  background: #1a1b1f;
+  border: 1px solid #353841;
+  border-radius: 5px;
+  color: #e6e8ec;
+  font-size: 11.5px;
+  padding: 4px 7px;
+  outline: none;
+}
+
+.pf-mini-input:focus {
+  border-color: #4f8ef7;
+}
+
+.pf-key-input {
+  width: 44%;
+}
+
+.pf-val-input {
+  width: 56%;
+}
+
+.pf-add-link {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 12px;
+  text-align: left;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.pf-add-link:hover {
+  color: #f3f4f6;
+}
+
+.pf-icon-x {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.pf-icon-x:hover {
+  background: #30333b;
+  color: #f3f4f6;
+}
+

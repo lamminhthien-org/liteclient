@@ -1,0 +1,324 @@
+/* ==================== 2. HTTP REQUEST BLOCK ==================== */
+.pf-block-http {
+  width: 288px;
+}
+
+.pf-http-req-wrap {
+  position: relative;
+  padding: 10px 12px 4px;
+}
+
+.pf-req-error-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid #b4534a;
+  background: rgba(239, 68, 68, 0.08);
+  color: #e28278;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pf-req-error-box:hover {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.pf-warn-icon {
+  color: #e28278;
+  font-size: 13px;
+}
+
+.pf-req-pill-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid #353841;
+  background: #1b1c20;
+  cursor: pointer;
+}
+
+.pf-req-pill-box:hover {
+  border-color: #4f8ef7;
+}
+
+.pf-method-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pf-req-url-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cfd5e0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.pf-req-pick-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.pf-req-picker-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 12px;
+  right: 12px;
+  background: #23252b;
+  border: 1px solid #3b3f4a;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+  z-index: 50;
+  overflow: hidden;
+}
+
+.pf-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-bottom: 1px solid #32353e;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9ca3af;
+}
+
+.pf-link-btn {
+  background: transparent;
+  border: none;
+  color: #60a5fa;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-picker-list {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.pf-picker-empty {
+  padding: 10px;
+  color: #8b949e;
+  font-size: 11px;
+}
+
+.pf-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #e6e8ec;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf-picker-item:hover {
+  background: #30333c;
+}
+
+.pf-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ports section */
+.pf-ports-section {
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 12px;
+  min-height: 22px;
+}
+
+.pf-port-left,
+.pf-port-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-port-icon {
+  color: #8b949e;
+  font-size: 12px;
+}
+
+.pf-port-label {
+  font-size: 12px;
+  color: #d6dae2;
+}
+
+.pf-port-type {
+  font-size: 10.5px;
+  color: #8b949e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pf-http-extractions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+
+.pf-ext-pill {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 108, 55, 0.14);
+  border: 1px solid rgba(255, 108, 55, 0.35);
+  color: #ffb194;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pf-http-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-top: 1px solid #2f323a;
+  font-size: 11.5px;
+  color: #b4bcc8;
+}
+
+.pf-meta-btn {
+  background: transparent;
+  border: none;
+  color: #d6dae2;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.pf-meta-btn:hover {
+  color: #fff;
+}
+
+.pf-env-chip {
+  color: #9ca3af;
+  font-size: 11.5px;
+}
+
+.pf-inline-vars {
+  padding: 0 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Additional settings (3) */
+.pf-settings-section {
+  border-top: 1px solid #2f323a;
+}
+
+.pf-settings-toggle {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 11.5px;
+  text-align: left;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.pf-settings-toggle:hover {
+  color: #e6e8ec;
+}
+
+.pf-settings-toggle.muted {
+  cursor: default;
+  color: #7c8494;
+}
+
+.pf-settings-body {
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf-setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pf-setting-label {
+  font-size: 11.5px;
+  color: #c7cdd8;
+}
+
+.pf-setting-select {
+  width: 100%;
+  background: #1a1b1f;
+  border: 1px solid #383b44;
+  border-radius: 6px;
+  color: #e6e8ec;
+  font-size: 12px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.pf-setting-toggle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-switch {
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  border: none;
+  background: #3d414d;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.pf-switch.on {
+  background: #2f81f7;
+}
+
+.pf-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.pf-switch.on .pf-switch-thumb {
+  transform: translateX(14px);
+}
+

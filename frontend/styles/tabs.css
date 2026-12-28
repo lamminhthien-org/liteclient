@@ -1,0 +1,224 @@
+/* Open Request Tabs Bar */
+.request-tabs-bar {
+  display: flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  margin: -12px -14px 4px;
+  padding: 0;
+  height: 36px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.open-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  gap: 0;
+}
+
+.open-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.req-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  height: 100%;
+  min-width: 110px;
+  max-width: 200px;
+  padding: 0 8px 0 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-right: 1px solid var(--border);
+  border-top: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.req-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.req-tab.active {
+  background: var(--bg);
+  color: var(--text);
+  border-top-color: var(--accent);
+  font-weight: 500;
+}
+
+.req-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.req-tab-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 4px;
+  opacity: 0.55;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.req-tab:hover .req-tab-close,
+.req-tab.active .req-tab-close {
+  opacity: 0.85;
+}
+
+.req-tab-close:hover {
+  opacity: 1;
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.req-tab-dirty-dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #ff6c37);
+  flex-shrink: 0;
+}
+
+.req-tab-close-x {
+  display: inline;
+  line-height: 1;
+}
+
+.req-tab.is-dirty .req-tab-close {
+  opacity: 1;
+}
+
+.req-tab.is-dirty .req-tab-dirty-dot {
+  display: inline-block;
+}
+
+.req-tab.is-dirty .req-tab-close-x {
+  display: none;
+}
+
+.req-tab.is-dirty:hover .req-tab-dirty-dot {
+  display: none;
+}
+
+.req-tab.is-dirty:hover .req-tab-close-x {
+  display: inline;
+}
+
+.save-local-btn.is-dirty {
+  color: var(--accent, #ff6c37);
+  border-color: rgba(255, 108, 55, 0.35);
+}
+
+.unsaved-modal-card {
+  max-width: 460px;
+}
+
+.unsaved-discard-pref {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted, #9aa4b2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.unsaved-discard-pref input[type="checkbox"] {
+  accent-color: var(--accent, #ff6c37);
+  cursor: pointer;
+}
+
+.unsaved-modal-actions {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.unsaved-modal-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tabs-bar-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+.new-tab-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 17px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  cursor: pointer;
+  margin: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.new-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.tabs-overflow-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tabs-overflow-btn:hover,
+.tabs-overflow-btn.active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.tabs-overflow-btn.hidden {
+  display: none;
+}
+

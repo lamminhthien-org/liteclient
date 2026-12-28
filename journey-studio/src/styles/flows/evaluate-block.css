@@ -1,0 +1,133 @@
+/* ==================== 3. EVALUATE BLOCK ==================== */
+.pf-block-evaluate {
+  width: 320px;
+}
+
+.pf-eval-inputs {
+  padding: 10px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pf-eval-input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.pf-grip {
+  color: #6b7280;
+  font-size: 11px;
+  letter-spacing: -1px;
+}
+
+.pf-eval-varname {
+  width: 84px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #e6e8ec;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  outline: none;
+}
+
+.pf-eval-varname:focus {
+  background: #1a1b1f;
+  border-color: #4f8ef7;
+}
+
+.pf-eval-path-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: #1a1b1f;
+  border: 1px solid #353841;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+.pf-path-icon {
+  color: #8b949e;
+  font-size: 12px;
+}
+
+.pf-eval-path-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #d6dae2;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.pf-eval-add-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 14px 4px;
+  color: #7c8494;
+}
+
+.pf-eval-add-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.pf-eval-plus-btn {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.pf-eval-plus-btn:hover {
+  background: #30333b;
+  color: #fff;
+}
+
+.pf-eval-editor-wrap {
+  padding: 4px 12px 8px;
+}
+
+.pf-eval-code {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  background: #1b1c20;
+  border: 1px solid #31343c;
+  border-radius: 6px;
+  color: #d4e0f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 9px 10px;
+  outline: none;
+}
+
+.pf-eval-code:focus {
+  border-color: #4f8ef7;
+}
+
+.pf-eval-err {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pf-eval-outputs {
+  border-top: 1px solid #2f323a;
+}
+
