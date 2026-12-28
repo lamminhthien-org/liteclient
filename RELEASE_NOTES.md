@@ -1,8 +1,21 @@
-# LiteClient v1.7.4 Release Notes
+# LiteClient v1.8.0 Release Notes
 
-Release **v1.7.4** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
+Release **v1.8.0** of **LiteClient** — a fast, native desktop **wrapper UI for Postman CLI (`postman`)** built with **Tauri v2 + Rust** to interact with Postman collections, environments, and workspaces and sync seamlessly with Postman Cloud.
 
-## What's New in v1.7.4
+## What's New in v1.8.0
+
+- **Paste cURL into Address Bar (`frontend/curl-parser.js`, `frontend/curl-parser.test.mjs`, `frontend/app.js`, `frontend/index.html`)**:
+  - Pasting any `curl` / `curl.exe` command directly into the request URL bar automatically converts it into a full request: HTTP method, URL & query params, headers, auth (`-u`, `--oauth2-bearer`, `Authorization: Bearer` / `Basic`), and body (`raw` with format auto-detection, `--json`, `x-www-form-urlencoded`, and `form-data` with text & `@file` entries).
+  - Supports multiline shell continuations (`\`, `^`, `` ` ``), single/double quotes, `'\''` escapes, ANSI-C `$'...'` strings, and `-G` query data appending.
+  - Enabled header persistence on scratch request tabs for sending, saving, docs preview, and code snippet generation.
+- **Postman CLI Logs View (`src-tauri/src/cli.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `frontend/app.js`, `frontend/index.html`, `frontend/styles.css`)**:
+  - Added native `get_cli_logs` and `clear_cli_logs` Tauri commands and a dedicated **Postman CLI Logs** panel to inspect and clear CLI command execution output.
+- **Docs Landing & OS/Chip Download Page (`docs/`)**:
+  - Added landing page, OS/architecture download page, and CI auto-update manifest support.
+- **Verification**:
+  - Verified with **166/166** JS tests and **40/40** Rust unit tests passing.
+
+## Previous Release (v1.7.4)
 
 - **Postman Cloud Environment Variable Sync Fixes (`src-tauri/src/cli.rs`, `frontend/app.js`)**:
   - Removed unrecognized `"$kind": "environment"` from staged `.environment.yaml` files so `postman workspace lint` and `postman workspace push` run cleanly without warnings.

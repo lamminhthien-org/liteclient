@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::cli::{
-    self, CliActionResult, CliStatus, CollectionDetail, CollectionSummary, EnvironmentDetail,
-    EnvironmentSummary, LocalSyncPayload, SyncResult, UpdateCollectionPayload,
+    self, CliActionResult, CliLogEntry, CliStatus, CollectionDetail, CollectionSummary,
+    EnvironmentDetail, EnvironmentSummary, LocalSyncPayload, SyncResult, UpdateCollectionPayload,
     UpdateCollectionResult, UpdateEnvironmentPayload, UpdateEnvironmentResult, WorkspaceSummary,
 };
 use crate::demo_server::{DemoServerManager, DemoServerStatus};
@@ -170,6 +170,16 @@ pub async fn logout_postman_cli() -> Result<CliActionResult, String> {
     cli::logout_postman_cli()
         .await
         .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn get_cli_logs() -> Vec<CliLogEntry> {
+    cli::get_cli_logs()
+}
+
+#[tauri::command]
+pub fn clear_cli_logs() {
+    cli::clear_cli_logs();
 }
 
 #[tauri::command]

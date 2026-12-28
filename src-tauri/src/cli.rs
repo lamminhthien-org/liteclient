@@ -1,7 +1,10 @@
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -229,6 +232,98 @@ pub struct CliActionResult {
     pub output: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CliLogEntry {
+    pub id: u64,
+    pub timestamp_ms: u64,
+    pub command: String,
+    pub args: Vec<String>,
+    pub cwd: Option<String>,
+    pub exit_code: Option<i32>,
+    pub success: bool,
+    pub duration_ms: u64,
+    pub stdout: String,
+    pub stderr: String,
+    pub error: Option<String>,
+}
+
+const MAX_CLI_LOGS: usize = 200;
+const MAX_LOG_OUTPUT_BYTES: usize = 64 * 1024;
+
+static CLI_LOGS: OnceLock<Mutex<VecDeque<CliLogEntry>>> = OnceLock::new();
+static NEXT_LOG_ID: AtomicU64 = AtomicU64::new(1);
+
+fn cli_logs_store() -> &'static Mutex<VecDeque<CliLogEntry>> {
+    CLI_LOGS.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_CLI_LOGS)))
+}
+
+fn truncate_log_output(s: &str) -> String {
+    if s.len() <= MAX_LOG_OUTPUT_BYTES {
+        return s.to_string();
+    }
+    let mut end = MAX_LOG_OUTPUT_BYTES;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...\n[truncated {} bytes]", &s[..end], s.len() - end)
+}
+
+fn record_cli_log(
+    args: &[&str],
+    cwd: Option<&Path>,
+    exit_code: Option<i32>,
+    success: bool,
+    duration_ms: u64,
+    stdout: &str,
+    stderr: &str,
+    error: Option<String>,
+) {
+    let timestamp_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let id = NEXT_LOG_ID.fetch_add(1, Ordering::Relaxed);
+    let arg_strings: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+    let command = if arg_strings.is_empty() {
+        "postman".to_string()
+    } else {
+        format!("postman {}", arg_strings.join(" "))
+    };
+    let entry = CliLogEntry {
+        id,
+        timestamp_ms,
+        command,
+        args: arg_strings,
+        cwd: cwd.map(|p| p.display().to_string()),
+        exit_code,
+        success,
+        duration_ms,
+        stdout: truncate_log_output(stdout),
+        stderr: truncate_log_output(stderr),
+        error,
+    };
+    if let Ok(mut guard) = cli_logs_store().lock() {
+        if guard.len() >= MAX_CLI_LOGS {
+            guard.pop_front();
+        }
+        guard.push_back(entry);
+    }
+}
+
+pub fn get_cli_logs() -> Vec<CliLogEntry> {
+    cli_logs_store()
+        .lock()
+        .map(|guard| guard.iter().rev().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub fn clear_cli_logs() {
+    if let Ok(mut guard) = cli_logs_store().lock() {
+        guard.clear();
+    }
+}
+
 /// Returns standard install candidate paths for the `postman` CLI binary.
 pub fn postman_binary_candidates(
     is_windows: bool,
@@ -326,7 +421,23 @@ async fn run_postman(args: &[&str]) -> Result<String, CliError> {
 }
 
 async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String, CliError> {
-    let bin = find_postman_binary().ok_or(CliError::BinaryNotFound)?;
+    let started = Instant::now();
+    let bin = match find_postman_binary() {
+        Some(b) => b,
+        None => {
+            record_cli_log(
+                args,
+                dir,
+                None,
+                false,
+                started.elapsed().as_millis() as u64,
+                "",
+                "",
+                Some(CliError::BinaryNotFound.to_string()),
+            );
+            return Err(CliError::BinaryNotFound);
+        }
+    };
     tracing::debug!(bin = %bin.display(), ?args, ?dir, "Executing postman CLI");
 
     let mut cmd = Command::new(&bin);
@@ -344,26 +455,80 @@ async fn run_postman_in_dir(args: &[&str], dir: Option<&Path>) -> Result<String,
         cmd.current_dir(cwd);
     }
 
-    let output = tokio::time::timeout(
+    let output = match tokio::time::timeout(
         Duration::from_secs(CLI_COMMAND_TIMEOUT_SECS),
         cmd.output(),
     )
     .await
-    .map_err(|_| CliError::TimedOut(CLI_COMMAND_TIMEOUT_SECS))?
-    .map_err(|err| CliError::SpawnFailed(err.to_string()))?;
+    {
+        Ok(Ok(out)) => out,
+        Ok(Err(err)) => {
+            let msg = err.to_string();
+            record_cli_log(
+                args,
+                dir,
+                None,
+                false,
+                started.elapsed().as_millis() as u64,
+                "",
+                "",
+                Some(format!("Spawn failed: {msg}")),
+            );
+            return Err(CliError::SpawnFailed(msg));
+        }
+        Err(_) => {
+            record_cli_log(
+                args,
+                dir,
+                None,
+                false,
+                started.elapsed().as_millis() as u64,
+                "",
+                "",
+                Some(format!("Timed out after {CLI_COMMAND_TIMEOUT_SECS}s")),
+            );
+            return Err(CliError::TimedOut(CLI_COMMAND_TIMEOUT_SECS));
+        }
+    };
 
+    let duration_ms = started.elapsed().as_millis() as u64;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let exit_code = output.status.code();
 
     if !output.status.success() {
-        let code = output.status.code().unwrap_or(-1);
-        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        let code = exit_code.unwrap_or(-1);
+        let msg = if !stderr.is_empty() {
+            stderr.clone()
+        } else {
+            stdout.clone()
+        };
+        record_cli_log(
+            args,
+            dir,
+            Some(code),
+            false,
+            duration_ms,
+            &stdout,
+            &stderr,
+            Some(msg.clone()),
+        );
         return Err(CliError::CommandFailed {
             status: code,
             stderr: msg,
         });
     }
 
+    record_cli_log(
+        args,
+        dir,
+        exit_code,
+        true,
+        duration_ms,
+        &stdout,
+        &stderr,
+        None,
+    );
     Ok(stdout)
 }
 

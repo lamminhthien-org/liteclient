@@ -48,6 +48,8 @@ pub fn run() {
             commands::update_postman_cli,
             commands::login_postman_cli,
             commands::logout_postman_cli,
+            commands::get_cli_logs,
+            commands::clear_cli_logs,
             commands::demo_server_status,
             commands::start_demo_server,
             commands::stop_demo_server,

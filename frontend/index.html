@@ -295,6 +295,15 @@
             </span>
             <span class="rail-label">Resources</span>
           </button>
+          <button id="rail-cli-logs-btn" class="rail-btn hidden" data-rail="cli-logs" title="Postman CLI Logs">
+            <span class="rail-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+            </span>
+            <span class="rail-label">CLI Logs</span>
+          </button>
         </nav>
 
         <!-- Explorer Sidebar -->
@@ -531,7 +540,7 @@
                   class="url-input"
                   autocomplete="off"
                   spellcheck="false"
-                  placeholder="Enter URL or paste text (e.g. {{HOST}}/api/v1/users)"
+                  placeholder="Enter URL or paste cURL (e.g. {{HOST}}/api/v1/users)"
                 />
                 <!-- Variable Autocomplete Dropdown -->
                 <div id="var-autocomplete" class="var-autocomplete hidden" role="listbox"></div>
@@ -1185,6 +1194,41 @@
 
         <!-- Postman Flows / API Journey Studio -->
         <section id="flows-studio-view" class="flows-studio-view hidden" aria-label="Postman Flows Studio"></section>
+
+        <!-- Postman CLI Logs View (visible only when logged in via Postman CLI) -->
+        <section id="cli-logs-view" class="cli-logs-view hidden" aria-label="Postman CLI Logs">
+          <div class="cli-logs-header">
+            <div class="cli-logs-title-group">
+              <h2 class="cli-logs-title">Postman CLI Logs</h2>
+              <span id="cli-logs-count" class="badge">0</span>
+            </div>
+            <div class="cli-logs-controls">
+              <input
+                id="cli-logs-filter"
+                type="search"
+                class="text-input cli-logs-filter-input"
+                placeholder="Filter commands, stdout, stderr..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <div class="cli-logs-status-pills" role="group" aria-label="Filter by status">
+                <button type="button" class="btn btn-ghost btn-xs cli-log-pill active" data-cli-log-status="all">All</button>
+                <button type="button" class="btn btn-ghost btn-xs cli-log-pill" data-cli-log-status="ok">Success</button>
+                <button type="button" class="btn btn-ghost btn-xs cli-log-pill" data-cli-log-status="err">Failed</button>
+              </div>
+              <button type="button" id="cli-logs-refresh-btn" class="btn btn-ghost btn-xs" title="Refresh CLI logs">↻ Refresh</button>
+              <button type="button" id="cli-logs-clear-btn" class="btn btn-ghost btn-xs" title="Clear CLI logs">Clear</button>
+            </div>
+          </div>
+          <div class="cli-logs-body">
+            <div id="cli-logs-list" class="cli-logs-list">
+              <div class="empty-state">No Postman CLI commands recorded yet.</div>
+            </div>
+            <div id="cli-logs-detail" class="cli-logs-detail">
+              <div class="empty-state">Select a CLI log entry to inspect stdout, stderr, and metadata.</div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <!-- Bottom Status Bar (like real Postman) -->
@@ -1729,6 +1773,7 @@
     <script src="collection-ops.js"></script>
     <script src="runner-engine.js"></script>
     <script src="code-snippet-engine.js"></script>
+    <script src="curl-parser.js"></script>
     <script src="flows-engine.js"></script>
     <script src="flows-studio.bundle.js"></script>
     <script src="app.js"></script>
